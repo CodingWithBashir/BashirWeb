@@ -70,9 +70,6 @@ jobs:
       - run: chmod +x packages/bashirweb/dist/cli/main.js
       - run: node packages/bashirweb/dist/cli/main.js browser install ${{ matrix.engine }} --with-deps
       - run: node packages/bashirweb/dist/cli/main.js doctor
-      - name: TEMP download diagnostic
-        continue-on-error: true
-        run: pnpm exec tsx scripts/diag-download.mts 2>&1 | grep -v DEBUG | cut -c1-400 | sed 's/^/::warning title=diag::/'
       - run: pnpm exec vitest run --project integration --exclude tests/integration/connect.test.ts
 
   docker:
@@ -127,8 +124,9 @@ jobs:
           docker inspect -f '{{.State.Health.Status}}' bw-sqlite | grep -x healthy
           docker exec bw-sqlite id -un | grep -x bashirweb
           docker exec bw-sqlite node /app/dist/cli/main.js version
-      - name: Server logs
-        if: always()
-        run: |
-          docker logs bw-sqlite || true
-          docker logs bw-postgres || true
+      - name: Server logs (SQLite)
+        if: failure()
+        run: docker logs bw-sqlite 2>&1 | tail -n 10 | cut -c1-400 | sed 's/^/::warning title=bw-sqlite::/'
+      - name: Server logs (PostgreSQL)
+        if: failure()
+        run: docker logs bw-postgres 2>&1 | tail -n 10 | cut -c1-400 | sed 's/^/::warning title=bw-postgres::/'

@@ -23,6 +23,11 @@ function check(cond, message, extra) {
   if (!cond) {
     console.error(`FAIL ${step}. ${message}`);
     if (extra !== undefined) console.error(JSON.stringify(extra, null, 2).slice(0, 4000));
+    // Surface the failure as an annotation, which is readable without downloading job logs.
+    if (process.env.GITHUB_ACTIONS) {
+      const detail = extra === undefined ? '' : ` ${JSON.stringify(extra).slice(0, 1500)}`;
+      console.log(`::error title=docker-smoke (${base})::${`FAIL ${step}. ${message}${detail}`.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
+    }
     process.exit(1);
   }
   console.log(`ok   ${step}. ${message}`);

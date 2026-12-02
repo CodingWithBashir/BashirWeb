@@ -24,25 +24,44 @@ export class BrowserManager {
   private readonly browsers = new Set<BashirBrowser>();
   private sharedBrowser: BashirBrowser | null = null;
   private readonly launching = new InflightDeduper<BashirBrowser>();
-  private proxy: EgressProxy | null = null;
+  /** Policy-enforcing egress proxies, keyed by whether they require per-launch credentials. */
+  private readonly proxies = new Map<boolean, EgressProxy>();
+  private readonly startingProxies = new Map<boolean, Promise<EgressProxy>>();
 
   constructor(
     readonly services: BrowserServices,
     readonly engineAdapter: BrowserEngineAdapter = new PlaywrightEngineAdapter(),
   ) {}
 
-  private async ensureProxy(): Promise<EgressProxy | null> {
+  /**
+   * Proxy credentials are defence in depth (the proxy binds to loopback and checks every connection
+   * against the policy either way). WebKit does not answer the proxy's 407 challenge for downloads
+   * started by `<a download>`, so those never leave the browser; WebKit gets an unauthenticated proxy.
+   */
+  private async ensureProxy(engine: EngineName): Promise<EgressProxy | null> {
     if (!this.services.policy) return null;
-    if (!this.proxy) {
-      this.proxy = new EgressProxy({ policy: this.services.policy, requireAuth: true, logger: this.services.logger.child('egress') });
-      await this.proxy.start();
+    const requireAuth = engine !== 'webkit';
+    let starting = this.startingProxies.get(requireAuth);
+    if (!starting) {
+      const proxy = new EgressProxy({ policy: this.services.policy, requireAuth, logger: this.services.logger.child('egress') });
+      starting = proxy.start().then(
+        () => {
+          this.proxies.set(requireAuth, proxy);
+          return proxy;
+        },
+        (error: unknown) => {
+          this.startingProxies.delete(requireAuth);
+          throw error;
+        },
+      );
+      this.startingProxies.set(requireAuth, starting);
     }
-    return this.proxy;
+    return starting;
   }
 
   /** Connections blocked by the egress proxy (most recent last). */
   blockedConnections(): EgressProxy['blocked'] {
-    return this.proxy ? [...this.proxy.blocked] : [];
+    return [...this.proxies.values()].flatMap((p) => p.blocked).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   }
 
   /** Launches a new dedicated browser process. */
@@ -64,7 +83,7 @@ export class BrowserManager {
     const channel = config.channel ?? cfg.channel;
     if (channel) options.channel = channel;
     if (config.enforceNetworkPolicy ?? true) {
-      const proxy = await this.ensureProxy();
+      const proxy = await this.ensureProxy(engine);
       if (proxy) options.proxy = proxy.playwrightProxy;
     }
     let adapter;
@@ -133,7 +152,7 @@ export class BrowserManager {
     return {
       browsers: this.list().map((b) => b.info()),
       shared: this.sharedBrowser?.isConnected() ? this.sharedBrowser.id : null,
-      proxy: { running: this.proxy !== null, blocked: this.proxy?.blocked.length ?? 0 },
+      proxy: { running: this.proxies.size > 0, blocked: [...this.proxies.values()].reduce((n, p) => n + p.blocked.length, 0) },
     };
   }
 
@@ -152,9 +171,10 @@ export class BrowserManager {
     await Promise.all([...this.browsers].map((b) => b.close().catch(() => undefined)));
     this.browsers.clear();
     this.sharedBrowser = null;
-    if (this.proxy) {
-      await this.proxy.stop();
-      this.proxy = null;
+    if (this.proxies.size) {
+      await Promise.all([...this.proxies.values()].map((p) => p.stop()));
+      this.proxies.clear();
+      this.startingProxies.clear();
     }
   }
 }
