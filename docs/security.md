@@ -1,0 +1,87 @@
+# Security model
+
+BashirWeb drives real browsers against untrusted content, often on behalf of software agents. Its defaults try to make the safe thing automatic. This page covers what is enforced, where, and what is **not** covered.
+
+## Network policy (SSRF protection)
+
+Every outbound connection is checked against a `NetworkPolicy`. This includes browser navigations, subresources, redirects, page-initiated fetches and WebSockets, as well as crawler, fetcher and search-source requests.
+
+| Class                                                                                                                                                   | Local mode default                      | Hosted server default                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------- |
+| Cloud metadata endpoints (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `192.0.0.192`, `fd00:ec2::254`, `metadata.google.internal` and others) | **blocked**                             | **blocked**                            |
+| Loopback (`127.0.0.0/8`, `::1`, `localhost`)                                                                                                            | allowed (`network.allowLocalhost`)      | blocked (`server.allowPrivateNetwork`) |
+| Private, link-local and unique-local ranges (RFC 1918, `169.254/16`, `fc00::/7`, `fe80::/10`, CGNAT `100.64/10`)                                        | allowed (`network.allowPrivateNetwork`) | blocked                                |
+| Unspecified, reserved, multicast, documentation and benchmark ranges                                                                                    | blocked                                 | blocked                                |
+| `network.blockedHosts`                                                                                                                                  | blocked                                 | blocked                                |
+| `network.allowedHosts`                                                                                                                                  | trusted even if private                 | trusted even if private                |
+
+Local mode is a developer tool, so it can reach `localhost` by default. Set `network.allowPrivateNetwork: false` and `network.allowLocalhost: false` when automating untrusted input locally. Metadata endpoints cannot be unblocked by `allowedHosts`. Only `network.blockMetadataEndpoints: false` unblocks them.
+
+Only `http:` and `https:` are allowed.
+
+**How it is enforced.**
+
+- **Launched browsers** send all traffic through a local egress proxy (`EgressProxy`) that requires random per-launch credentials. The proxy resolves DNS itself and validates **the exact IP address it connects to**. This defeats DNS rebinding and redirect-based SSRF, because every redirect hop is a new, checked connection.
+- **The fetcher** (crawler, `bw.extract`, live search, sources) uses the same check through a validating DNS `lookup`. It re-validates every redirect hop and caps them at `network.maxRedirects`.
+- **Hostnames are normalized** before checking: trailing dots, IPv6 brackets, IPv4-mapped, NAT64 and 6to4 IPv6 forms, and decimal, octal and hex IPv4 tricks such as `http://2130706433/` and `http://0x7f.1/`.
+- **Connected browsers** (`bw.browser.connect(cdpUrl)`) cannot be forced through the proxy. The policy is applied by intercepting HTTP(S) requests and WebSockets: a static URL and host check, then a check of **every address the hostname resolves to** (cached 10 seconds per host). Blocked requests are aborted, blocked WebSockets are closed with code 1008, and both are recorded with a `blockedReason` and emitted as a `network:blocked` event. **Remaining gap:** the browser resolves the name again when it connects, so a DNS server that changes its answer between the check and the connection (a rebinding race) is not stopped. Only launched browsers pin the checked IP address. Prefer launched browsers for untrusted workloads.
+
+## Approval
+
+Before an interaction runs, its target (accessible name, text, and form context) is classified into these categories:
+
+| Category                | Examples                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `purchase`              | buy, checkout, place order, pay now, book now                                              |
+| `financial`             | transfer, withdraw, pay, donate                                                            |
+| `account-deletion`      | delete account, deactivate account                                                         |
+| `destructive`           | delete, remove, erase, revoke, unsubscribe                                                 |
+| `messaging`             | send, reply, forward, share                                                                |
+| `publishing`            | publish, post, deploy, make public                                                         |
+| `authentication-change` | change password, disable 2FA                                                               |
+| `form-submission`       | submit, confirm, sign up, register, I agree; Enter in a form; `fillForm({ submit: true })` |
+
+Consequential actions go through the `ApprovalManager`. The mode is set with `security.approval.mode`:
+
+- `deny` (default): refused with `ApprovalRequiredError`, and the page is untouched.
+- `prompt`: your `approvalHandler({ action, target, url, categories, reasons })` decides. A handler that throws counts as denial.
+- `allow`: approved, for trusted automation only.
+
+One-off grants: `bw.local.approvals.grant('purchase', 1)` (or `'*'`). Decisions are recorded in `bw.local.approvals.history`.
+
+Two more safety rules:
+
+- **Uncertain targets are refused.** Smart interaction never picks between near-equal candidates; it raises `AmbiguousElementError`. Self-healing recovery for consequential actions needs `recovery.consequentialMinConfidence` (0.95) instead of `recovery.minConfidence` (0.8).
+- **No automatic retries of irreversible steps.** Workflow `retry` never repeats a consequential step that has completed, and agent tools do not retry.
+
+## Files
+
+- **Downloads** are saved to `dataDir/downloads` with sanitized names. Directory parts, control characters and reserved Windows names are stripped. They are refused when the extension is in `security.downloads.blockedExtensions` (`.exe`, `.msi`, `.bat`, `.sh`, `.dmg`, `.deb` and so on), when the file exceeds `security.downloads.maxBytes` (200 MB), or when `security.downloads.enabled` is false. Workflows also need `permissions.downloads: true`.
+- **Uploads are disabled** until `security.uploads.allowedDirs` is set. A file must be a regular file whose real path, after resolving symlinks, lies inside an allowed directory. Workflows also need `permissions.uploads: true`.
+- **Screenshot and workflow paths** are resolved inside their base directory. Absolute paths, `..` traversal, NUL bytes and symlink escapes are rejected.
+- **Stored state.** Session storage state (cookies, localStorage) and workflow run records are written as `0600` files in `0700` directories (`sessions/`, `workflows/runs/`).
+
+## Secrets and redaction
+
+Logs, errors, events, network records, workflow history and HTTP error responses are redacted:
+
+- Headers: `authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-csrf-token` and others.
+- Object keys that look like secrets: password, secret, token, api key, cookie, session id, credential, private key, OTP, PIN, CVV, card number.
+- URL query parameters such as `token`, `access_token`, `api_key`, `password`, `code` and `signature`, plus `user:pass@` credentials in URLs.
+- Inline secrets in free text, such as `Bearer ...` and `Basic ...`.
+
+Values filled with `{ sensitive: true }`, or into password fields, are reported as `[REDACTED]`. Sensitive workflow inputs are never written to history.
+
+Server tokens and the optional `BASHIRWEB_AI_API_KEY` come from the environment. `getConfig()` returns them redacted, and BashirWeb never writes them to disk.
+
+## Untrusted content
+
+Page text, extracted documents and search snippets are attacker-controlled. BashirWeb never executes instructions found in content. If you pass content to a language model, use `detectPromptInjection(text)`, which flags common injection phrasing, and `wrapUntrusted(text, source)`, which adds a delimiter and notice, and keep a human or the approval manager in the loop for consequential actions.
+
+## Out of scope by design
+
+BashirWeb does not implement CAPTCHA solving, paywall or login bypass, access-control circumvention, or stealth and anti-detection fingerprinting. It respects robots.txt (`crawler.respectRobots`, on by default) and per-host rate limits.
+
+## Reporting
+
+Please report vulnerabilities privately through GitHub security advisories on the repository rather than in public issues.

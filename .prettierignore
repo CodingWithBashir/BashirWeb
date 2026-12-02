@@ -1,0 +1,6 @@
+dist
+node_modules
+.cache
+.bashirweb
+pnpm-lock.yaml
+tests/fixtures/site

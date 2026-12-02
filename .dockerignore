@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.cache
+.bashirweb
+coverage
+test-results
+apps/dashboard/node_modules

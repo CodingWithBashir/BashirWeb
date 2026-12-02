@@ -1,0 +1,161 @@
+# Hosted server, remote SDK and Docker
+
+The hosted server exposes BashirWeb over HTTP. It is useful when browsers should run on a different machine, for sharing one installation across services, or in containers. It is optional: the library works fully without it.
+
+## Starting a server
+
+```bash
+export BASHIRWEB_SERVER_TOKENS="$(openssl rand -hex 24)"     # comma-separate several tokens
+bashirweb server start --host 0.0.0.0 --port 7070             # foreground; Ctrl+C to stop
+bashirweb server stop                                         # stops a server started from the same data directory
+```
+
+or from code:
+
+```ts fragment
+import { startServer } from 'bashirweb';
+
+const { server, url } = await startServer({ config: { server: { port: 7070, tokens: [process.env.API_TOKEN!] } } });
+// ...
+await server.close();
+```
+
+**Authentication.** Every `/v1` route needs `Authorization: Bearer <token>`. Tokens must be at least 16 characters and are compared in constant time. Without tokens the server only binds to loopback addresses, and it refuses to start on `0.0.0.0` or a public interface.
+
+**Isolation.** Each token is a separate owner. Sessions, pages, jobs and agent browser state are only visible to the token that created them.
+
+**Limits.**
+
+| Setting                      | Default                       |                                                                                |
+| ---------------------------- | ----------------------------- | ------------------------------------------------------------------------------ |
+| `server.rateLimit`           | 120 requests / 60 s per token | Sliding window. `x-ratelimit-remaining` on every response, `429` when exceeded |
+| `server.maxSessionsPerToken` | 5                             | `429` when exceeded                                                            |
+| `server.maxJobsPerToken`     | 20 active jobs                | `429` when exceeded                                                            |
+| `server.workerConcurrency`   | 4                             | Jobs executed in parallel; the rest wait in the queue                          |
+| Request body                 | 1 MB, JSON only               | `400` otherwise                                                                |
+
+**Network policy.** The server uses `server.allowPrivateNetwork` (default `false`) instead of `network.allowPrivateNetwork`. Callers therefore cannot reach localhost, private ranges or metadata endpoints through the server's browser, crawler or fetcher. Checks happen at connection time, so DNS rebinding is covered too. Trusted internal hosts can be listed in `network.allowedHosts`. Metadata endpoints stay blocked regardless.
+
+**CORS.** Disabled unless `server.corsOrigins` lists origins (`*` allows any).
+
+## HTTP API
+
+Responses are JSON. Errors have the shape `{ "error": { name, code, message, retryable, details? } }`, with secrets redacted and an HTTP status derived from the code:
+
+| Status | Codes                                          |
+| ------ | ---------------------------------------------- |
+| 400    | `VALIDATION`, `CONFIGURATION`                  |
+| 401    | missing or invalid token                       |
+| 403    | `SECURITY`, `APPROVAL_REQUIRED`                |
+| 404    | `SESSION`, unknown job or route                |
+| 409    | `AMBIGUOUS_ELEMENT`                            |
+| 422    | `ELEMENT_NOT_FOUND`, `INTERACTION`, `WORKFLOW` |
+| 429    | rate limit or quota                            |
+| 502    | `NAVIGATION`, `SEARCH`, `CRAWL`                |
+| 503    | `BROWSER_LAUNCH`, `BROWSER_CONNECTION`         |
+| 504    | `TIMEOUT`                                      |
+
+Every response carries an `x-request-id` header.
+
+| Method and path                               | Body or query                                                                                                                  | Response                                                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `GET /health`                                 | none                                                                                                                           | `{ status, version, uptimeMs }`. No token needed. With a valid token it also returns `checks` and `queue` |
+| `GET /v1/info`                                | none                                                                                                                           | Version, runtime, enabled features                                                                        |
+| `POST /v1/search`                             | `{ query, mode?, limit?, page?, domains?, ... }`                                                                               | `SearchResponse` (see [search](search.md#searching))                                                      |
+| `POST /v1/extract`                            | `{ url, format?: text\|markdown\|html\|json, render? }`                                                                        | Extracted document. `render: true` uses the browser                                                       |
+| `POST /v1/crawl`                              | `{ seeds, maxDepth?, maxPages?, concurrency?, perDomainDelay?, sameSite?, useSitemaps?, include?, exclude?, index?, render? }` | `202` with a job record                                                                                   |
+| `POST /v1/workflows/run`                      | `{ definition }` or `{ id }`, plus `inputs?` and `session?`                                                                    | `202` with a job record                                                                                   |
+| `GET /v1/jobs`                                | none                                                                                                                           | `{ jobs }` for this token                                                                                 |
+| `GET /v1/jobs/:id`                            | `?wait=ms` (long-poll, max 60000)                                                                                              | Job record: `id, type, status, progress, result, error, createdAt, startedAt, finishedAt`                 |
+| `DELETE /v1/jobs/:id`                         | none                                                                                                                           | `{ cancelled: true }`                                                                                     |
+| `POST /v1/sessions`                           | `{ name?, ttl?, idleTimeout? }`                                                                                                | `201` with session info                                                                                   |
+| `GET /v1/sessions`                            | none                                                                                                                           | `{ sessions }`                                                                                            |
+| `GET /v1/sessions/:id`                        | none                                                                                                                           | Session info including pages                                                                              |
+| `DELETE /v1/sessions/:id`                     | none                                                                                                                           | `{ destroyed: true }`                                                                                     |
+| `POST /v1/sessions/:id/pages`                 | `{ url? }`                                                                                                                     | `201` with `{ pageId, navigation }`                                                                       |
+| `DELETE /v1/sessions/:id/pages/:pageId`       | none                                                                                                                           | `{ closed: true }`                                                                                        |
+| `POST /v1/sessions/:id/pages/:pageId/actions` | `{ action, args? }`                                                                                                            | `{ result }`                                                                                              |
+| `GET /v1/tools`                               | none                                                                                                                           | Agent tool definitions                                                                                    |
+| `POST /v1/tools/:name`                        | tool arguments                                                                                                                 | `AgentResult` (see [agents](agents.md))                                                                   |
+
+Job statuses are `queued`, `running`, `completed`, `failed` and `cancelled`.
+
+Page actions: `goto`, `reload`, `back`, `forward`, `url`, `title`, `content`, `click`, `doubleClick`, `hover`, `focus`, `fill`, `type`, `select`, `check`, `uncheck`, `press`, `scroll`, `waitFor`, `extract`, `inspect`, `consoleMessages`, `screenshot` (base64 PNG), `smart.find`, `smart.findAll`, `smart.diagnose`, `smart.click`, `smart.hover`, `smart.fill`, `smart.type`, `smart.press`, `smart.select`, `smart.check`, `smart.uncheck`, `smart.inspect`, `smart.inspectForms`, `smart.inspectForm`, `smart.fillForm`, `visual.inspectLayout`, `visual.getVisibleElements`, `visual.getBoundingBox`, `network.summary` and `network.list`.
+
+```bash
+TOKEN=...; API=http://127.0.0.1:7070
+curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"query":"pumped storage","mode":"local"}' $API/v1/search
+JOB=$(curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"seeds":["https://docs.example.com/"],"maxPages":50}' $API/v1/crawl | jq -r .id)
+curl -s -H "authorization: Bearer $TOKEN" "$API/v1/jobs/$JOB?wait=30000"
+```
+
+## Remote SDK
+
+The same `BashirWeb` class talks to a server when `runtime: 'remote'`:
+
+```ts
+import { BashirWeb } from 'bashirweb';
+
+const bw = await new BashirWeb({
+  runtime: 'remote',
+  endpoint: process.env.BASHIRWEB_ENDPOINT ?? 'http://127.0.0.1:7070',
+  token: process.env.BASHIRWEB_TOKEN ?? '',
+  configFile: false,
+}).initialize();
+
+const res = await bw.search('pumped storage', { mode: 'local' });
+const page = await bw.open('https://example.com'); // RemotePage: same WebPage interface as local pages
+await page.smart.click('More information');
+const doc = await page.extract({ format: 'json' });
+await page.close();
+await bw.shutdown();
+```
+
+The client refuses to send a token over plain `http://` to anything but a loopback address, so use `https://` (through a reverse proxy) for remote servers.
+
+Errors thrown by the remote client are the same typed classes as locally (`AmbiguousElementError`, `SecurityError` and so on), rebuilt from the server's error payload, so `retryable` and `details` survive the round trip. The CLI accepts `--remote <url>` (with `BASHIRWEB_TOKEN`) for `search`, `crawl`, `extract`, `status` and `workflow run`.
+
+### Local-only features
+
+These features need the local runtime and throw `ConfigurationError` in remote mode:
+
+- `bw.openPage()` (the full `BashirPage`, including `visual.screenshot` buffers, downloads, dialogs and `evaluate`), `bw.browser.launch/connect`
+- `bw.index.*` (manage the server's index through crawl jobs instead)
+- `bw.sessions.save/restore/listSaved`
+- workflow storage and history (`bw.workflows.save/get/list/versions/history/resume/...`). `bw.workflows.run` works remotely as a job
+- `bw.local`, `bw.ai` and `bw.mcp()`
+
+The remote `WebPage` covers navigation, the selector-based and smart actions, `extract`, `inspect`, `screenshot`, `waitFor` and the `visual` layout methods.
+
+## Docker
+
+```bash
+export BASHIRWEB_SERVER_TOKENS="$(openssl rand -hex 24)"
+docker compose -f docker/docker-compose.yml up --build -d
+curl -s http://127.0.0.1:7070/health
+```
+
+The image (`docker/Dockerfile`):
+
+- multi-stage build on `node:22-bookworm-slim`, with the production bundle produced by `pnpm deploy --prod`
+- Chromium and its system libraries installed with `bashirweb browser install --with-deps chromium`
+- runs as an unprivileged `bashirweb` user, with data in the `/data` volume
+- listens on `0.0.0.0:7070` with JSON logs
+- has a `HEALTHCHECK` on `/health`
+
+The Compose file publishes the port on `127.0.0.1` only. Put a TLS-terminating reverse proxy in front for remote access. Chromium needs `shm_size: 1gb`, which is already set.
+
+**SearXNG.** `--profile searxng` also starts a SearXNG container with JSON enabled (`docker/searxng/settings.yml`). Uncomment `BASHIRWEB_SEARXNG_URL: http://searxng:8080` and `BASHIRWEB_ALLOWED_HOSTS: searxng` in the Compose file. The second line is required because the hosted network policy blocks private container addresses. Change `server.secret_key` in `docker/searxng/settings.yml` before exposing SearXNG anywhere.
+
+> The Docker image has not been built in the development sandbox, which has no Docker. The production install path it uses (`pnpm deploy`, then `browser install`) was verified directly. See [DEVELOPMENT_STATUS.md](../DEVELOPMENT_STATUS.md).
+
+## Deployment checklist
+
+- Set strong tokens (`openssl rand -hex 24`) via `BASHIRWEB_SERVER_TOKENS` or a secret store, never in committed config files.
+- Keep `server.allowPrivateNetwork: false` unless every caller is trusted.
+- Terminate TLS in a reverse proxy, because the server speaks plain HTTP.
+- Persist `/data` (index, sessions, workflow history). Session state files are written with mode `0600`.
+- Size `workerConcurrency` and `maxSessionsPerToken` to available memory. Each browser context costs roughly 50 to 150 MB.
+- Monitor `GET /health` (and with a token, `checks` and `queue`).

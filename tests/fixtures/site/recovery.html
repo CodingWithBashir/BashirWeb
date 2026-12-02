@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Recovery fixture</title></head>
+<body><main><h1>Checkout preferences</h1>
+<div id="container"></div>
+<p id="out">idle</p>
+</main>
+<script>
+  // Version 2 (?v=2) changes ids, classes and DOM structure but keeps the accessible name.
+  const v2 = new URLSearchParams(location.search).get('v') === '2';
+  document.getElementById('container').innerHTML = v2
+    ? '<section class="x9"><div><button type="button" id="btn-77" class="primary-new">Apply coupon</button></div></section>'
+    : '<button type="button" id="apply" class="apply-btn">Apply coupon</button>';
+  document.querySelector('button').addEventListener('click', () => { document.getElementById('out').textContent = 'applied'; });
+</script></body></html>

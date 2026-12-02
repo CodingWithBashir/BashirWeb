@@ -1,0 +1,37 @@
+# BashirWeb server with an optional self-hosted SearXNG for keyless web search.
+#
+#   export BASHIRWEB_SERVER_TOKENS="$(openssl rand -hex 24)"
+#   docker compose -f docker/docker-compose.yml up --build
+#   # with SearXNG:
+#   docker compose -f docker/docker-compose.yml --profile searxng up --build
+services:
+  bashirweb:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: bashirweb:local
+    ports:
+      - '127.0.0.1:7070:7070'
+    environment:
+      BASHIRWEB_SERVER_TOKENS: ${BASHIRWEB_SERVER_TOKENS:?set BASHIRWEB_SERVER_TOKENS}
+      # Uncomment both when running the searxng profile. The hosted server blocks private
+      # addresses, so the SearXNG container must be trusted explicitly:
+      # BASHIRWEB_SEARXNG_URL: http://searxng:8080
+      # BASHIRWEB_ALLOWED_HOSTS: searxng
+    volumes:
+      - bashirweb-data:/data
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: '1gb'
+    restart: unless-stopped
+
+  searxng:
+    profiles: ['searxng']
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    restart: unless-stopped
+
+volumes:
+  bashirweb-data:

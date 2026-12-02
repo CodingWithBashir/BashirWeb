@@ -1,0 +1,133 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AmbiguousElementError, BashirWeb, startServer, type BashirWebServer } from 'bashirweb';
+import { startFixtureServer, type FixtureServer } from '../fixtures/server.ts';
+
+const TOKEN_A = 'test-token-aaaaaaaaaaaaaaaa';
+const TOKEN_B = 'test-token-bbbbbbbbbbbbbbbb';
+let fx: FixtureServer;
+let server: BashirWebServer;
+let url: string;
+let dataDir: string;
+
+beforeAll(async () => {
+  fx = await startFixtureServer();
+  dataDir = mkdtempSync(join(tmpdir(), 'bw-server-'));
+  const started = await startServer({
+    configFile: false,
+    config: {
+      runtime: { dataDir },
+      logging: { level: 'silent' },
+      crawler: { perDomainDelay: 0 },
+      // The fixture site runs on 127.0.0.1; hosted mode blocks private networks unless explicitly allowed.
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        tokens: [TOKEN_A, TOKEN_B],
+        allowPrivateNetwork: true,
+        rateLimit: { windowMs: 60_000, max: 500 },
+        maxSessionsPerToken: 3,
+      },
+    },
+  });
+  server = started.server;
+  url = started.url;
+});
+
+afterAll(async () => {
+  await server?.close();
+  await fx?.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const client = (token = TOKEN_A) => new BashirWeb({ runtime: 'remote', endpoint: url, token, configFile: false, env: false });
+
+describe('hosted server', () => {
+  it('serves health without auth and rejects missing/invalid tokens', async () => {
+    const health = await (await fetch(`${url}/health`)).json();
+    expect(health.version).toBe('0.1.0');
+    expect(health.status).toBe('ok');
+    // No internals (paths, engines) for unauthenticated callers.
+    expect(health.checks).toBeUndefined();
+    const detailed = await (await fetch(`${url}/health`, { headers: { authorization: `Bearer ${TOKEN_A}` } })).json();
+    expect(detailed.checks).toBeDefined();
+    expect((await fetch(`${url}/v1/info`)).status).toBe(401);
+    expect((await fetch(`${url}/v1/info`, { headers: { authorization: 'Bearer wrong-token-xxxxxxxxxx' } })).status).toBe(401);
+    expect((await fetch(`${url}/v1/info`, { headers: { authorization: `Bearer ${TOKEN_A}` } })).status).toBe(200);
+  });
+
+  it('drives a remote page through the unified SDK', async () => {
+    const bw = await client().initialize();
+    expect(bw.runtime).toBe('remote');
+    const page = await bw.open(`${fx.url}/forms.html`);
+    expect(await page.title()).toBe('Forms fixture');
+    expect((await page.smart.fill('Email address', 'remote@example.com')).success).toBe(true);
+    expect((await page.smart.select('Country', 'Kenya')).success).toBe(true);
+    expect((await page.click('#counter')).success).toBe(true);
+    await expect(page.smart.find('Delete')).rejects.toBeInstanceOf(AmbiguousElementError);
+    const shot = await page.screenshot();
+    expect(shot.buffer.subarray(1, 4).toString()).toBe('PNG');
+    const md = await page.extract({ format: 'markdown' });
+    expect(md).toContain('Account forms');
+    expect(await page.url()).toBe(`${fx.url}/forms.html`);
+    await page.close();
+    await bw.shutdown();
+  });
+
+  it('isolates sessions between tokens and enforces quotas', async () => {
+    const a = await client(TOKEN_A).initialize();
+    const b = await client(TOKEN_B).initialize();
+    const s = await a.sessions.create({ name: 'mine' });
+    expect((await b.sessions.list()).length).toBe(0);
+    await expect(b.sessions.destroy(s.id)).rejects.toThrow();
+    const extra = [await a.sessions.create(), await a.sessions.create()];
+    await expect(a.sessions.create()).rejects.toThrow(/quota/i);
+    for (const x of [s, ...extra]) await a.sessions.destroy(x.id);
+    await a.shutdown();
+    await b.shutdown();
+  });
+
+  it('runs crawl and workflow jobs and remote search', async () => {
+    const bw = await client().initialize();
+    const report = await bw.crawl({ seeds: [`${fx.url}/`], maxPages: 20 });
+    expect(report.status).toBe('completed');
+    expect(report.fetched).toBeGreaterThan(3);
+    const r = await bw.search('hydroelectric', { mode: 'local' });
+    expect(r.results[0]?.title).toBe('Hydroelectric Dams Explained');
+    const run = await bw.workflows.run({
+      name: 'remote wf',
+      steps: [
+        { type: 'navigate', url: `${fx.url}/forms.html` },
+        { type: 'extract', selector: 'h1', format: 'text', saveAs: 'h' },
+      ],
+    });
+    expect(run.status).toBe('completed');
+    expect(String(run.vars['h']).trim()).toBe('Account forms');
+    const tool = await bw.agent.call('web_search', { query: 'turbine', mode: 'local' });
+    expect(tool.ok).toBe(true);
+    await bw.shutdown();
+  });
+
+  it('extracts remotely with robots.txt enforced', async () => {
+    const bw = await client().initialize();
+    const doc = await bw.extract(`${fx.url}/table.html`);
+    expect(doc.tables.length).toBeGreaterThan(0);
+    expect(doc.url).toContain('/table.html');
+    expect(doc).not.toHaveProperty('fetch');
+    // /private/ is disallowed by the fixture robots.txt.
+    await expect(bw.extract(`${fx.url}/private/secret.html`)).rejects.toMatchObject({ code: 'SEARCH', message: expect.stringMatching(/robots/i) });
+    await bw.shutdown();
+  });
+
+  it('refuses to start on a public interface without tokens', async () => {
+    await expect(
+      startServer({
+        configFile: false,
+        env: false,
+        config: { runtime: { dataDir }, logging: { level: 'silent' }, server: { host: '0.0.0.0', port: 0, tokens: [] } },
+      }),
+    ).rejects.toThrow(/without authentication/);
+  });
+});

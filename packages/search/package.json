@@ -1,0 +1,39 @@
+{
+  "name": "@bashirweb/search",
+  "version": "0.1.0",
+  "description": "Search and crawling for BashirWeb: safe fetcher, robots.txt, sitemaps, crawler, SQLite FTS5 index, search-source adapters and hybrid search.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CodingWithBashir/BashirWeb.git",
+    "directory": "packages/search"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@bashirweb/core": "workspace:*",
+    "@bashirweb/extraction": "workspace:*",
+    "@bashirweb/security": "workspace:*",
+    "@bashirweb/storage": "workspace:*",
+    "cheerio": "^1.0.0"
+  }
+}

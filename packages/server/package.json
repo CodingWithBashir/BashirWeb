@@ -1,0 +1,36 @@
+{
+  "name": "@bashirweb/server",
+  "version": "0.1.0",
+  "description": "Hosted runtime for BashirWeb: HTTP API, authentication, rate limiting, browser workers, job queue and session isolation.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CodingWithBashir/BashirWeb.git",
+    "directory": "packages/server"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@bashirweb/core": "workspace:*",
+    "@bashirweb/security": "workspace:*"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "bashirweb",
+  "version": "0.1.0",
+  "description": "BashirWeb — universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CodingWithBashir/BashirWeb.git",
+    "directory": "packages/bashirweb"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@bashirweb/core": "workspace:*",
+    "@bashirweb/security": "workspace:*",
+    "@bashirweb/storage": "workspace:*",
+    "@bashirweb/extraction": "workspace:*",
+    "@bashirweb/browser": "workspace:*",
+    "@bashirweb/search": "workspace:*",
+    "@bashirweb/workflow": "workspace:*",
+    "@bashirweb/agent": "workspace:*",
+    "@bashirweb/server": "workspace:*"
+  },
+  "bin": {
+    "bashirweb": "./dist/cli/main.js"
+  }
+}

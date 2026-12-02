@@ -1,0 +1,160 @@
+import { BrowserLaunchError, InflightDeduper, ValidationError } from '@bashirweb/core';
+import { EgressProxy } from '@bashirweb/security';
+import { PlaywrightEngineAdapter } from './adapter/playwright.js';
+import type { BrowserEngineAdapter, EngineName, LaunchOptions } from './adapter/types.js';
+import { BashirBrowser } from './browser.js';
+import type { BrowserServices } from './types.js';
+
+export interface LaunchConfig {
+  engine?: EngineName;
+  headless?: boolean;
+  executablePath?: string;
+  channel?: string;
+  args?: string[];
+  slowMo?: number;
+  /** Route traffic through the policy-enforcing egress proxy (default: true when a network policy is configured). */
+  enforceNetworkPolicy?: boolean;
+}
+
+/**
+ * Launches, connects, reuses and cleans up browser processes.
+ * A single shared browser is reused for sessions and one-off operations to avoid launching a process per action.
+ */
+export class BrowserManager {
+  private readonly browsers = new Set<BashirBrowser>();
+  private sharedBrowser: BashirBrowser | null = null;
+  private readonly launching = new InflightDeduper<BashirBrowser>();
+  private proxy: EgressProxy | null = null;
+
+  constructor(
+    readonly services: BrowserServices,
+    readonly engineAdapter: BrowserEngineAdapter = new PlaywrightEngineAdapter(),
+  ) {}
+
+  private async ensureProxy(): Promise<EgressProxy | null> {
+    if (!this.services.policy) return null;
+    if (!this.proxy) {
+      this.proxy = new EgressProxy({ policy: this.services.policy, requireAuth: true, logger: this.services.logger.child('egress') });
+      await this.proxy.start();
+    }
+    return this.proxy;
+  }
+
+  /** Connections blocked by the egress proxy (most recent last). */
+  blockedConnections(): EgressProxy['blocked'] {
+    return this.proxy ? [...this.proxy.blocked] : [];
+  }
+
+  /** Launches a new dedicated browser process. */
+  async launch(config: LaunchConfig = {}): Promise<BashirBrowser> {
+    const cfg = this.services.config.browser;
+    const engine = config.engine ?? cfg.engine;
+    if (!this.engineAdapter.supportedEngines.includes(engine))
+      throw new ValidationError(`Engine ${engine} is not supported by adapter ${this.engineAdapter.name}`);
+    const options: LaunchOptions = {
+      engine,
+      headless: config.headless ?? cfg.headless,
+      args: [...cfg.args, ...(config.args ?? [])],
+      slowMo: config.slowMo ?? cfg.slowMo,
+      timeout: cfg.timeout,
+      downloadsPath: this.services.downloadsDir,
+    };
+    const executablePath = config.executablePath ?? (engine === 'chromium' ? cfg.executablePath : undefined);
+    if (executablePath) options.executablePath = executablePath;
+    const channel = config.channel ?? cfg.channel;
+    if (channel) options.channel = channel;
+    if (config.enforceNetworkPolicy ?? true) {
+      const proxy = await this.ensureProxy();
+      if (proxy) options.proxy = proxy.playwrightProxy;
+    }
+    let adapter;
+    try {
+      adapter = await this.engineAdapter.launch(options);
+    } catch (error) {
+      const message = (error as Error).message ?? String(error);
+      const missing = /Executable doesn't exist|executable.*not found|ENOENT|Failed to launch/i.test(message);
+      throw new BrowserLaunchError(`Failed to launch ${engine}: ${message.split('\n')[0]}`, {
+        cause: error,
+        details: { engine, headless: options.headless },
+        hint: missing
+          ? `Install the browser with "npx playwright-core install ${engine}" (add --with-deps on Linux), or set browser.executablePath / BASHIRWEB_CHROMIUM_PATH to an existing Chromium.`
+          : 'Run "bashirweb doctor" for diagnostics.',
+      });
+    }
+    const browser = new BashirBrowser(adapter, this.services, (b) => this.forget(b), Boolean(options.proxy));
+    this.browsers.add(browser);
+    this.services.events.emit('browser:launched', { browserId: browser.id, engine, version: adapter.version() });
+    return browser;
+  }
+
+  /** Connects to an already running browser (Playwright server or Chromium CDP endpoint). */
+  async connect(endpoint: string, options: { engine?: EngineName; headers?: Record<string, string> } = {}): Promise<BashirBrowser> {
+    const engine = options.engine ?? this.services.config.browser.engine;
+    let adapter;
+    try {
+      adapter = await this.engineAdapter.connect(endpoint, {
+        engine,
+        timeout: this.services.config.browser.timeout,
+        ...(options.headers ? { headers: options.headers } : {}),
+      });
+    } catch (error) {
+      throw new BrowserLaunchError(`Failed to connect to ${engine} at ${endpoint}: ${(error as Error).message.split('\n')[0]}`, { cause: error });
+    }
+    const browser = new BashirBrowser(adapter, this.services, (b) => this.forget(b));
+    this.browsers.add(browser);
+    this.services.events.emit('browser:launched', { browserId: browser.id, engine, version: adapter.version() });
+    return browser;
+  }
+
+  /**
+   * Returns the shared browser, launching it on first use and relaunching it if it crashed.
+   * Concurrent callers share a single launch.
+   */
+  async shared(): Promise<BashirBrowser> {
+    if (this.sharedBrowser?.isConnected()) return this.sharedBrowser;
+    return this.launching.run('shared', async () => {
+      if (this.sharedBrowser?.isConnected()) return this.sharedBrowser;
+      this.sharedBrowser = await this.launch();
+      return this.sharedBrowser;
+    });
+  }
+
+  private forget(browser: BashirBrowser): void {
+    this.browsers.delete(browser);
+    if (this.sharedBrowser === browser) this.sharedBrowser = null;
+  }
+
+  list(): BashirBrowser[] {
+    return [...this.browsers].filter((b) => b.isConnected());
+  }
+
+  /** Runtime health of every managed browser. */
+  health(): { browsers: ReturnType<BashirBrowser['info']>[]; shared: string | null; proxy: { running: boolean; blocked: number } } {
+    return {
+      browsers: this.list().map((b) => b.info()),
+      shared: this.sharedBrowser?.isConnected() ? this.sharedBrowser.id : null,
+      proxy: { running: this.proxy !== null, blocked: this.proxy?.blocked.length ?? 0 },
+    };
+  }
+
+  /** Detects installed browser executables for each engine. */
+  detectEngines(): Array<{ engine: EngineName; executablePath: string | null; source: 'config' | 'playwright' | 'missing' }> {
+    return this.engineAdapter.supportedEngines.map((engine) => {
+      if (engine === 'chromium' && this.services.config.browser.executablePath)
+        return { engine, executablePath: this.services.config.browser.executablePath, source: 'config' as const };
+      const p = this.engineAdapter.executablePath(engine);
+      return { engine, executablePath: p, source: p ? ('playwright' as const) : ('missing' as const) };
+    });
+  }
+
+  /** Closes all browsers and stops the egress proxy. */
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.browsers].map((b) => b.close().catch(() => undefined)));
+    this.browsers.clear();
+    this.sharedBrowser = null;
+    if (this.proxy) {
+      await this.proxy.stop();
+      this.proxy = null;
+    }
+  }
+}

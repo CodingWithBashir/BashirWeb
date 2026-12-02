@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "bashirweb": ["./packages/bashirweb/src/index.ts"],
+      "@bashirweb/*": ["./packages/*/src/index.ts"]
+    }
+  },
+  "include": ["tests/**/*.ts", "vitest.config.ts", "examples/**/*.ts"]
+}
