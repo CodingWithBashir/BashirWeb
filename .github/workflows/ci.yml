@@ -70,6 +70,9 @@ jobs:
       - run: chmod +x packages/bashirweb/dist/cli/main.js
       - run: node packages/bashirweb/dist/cli/main.js browser install ${{ matrix.engine }} --with-deps
       - run: node packages/bashirweb/dist/cli/main.js doctor
+      - name: TEMP download diagnostic
+        continue-on-error: true
+        run: pnpm exec tsx scripts/diag-download.mts 2>&1 | grep -v DEBUG
       - run: pnpm exec vitest run --project integration --exclude tests/integration/connect.test.ts
 
   docker:

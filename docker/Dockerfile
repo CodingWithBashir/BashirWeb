@@ -10,7 +10,8 @@ ARG NODE_VERSION=22.13.1
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /src
-RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+# npm rather than corepack: older Node 22 images ship a corepack whose signing keys are outdated.
+RUN npm install -g pnpm@9.15.9
 # Install dependencies first for better layer caching.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
