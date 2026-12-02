@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { NetworkPolicy, SessionError } from 'bashirweb';
+import { NetworkPolicy, PlaywrightEngineAdapter, SessionError } from 'bashirweb';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.ts';
 import { createTestBw } from '../helpers/bw.ts';
 
@@ -13,7 +13,9 @@ let chrome: ChildProcess | null = null;
 let profile: string;
 let cdpUrl = '';
 
-const executable = process.env.BASHIRWEB_CHROMIUM_PATH;
+// The fallback binary (tests/setup.ts) or Playwright's managed Chromium. In CI a missing browser is a failure, not a skip.
+const executable = process.env.BASHIRWEB_CHROMIUM_PATH ?? new PlaywrightEngineAdapter().executablePath('chromium');
+if (!executable && process.env.CI) throw new Error('No Chromium found for the CDP connect test (run `bashirweb browser install chromium`)');
 
 beforeAll(async () => {
   fx = await startFixtureServer();

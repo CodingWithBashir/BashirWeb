@@ -31,6 +31,7 @@ export default defineConfig({
       },
       {
         // Packaged-install tests: deploy the production bundle and use it like a consumer (needs `pnpm build`).
+        resolve: { alias },
         test: {
           name: 'e2e',
           include: ['tests/e2e/**/*.test.ts'],

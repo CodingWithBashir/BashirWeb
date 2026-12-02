@@ -10,12 +10,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PlaywrightEngineAdapter } from 'bashirweb';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'bw-e2e-'));
 const deployDir = join(work, 'deploy');
 const app = join(work, 'app');
 const node = process.execPath;
+// Browser checks run with the fallback binary (tests/setup.ts) or Playwright's managed Chromium; required in CI.
+const hasBrowser = Boolean(process.env.BASHIRWEB_CHROMIUM_PATH ?? new PlaywrightEngineAdapter().executablePath('chromium')) || Boolean(process.env.CI);
 
 function run(args: string[], cwd = app, env: Record<string, string> = {}) {
   const r = spawnSync(node, args, { cwd, encoding: 'utf8', env: { ...process.env, ...env }, timeout: 120_000 });
@@ -102,7 +105,7 @@ try {
   await bw.index.addHtml('<title>Pumped storage</title><main><h1>Pumped storage</h1><p>Hydro reservoirs store energy for the grid.</p></main>', 'https://e2e.example/pumped');
   const res = await bw.search('reservoirs', { mode: 'local' });
   out.search = res.results.map((r) => ({ title: r.title, source: r.source }));
-  if (process.env.BASHIRWEB_CHROMIUM_PATH) {
+  if (process.env.BW_E2E_BROWSER === '1') {
     const page = await bw.openPage();
     await page.setContent('<label>Email <input id="e"></label><button>Save</button>');
     await page.smart.fill('Email', 'e2e@example.com');
@@ -116,7 +119,7 @@ console.log(JSON.stringify(out));
 `,
     );
     const out = JSON.parse(
-      run(['smoke.mjs', join(work, 'smoke-data')])
+      run(['smoke.mjs', join(work, 'smoke-data')], app, { BW_E2E_BROWSER: hasBrowser ? '1' : '0' })
         .trim()
         .split('\n')
         .at(-1)!,
@@ -126,7 +129,7 @@ console.log(JSON.stringify(out));
       screenshotBytes?: number;
     };
     expect(out.search[0]).toEqual({ title: 'Pumped storage', source: 'index' });
-    if (process.env.BASHIRWEB_CHROMIUM_PATH) {
+    if (hasBrowser) {
       expect(out.filled).toBe('e2e@example.com');
       expect(out.screenshotBytes).toBeGreaterThan(1000);
     }
