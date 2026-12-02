@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ConfigurationError,
@@ -38,7 +41,8 @@ describe('config', () => {
     expect(() => resolveConfig({ browser: { timeout: -1 } } as never)).toThrow(ConfigurationError);
     expect(() => resolveConfig({ browser: { nope: true } } as never)).toThrow(/nope/);
     expect(() => resolveConfig({ runtime: { mode: 'remote' } })).toThrow(/endpoint/);
-    expect(() => resolveConfig({ search: { indexBackend: 'postgres', postgresUrl: 'postgres://x' } })).toThrow(/planned but not implemented/);
+    expect(() => resolveConfig({ search: { indexBackend: 'postgres' } })).toThrow(/postgresUrl is required/);
+    expect(resolveConfig({ search: { indexBackend: 'postgres', postgresUrl: 'postgres://x' } }).search.indexBackend).toBe('postgres');
   });
   it('reads BASHIRWEB_* environment variables', () => {
     const env = configFromEnv({
@@ -88,6 +92,32 @@ describe('redaction', () => {
     expect(redactHeaders({ Authorization: 'Bearer x', Accept: 'a' })).toEqual({ Authorization: '[REDACTED]', Accept: 'a' });
     expect(redactText('Authorization: Bearer abc.def.ghi')).not.toContain('abc.def.ghi');
     expect(redactValue({ password: 'pw', nested: { apiKey: 'k', ok: 1 } })).toEqual({ password: '[REDACTED]', nested: { apiKey: '[REDACTED]', ok: 1 } });
+  });
+  it('redacts credentials in URLs of any scheme, readably', () => {
+    expect(redactText('connect failed: postgres://bw:s3cret@db:5432/search')).toBe('connect failed: postgres://[REDACTED]:[REDACTED]@db:5432/search');
+    expect(redactText('redis://:hunter2@cache:6379 and wss://u:p@h/x')).not.toMatch(/hunter2|u:p@/);
+    expect(redactUrl('https://x.com/?token=abc')).toBe('https://x.com/?token=[REDACTED]');
+  });
+  it('getConfig() redacts tokens and URL credentials', async () => {
+    const { BashirWeb } = await import('bashirweb');
+    const bw = new BashirWeb({
+      configFile: false,
+      config: {
+        runtime: { dataDir: mkdtempSync(join(tmpdir(), 'bw-cfg-')) },
+        search: {
+          indexBackend: 'postgres',
+          postgresUrl: 'postgres://bw:s3cret@db/search',
+          sources: [{ type: 'searxng', name: 's', url: 'https://u:pw@searx.example' }],
+        },
+        server: { tokens: ['0123456789abcdef0123'] },
+      },
+    });
+    // Configuration only: initialize() resolves config; the Postgres index connects lazily on first use.
+    await bw.initialize();
+    const text = JSON.stringify(bw.getConfig());
+    expect(text).not.toMatch(/s3cret|:pw@|0123456789abcdef0123/);
+    expect(bw.getConfig().search.postgresUrl).toBe('postgres://[REDACTED]:[REDACTED]@db/search');
+    await bw.shutdown();
   });
   it('serializes errors with redacted details', () => {
     const e = new NavigationError('failed', { details: { token: 'secret', url: 'https://x.com/?api_key=zzz' }, retryable: true });

@@ -258,6 +258,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): BashirWebUs
   if (env.BASHIRWEB_CHROMIUM_PATH) set('browser', 'executablePath', env.BASHIRWEB_CHROMIUM_PATH);
   if (env.BASHIRWEB_TIMEOUT) set('browser', 'timeout', parseIntEnv('BASHIRWEB_TIMEOUT', env.BASHIRWEB_TIMEOUT));
   if (env.BASHIRWEB_SEARCH_MODE) set('search', 'mode', env.BASHIRWEB_SEARCH_MODE);
+  if (env.BASHIRWEB_INDEX_BACKEND) set('search', 'indexBackend', env.BASHIRWEB_INDEX_BACKEND);
+  if (env.BASHIRWEB_POSTGRES_URL) set('search', 'postgresUrl', env.BASHIRWEB_POSTGRES_URL);
   if (env.BASHIRWEB_SEARXNG_URL) {
     set('search', 'sources', [{ type: 'searxng', name: 'searxng', url: env.BASHIRWEB_SEARXNG_URL, enabled: true }]);
   }
@@ -314,10 +316,9 @@ export function resolveConfig(...layers: Array<BashirWebUserConfig | Record<stri
   const names = value.search.sources.map((src) => src.name);
   if (new Set(names).size !== names.length) throw new ConfigurationError('search.sources names must be unique');
   if (value.search.indexBackend === 'postgres') {
-    // Reserved for a future release; fail at startup rather than at first search.
-    throw new ConfigurationError(
-      'search.indexBackend "postgres" is planned but not implemented in this release. Use "sqlite" (default), or pass a custom `index` implementing SearchIndexBackend to SearchService.',
-    );
+    if (!value.search.postgresUrl)
+      throw new ConfigurationError('search.postgresUrl is required when search.indexBackend is "postgres" (or set BASHIRWEB_POSTGRES_URL)');
+    if (!/^postgres(ql)?:\/\//i.test(value.search.postgresUrl)) throw new ConfigurationError('search.postgresUrl must start with postgres:// or postgresql://');
   }
   return value;
 }

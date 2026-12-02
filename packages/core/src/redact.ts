@@ -37,7 +37,8 @@ export function redactUrl(input: string): string {
   for (const key of [...url.searchParams.keys()]) {
     if (SENSITIVE_QUERY_PATTERN.test(key)) url.searchParams.set(key, REDACTED);
   }
-  return url.toString();
+  // URL serialization percent-encodes the brackets; keep the marker readable.
+  return url.toString().replace(/%5BREDACTED%5D/g, REDACTED);
 }
 
 /** Redacts sensitive HTTP header values. */
@@ -68,7 +69,8 @@ export function redactText(text: string): string {
       return scheme ? `${scheme[1]} ${REDACTED}` : REDACTED;
     });
   }
-  out = out.replace(/https?:\/\/[^\s"'<>]+/g, (m) => redactUrl(m));
+  // Any scheme: http(s), ws(s), postgres://user:pass@host, redis://, ...
+  out = out.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (m) => redactUrl(m));
   return out;
 }
 

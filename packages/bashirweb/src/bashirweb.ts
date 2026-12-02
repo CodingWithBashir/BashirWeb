@@ -2,6 +2,7 @@ import {
   ConfigurationError,
   EventBus,
   REDACTED,
+  redactUrl,
   VERSION,
   configFromEnv,
   findConfigFile,
@@ -127,7 +128,16 @@ export class BashirWeb {
     const c = structuredClone(this.ready());
     if (c.runtime.token) c.runtime.token = REDACTED;
     c.server.tokens = c.server.tokens.map(() => REDACTED);
-    return c;
+    // Credentials embedded in any URL value (search.postgresUrl, endpoints, source URLs).
+    const scrub = (v: unknown): unknown => {
+      if (typeof v === 'string') return /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? redactUrl(v) : v;
+      if (Array.isArray(v)) return v.map(scrub);
+      if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) (v as Record<string, unknown>)[k] = scrub(x);
+      }
+      return v;
+    };
+    return scrub(c) as BashirWebConfig;
   }
 
   /**

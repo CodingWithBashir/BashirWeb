@@ -1,7 +1,7 @@
 {
   "name": "bashirweb",
   "version": "0.1.0",
-  "description": "BashirWeb — universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
+  "description": "BashirWeb \u2014 universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -42,5 +42,13 @@
   },
   "bin": {
     "bashirweb": "./dist/cli/main.js"
+  },
+  "peerDependencies": {
+    "pg": "^8.11.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
   }
 }

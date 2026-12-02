@@ -35,5 +35,13 @@
     "@bashirweb/security": "workspace:*",
     "@bashirweb/storage": "workspace:*",
     "cheerio": "^1.0.0"
+  },
+  "peerDependencies": {
+    "pg": "^8.11.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
   }
 }

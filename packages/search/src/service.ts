@@ -18,6 +18,7 @@ import type { NetworkPolicy } from '@bashirweb/security';
 import { openDatabase, type Database } from '@bashirweb/storage';
 import { Crawler, type CrawlJob, type CrawlOptions, type CrawlReport, type PageRenderer } from './crawler.js';
 import { SafeFetcher } from './fetcher.js';
+import { PostgresSearchIndex } from './postgres-index.js';
 import { SqliteSearchIndex, type IndexDocumentInput, type IndexResult, type SearchIndexBackend } from './index-store.js';
 import { RobotsCache } from './robots.js';
 import { createSourceAdapter, resultKey, type SearchSourceAdapter, type SourceResult } from './sources.js';
@@ -173,11 +174,10 @@ export class SearchService {
     const dir = options.directory ?? join(options.config.runtime.dataDir, 'search');
     const memory = dir === ':memory:';
     if (options.index) this.index = options.index;
-    else if (options.config.search.indexBackend === 'postgres')
-      throw new SearchError(
-        'The PostgreSQL index backend is not implemented yet; use indexBackend "sqlite" or pass a custom `index` implementing SearchIndexBackend.',
-      );
-    else this.index = new SqliteSearchIndex(memory ? ':memory:' : join(dir, 'index.db'));
+    else if (options.config.search.indexBackend === 'postgres') {
+      if (!options.config.search.postgresUrl) throw new SearchError('search.postgresUrl is required for the Postgres index backend');
+      this.index = new PostgresSearchIndex({ connectionString: options.config.search.postgresUrl });
+    } else this.index = new SqliteSearchIndex(memory ? ':memory:' : join(dir, 'index.db'));
     this.db = openDatabase(memory ? ':memory:' : join(dir, 'meta.db'));
     this.db.exec(
       `CREATE TABLE IF NOT EXISTS search_cache (key TEXT PRIMARY KEY, response TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);`,

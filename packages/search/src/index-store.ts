@@ -56,8 +56,9 @@ export interface IndexQueryOptions {
 
 export interface IndexHit {
   doc: IndexedDocument;
-  /** Relevance in (0,1]: transformed BM25 with field weights, title/phrase boosts. Comparable only within one query. */
+  /** Relevance in [0,1]: the backend's raw relevance normalized, plus title/phrase boosts. Comparable only within one query. */
   score: number;
+  /** Raw backend relevance: weighted BM25 magnitude for SQLite FTS5, weighted `ts_rank` for Postgres. */
   bm25: number;
   snippet: string;
 }
@@ -75,7 +76,8 @@ export interface IndexStats {
   domains: number;
   topDomains: Array<{ domain: string; documents: number }>;
   lastIndexedAt: string | null;
-  backend: 'sqlite-fts5';
+  backend: 'sqlite-fts5' | 'postgres';
+  /** SQLite file path, or the Postgres target without credentials (`postgres://host:port/db#table`). */
   path: string;
 }
 
@@ -139,7 +141,64 @@ export function toFtsQuery(parsed: ParsedQuery, prefixLast = true): string {
   return expr;
 }
 
-interface DocRow {
+/** Re-ranks backend hits: normalizes the raw relevance to [0,1) and adds title/phrase boosts; applies per-domain limits. Shared by all built-in backends. */
+export function rerankHits<T extends { title: string; domain: string }>(
+  rows: T[],
+  parsed: ParsedQuery,
+  raw: (row: T) => number,
+  half: number,
+  perDomainLimit?: number,
+): Array<{ r: T; raw: number; score: number }> {
+  const allTerms = [...parsed.terms, ...parsed.phrases];
+  const scored = rows.map((r) => {
+    const title = normalizeText(r.title);
+    let boost = 0;
+    if (parsed.phrases.some((p) => title.includes(p)) || (parsed.terms.length > 1 && title.includes(parsed.terms.join(' ')))) boost += 0.15;
+    const titleHits = allTerms.filter((t) => title.includes(t)).length;
+    if (allTerms.length) boost += 0.1 * (titleHits / allTerms.length);
+    const value = raw(r);
+    // value / (value + half): 0.5 when the raw relevance equals `half`.
+    const base01 = value > 0 ? value / (value + half) : 0;
+    return { r, raw: value, score: Math.min(1, base01 * 0.75 + boost) };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  if (!perDomainLimit) return scored;
+  const counts = new Map<string, number>();
+  return scored.filter((s) => {
+    const n = counts.get(s.r.domain) ?? 0;
+    if (n >= perDomainLimit) return false;
+    counts.set(s.r.domain, n + 1);
+    return true;
+  });
+}
+
+/** A text window around the first matched term (stem-tolerant), or the description when nothing matches. */
+export function makeSnippet(content: string, description: string | null, terms: string[]): string {
+  const lower = content.toLowerCase();
+  let pos = -1;
+  for (const raw of terms) {
+    const t = raw.toLowerCase();
+    if (!t) continue;
+    const stem = t.length > 5 ? t.slice(0, t.length - 2) : t;
+    pos = lower.indexOf(stem);
+    if (pos >= 0) break;
+  }
+  if (pos < 0) return truncate(description ?? content, 240);
+  const start = Math.max(0, pos - 80);
+  return `${start > 0 ? '…' : ''}${truncate(content.slice(start, start + 260), 240)}`;
+}
+
+/** Normalized URL host and path words, indexed so `site` and path words match. */
+export function urlTerms(url: string): string {
+  try {
+    const u = new URL(url);
+    return normalizeText(`${u.hostname} ${u.pathname}`);
+  } catch {
+    return '';
+  }
+}
+
+export interface DocRow {
   id: number;
   url: string;
   canonical_url: string | null;
@@ -159,7 +218,7 @@ interface DocRow {
   metadata: string;
 }
 
-function rowToDoc(r: DocRow): IndexedDocument {
+export function rowToDoc(r: DocRow): IndexedDocument {
   return {
     id: Number(r.id),
     url: r.url,
@@ -219,15 +278,6 @@ export class SqliteSearchIndex implements SearchIndexBackend {
         content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2'
       );
     `);
-  }
-
-  private urlTerms(url: string): string {
-    try {
-      const u = new URL(url);
-      return normalizeText(`${u.hostname} ${u.pathname}`);
-    } catch {
-      return '';
-    }
   }
 
   async upsert(input: IndexDocumentInput): Promise<IndexResult> {
@@ -302,7 +352,7 @@ export class SqliteSearchIndex implements SearchIndexBackend {
       }
       this.db
         .prepare('INSERT INTO documents_fts (rowid, title, description, content, url_terms) VALUES (?,?,?,?,?)')
-        .run(id, input.title, input.description ?? '', content, this.urlTerms(url));
+        .run(id, input.title, input.description ?? '', content, urlTerms(url));
       return { id, status: duplicateOf !== null ? 'duplicate' : existing ? 'updated' : 'inserted', duplicateOf };
     });
   }
@@ -350,33 +400,13 @@ export class SqliteSearchIndex implements SearchIndexBackend {
     } catch (error) {
       throw new SearchError(`Index query failed: ${(error as Error).message}`, { cause: error, details: { query } });
     }
-    const allTerms = [...parsed.terms, ...parsed.phrases];
-    const scored = rows.map((r) => {
-      const title = normalizeText(r.title);
-      let boost = 0;
-      if (parsed.phrases.some((p) => title.includes(p)) || (parsed.terms.length > 1 && title.includes(parsed.terms.join(' ')))) boost += 0.15;
-      const titleHits = allTerms.filter((t) => title.includes(t)).length;
-      if (allTerms.length) boost += 0.1 * (titleHits / allTerms.length);
-      const bm = -Number(r.rank); // FTS5 bm25 is negative; larger magnitude = better.
-      const base01 = bm / (bm + 5);
-      return { r, bm, score: Math.min(1, base01 * 0.75 + boost) };
-    });
-    scored.sort((a, b) => b.score - a.score);
-    let ordered = scored;
-    if (options.perDomainLimit) {
-      const counts = new Map<string, number>();
-      ordered = scored.filter((s) => {
-        const n = counts.get(s.r.domain) ?? 0;
-        if (n >= options.perDomainLimit!) return false;
-        counts.set(s.r.domain, n + 1);
-        return true;
-      });
-    }
+    // FTS5 bm25 is negative; larger magnitude = better.
+    const ordered = rerankHits(rows, parsed, (r) => -Number(r.rank), 5, options.perDomainLimit);
     const page = ordered.slice(offset, offset + limit);
     const hits: IndexHit[] = page.map((s) => ({
       doc: rowToDoc(s.r),
       score: Math.round(s.score * 1000) / 1000,
-      bm25: Math.round(s.bm * 1000) / 1000,
+      bm25: Math.round(s.raw * 1000) / 1000,
       snippet: this.snippet(s.r.id, fts),
     }));
     return { query, ftsQuery: fts, total, hits };
@@ -386,18 +416,11 @@ export class SqliteSearchIndex implements SearchIndexBackend {
     const row = this.db.prepare('SELECT content, description FROM documents WHERE id = ?').get(id) as
       { content: string; description: string | null } | undefined;
     if (!row) return '';
-    const terms = [...fts.matchAll(/"([^"]+)"/g)].map((m) => (m[1] ?? '').toLowerCase()).filter(Boolean);
-    const text = row.content;
-    const lower = text.toLowerCase();
-    let pos = -1;
-    for (const t of terms) {
-      const stem = t.length > 5 ? t.slice(0, t.length - 2) : t;
-      pos = lower.indexOf(stem);
-      if (pos >= 0) break;
-    }
-    if (pos < 0) return truncate(row.description ?? text, 240);
-    const start = Math.max(0, pos - 80);
-    return `${start > 0 ? '…' : ''}${truncate(text.slice(start, start + 260), 240)}`;
+    return makeSnippet(
+      row.content,
+      row.description,
+      [...fts.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? ''),
+    );
   }
 
   async get(url: string): Promise<IndexedDocument | null> {
