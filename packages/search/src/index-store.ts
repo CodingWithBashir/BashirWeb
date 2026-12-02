@@ -249,7 +249,10 @@ export class SqliteSearchIndex implements SearchIndexBackend {
 
   constructor(readonly path: string) {
     this.db = openDatabase(path);
-    if (!hasFts5(this.db)) throw new SearchError('This SQLite build does not support FTS5');
+    if (!hasFts5(this.db))
+      throw new SearchError(
+        `The SQLite bundled with Node.js ${process.versions.node} has no FTS5. Use Node.js 22.16+ (22.x) or 24+, or set search.indexBackend to "postgres".`,
+      );
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS documents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

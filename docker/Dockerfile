@@ -6,7 +6,8 @@
 #
 # The server refuses to listen on 0.0.0.0 without BASHIRWEB_SERVER_TOKENS.
 
-ARG NODE_VERSION=22.13.1
+# 22.16+ (or 24+) is required: earlier node:sqlite builds have no FTS5.
+ARG NODE_VERSION=22
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /src

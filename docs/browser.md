@@ -1,6 +1,6 @@
 # Browser automation
 
-BashirWeb's public browser API is built on engine-neutral interfaces (`BrowserAdapter`, `BrowserContextAdapter`, `PageAdapter`, `LocatorAdapter`, `DownloadAdapter` …). Playwright is the shipped engine adapter. **Chromium is covered by the test suite.** Firefox and WebKit go through the same Playwright adapter but are not yet tested, so treat them as experimental.
+BashirWeb's public browser API is built on engine-neutral interfaces (`BrowserAdapter`, `BrowserContextAdapter`, `PageAdapter`, `LocatorAdapter`, `DownloadAdapter` …). Playwright is the shipped engine adapter. **Chromium, Firefox and WebKit are all covered:** the integration suites run against each engine in CI (`BASHIRWEB_BROWSER=firefox|webkit`). Two differences remain. Connecting to an existing browser (`bw.connect`) uses the Chrome DevTools Protocol, so it is Chromium-only. WebKit uses an egress proxy without per-launch credentials, because it doesn't answer the proxy's authentication challenge for `<a download>` downloads (see [security.md](security.md#network-policy-ssrf-protection)). Install engines with `bashirweb browser install firefox webkit --with-deps`.
 
 ## Browsers, contexts and pages
 

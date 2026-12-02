@@ -24,7 +24,7 @@ await bw.shutdown();
 
 | Area                   | What you get                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Browser automation** | Chromium (tested), Firefox and WebKit (supported through Playwright, not yet covered by tests). Navigation with redirect tracking and SPA settling, tabs and popups, iframes and shadow DOM, downloads, guarded uploads, dialogs, network monitoring with header/URL redaction.                                                                                                                                               |
+| **Browser automation** | Chromium, Firefox and WebKit, each tested in CI (CDP connect is Chromium-only). Navigation with redirect tracking and SPA settling, tabs and popups, iframes and shadow DOM, downloads, guarded uploads, dialogs, network monitoring with header/URL redaction.                                                                                                                                                               |
 | **Smart interaction**  | `page.smart.click / fill / select / check / find / inspectForm / fillForm`. Deterministic ranking over roles, accessible names, labels, placeholders and nearby text. Ambiguity raises `AmbiguousElementError` with diagnostics. Self-healing locators with confidence thresholds, stricter for consequential actions.                                                                                                        |
 | **Visual inspection**  | Real screenshots, visible-element maps with bounding boxes, layout regions, annotation and pixel diffs. No computer-vision model required.                                                                                                                                                                                                                                                                                    |
 | **Search**             | Built-in crawler: robots.txt (RFC 9309), sitemaps, depth and page limits, per-host rate limits, retries, cancellation, history. Pages flow into a SQLite FTS5 index with BM25 ranking, near-duplicate detection, phrase/exclusion/`site:` syntax, pagination and caching. Optional keyless SearXNG source, hybrid fusion and live verification. Every result is labeled with its origin; scores and dates are never invented. |
@@ -37,7 +37,7 @@ await bw.shutdown();
 
 ## Install
 
-Requirements: **Node.js ≥ 22.13** (the index uses the built-in `node:sqlite` with FTS5).
+Requirements: **Node.js 22.16+ (22.x) or 24+**. The index uses the built-in `node:sqlite` with FTS5, which Node first bundles in 22.16.0 and 24.0.0 (no 23.x release has it).
 
 ```bash
 npm install bashirweb          # or: pnpm add bashirweb

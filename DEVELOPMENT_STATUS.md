@@ -6,6 +6,7 @@ This file is the honest record of what works. "Tested" means covered by the auto
 
 Current verification: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test` (all files passing), `pnpm examples` (12/12), `pnpm run docs` (coverage, links and typechecked snippets). CI (`.github/workflows/ci.yml`) runs all of that against a real PostgreSQL 16 service, plus:
 
+- `node 22.16.0 (floor)`: the unit suite plus the browser-free integration suites on the oldest supported Node (the first 22.x whose `node:sqlite` has FTS5).
 - `engines (firefox)` and `engines (webkit)`: the integration suites with `BASHIRWEB_BROWSER` set to each engine.
 - `docker`: builds the image and runs `scripts/docker-smoke.mjs` against two containers, one per index backend (SQLite, PostgreSQL).
 
@@ -47,7 +48,8 @@ Current verification: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test` (
 
 ## Partially implemented and known limitations
 
-- **Firefox and WebKit** are tested in CI only; the development sandbox can't download them. Connecting to an existing browser (`bw.connect`) uses the Chrome DevTools Protocol, so it is Chromium-only. Examples and benchmarks run on Chromium.
+- **Firefox and WebKit** are tested in CI only; the development sandbox can't download them. Connecting to an existing browser (`bw.connect`) uses the Chrome DevTools Protocol, so it is Chromium-only. Examples and benchmarks run on Chromium. WebKit's egress proxy has no per-launch credentials (WebKit ignores proxy auth for `<a download>`); the network policy is still enforced on every connection.
+- **Node.js** 22.16+ (22.x) or 24+. Earlier 22.x releases and all of 23.x lack FTS5 in `node:sqlite`.
 - **Connected browsers** (`bw.connect`) are protected by intercepting HTTP(S) requests and WebSockets, with static checks plus checks on the resolved addresses (cached 10 s per host). A **DNS-rebinding race remains**: the browser re-resolves the name itself, and only launched browsers (egress proxy) pin the checked IP.
 - **Agent tools don't mark page content as untrusted automatically.** `wrapUntrusted` and `detectPromptInjection` are available, but callers must apply them to tool output before handing it to a model.
 - **Closed shadow roots** are not reachable, which is a platform restriction. Open shadow roots and iframes are scanned.

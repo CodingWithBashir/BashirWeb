@@ -24,7 +24,7 @@ function loadSqlite(): new (path: string) => DatabaseSyncType {
     const require = createRequire(import.meta.url);
     DatabaseCtor = (require('node:sqlite') as { DatabaseSync: typeof DatabaseSyncType }).DatabaseSync;
   } catch (error) {
-    throw new ConfigurationError('node:sqlite is not available. BashirWeb requires Node.js >= 22.13.', { cause: error });
+    throw new ConfigurationError('node:sqlite is not available. BashirWeb requires Node.js 22.16+ (22.x) or 24+.', { cause: error });
   } finally {
     process.emitWarning = originalEmit;
   }

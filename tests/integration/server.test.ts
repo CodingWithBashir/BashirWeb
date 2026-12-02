@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -130,6 +130,26 @@ describe('hosted server', () => {
     // /private/ is disallowed by the fixture robots.txt.
     await expect(bw.extract(`${fx.url}/private/secret.html`)).rejects.toMatchObject({ code: 'SEARCH', message: expect.stringMatching(/robots/i) });
     await bw.shutdown();
+  });
+
+  it('answers /health as degraded when the search index cannot be opened', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bw-broken-'));
+    // A directory where the SQLite file should be makes opening the index fail.
+    mkdirSync(join(dir, 'search', 'index.db'), { recursive: true });
+    const broken = await startServer({
+      configFile: false,
+      config: { runtime: { dataDir: dir }, logging: { level: 'silent' }, server: { host: '127.0.0.1', port: 0, tokens: [TOKEN_A] } },
+    });
+    try {
+      const res = await fetch(`${broken.url}/health`, { headers: { authorization: `Bearer ${TOKEN_A}` } });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.status).toBe('degraded');
+      expect(body.checks.index.error).toEqual(expect.any(String));
+    } finally {
+      await broken.server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses to start on a public interface without tokens', async () => {

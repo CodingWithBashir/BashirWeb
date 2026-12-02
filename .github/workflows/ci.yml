@@ -46,6 +46,24 @@ jobs:
       - run: pnpm test
       - run: pnpm examples
 
+  node-floor:
+    # The oldest supported Node: node:sqlite first bundles FTS5 in 22.16.0 (and 24.0.0).
+    name: node 22.16.0 (floor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node packages/bashirweb/dist/cli/main.js version
+      # Unit tests plus the browser-free integration suites (crawl, index, search, CLI).
+      - run: pnpm exec vitest run --project unit --project integration tests/unit tests/integration/search.test.ts tests/integration/cli.test.ts
+
   engines:
     # The integration suites against Firefox and WebKit via the normal config path (BASHIRWEB_BROWSER).
     # connect.test.ts is excluded: it attaches over the Chrome DevTools Protocol, which is Chromium-only.

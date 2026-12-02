@@ -148,7 +148,8 @@ async function main(argv: string[]): Promise<number> {
     case 'doctor': {
       const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
       const [major, minor] = process.versions.node.split('.').map(Number) as [number, number];
-      checks.push({ name: 'Node.js >= 22.13', ok: major > 22 || (major === 22 && minor >= 13), detail: process.versions.node });
+      // node:sqlite bundles FTS5 from 22.16.0 and 24.0.0; no 23.x release has it.
+      checks.push({ name: 'Node.js 22.16+ or 24+', ok: major >= 24 || (major === 22 && minor >= 16), detail: process.versions.node });
       try {
         const db = openDatabase(':memory:');
         checks.push({ name: 'SQLite FTS5 (node:sqlite)', ok: hasFts5(db), detail: hasFts5(db) ? 'available' : 'missing' });

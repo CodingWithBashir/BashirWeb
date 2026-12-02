@@ -32,7 +32,7 @@ Creates `bashirweb.config.json` in the current directory with the main options, 
 
 Checks:
 
-- Node.js ≥ 22.13
+- Node.js 22.16+ on the 22.x line, or 24+ (`node:sqlite` with FTS5)
 - SQLite FTS5 support in `node:sqlite`
 - the configuration and data directory
 - the detected browser engines, with an actual launch test of the configured engine

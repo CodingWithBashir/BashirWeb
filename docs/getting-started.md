@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js **22.13 or newer**. BashirWeb uses the built-in `node:sqlite` module, including FTS5, for its search index.
+- Node.js **22.16 or newer on the 22.x line, or 24 or newer**. BashirWeb uses the built-in `node:sqlite` module, including FTS5, for its search index. Node first bundles FTS5 in 22.16.0 and 24.0.0, and no 23.x release has it; `bashirweb doctor` checks this.
 - A browser for automation features. Search, crawling and extraction over HTTP do not need one.
 
 ## Install

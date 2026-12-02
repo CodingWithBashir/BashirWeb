@@ -38,6 +38,10 @@ First pre-release of the library. It has not been published to npm.
 
 ### Fixed
 
+- **Node.js requirement.** `engines` said `>=22.13.0`, but `node:sqlite` only bundles FTS5 from 22.16.0 (and 24.0.0; no 23.x release has it). On 22.13 to 22.15 the index failed to open. The range is now `>=22.16.0 <23 || >=24`, and `doctor` and the index error message name it. The Docker image no longer pins 22.13.1. A CI job runs on exactly 22.16.0.
+- `/health` returned HTTP 500 when the search index could not be opened; it now reports `degraded` with the error in `checks.index`.
+- WebKit downloads started by `<a download>` never left the browser, because WebKit ignores proxy authentication for them. WebKit now gets an unauthenticated egress proxy (still policy-enforcing).
+
 - A URL blocked by the network policy (for example `http://169.254.169.254/`) was reported as a robots.txt error (`SEARCH`, HTTP 502) when robots.txt was respected, because the robots.txt request was blocked first. It is now a `SecurityError` (HTTP 403), and crawls record the page as `blocked`.
 
 - Markdown output for forms: one label per line, button text kept, no stray whitespace; `<br>` hard breaks and code-block indentation preserved.

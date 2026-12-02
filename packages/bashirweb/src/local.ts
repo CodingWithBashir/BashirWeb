@@ -159,13 +159,15 @@ export class LocalRuntime {
     if ((engines.find((e) => e.engine === engine)?.source ?? 'missing') === 'missing') status = 'degraded';
     checks['browsers'] = this.browsers.health();
     checks['sessions'] = { active: this.sessions.count() };
+    // The search service opens the index lazily; if that fails (for example no FTS5 in node:sqlite),
+    // health must still answer, reporting the problem instead of failing the request.
     try {
       checks['index'] = await this.search.stats();
+      checks['sources'] = this.search.listSources();
     } catch (error) {
       checks['index'] = { error: (error as Error).message };
       status = 'degraded';
     }
-    checks['sources'] = this.search.listSources();
     checks['dataDir'] = this.config.runtime.dataDir;
     return { status, checks };
   }
