@@ -15,7 +15,10 @@ const seen = () => fx.requests.filter((r: { url?: string; path?: string }) => St
 
 async function raw(label: string, proxyOpts: Record<string, unknown> | undefined, href: string) {
   const before = seen();
-  const browser = await pw[engine].launch({ ...(proxyOpts ? { proxy: proxyOpts } : {}), ...(engine === 'chromium' && process.env.BASHIRWEB_CHROMIUM_PATH ? { executablePath: process.env.BASHIRWEB_CHROMIUM_PATH } : {}) });
+  const browser = await pw[engine].launch({
+    ...(proxyOpts ? { proxy: proxyOpts } : {}),
+    ...(engine === 'chromium' && process.env.BASHIRWEB_CHROMIUM_PATH ? { executablePath: process.env.BASHIRWEB_CHROMIUM_PATH } : {}),
+  });
   const ctx = await browser.newContext({ acceptDownloads: true });
   const page = await ctx.newPage();
   let result = 'no download';
