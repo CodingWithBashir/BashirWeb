@@ -75,6 +75,7 @@ Every response carries an `x-request-id` header.
 | `POST /v1/sessions/:id/pages`                 | `{ url? }`                                                                                                                     | `201` with `{ pageId, navigation }`                                                                       |
 | `DELETE /v1/sessions/:id/pages/:pageId`       | none                                                                                                                           | `{ closed: true }`                                                                                        |
 | `POST /v1/sessions/:id/pages/:pageId/actions` | `{ action, args? }`                                                                                                            | `{ result }`                                                                                              |
+| `GET /v1/index/stats`                         | none                                                                                                                           | Search index statistics: `documents`, `duplicates`, `domains`, `topDomains`, `lastIndexedAt`, `backend`   |
 | `GET /v1/tools`                               | none                                                                                                                           | Agent tool definitions                                                                                    |
 | `POST /v1/tools/:name`                        | tool arguments                                                                                                                 | `AgentResult` (see [agents](agents.md))                                                                   |
 
@@ -129,6 +130,21 @@ These features need the local runtime and throw `ConfigurationError` in remote m
 
 The remote `WebPage` covers navigation, the selector-based and smart actions, `extract`, `inspect`, `screenshot`, `waitFor` and the `visual` layout methods.
 
+## Dashboard
+
+`pnpm build` also builds the optional web dashboard (`apps/dashboard`, Vue 3 + Vite + Tailwind) into the `bashirweb` package. `bashirweb server start` and `startServer()` then serve it at `/` when `server.dashboard` is `true` (the default). Pass `startServer({ dashboardDir })` to serve another build, or set `server.dashboard: false` to turn it off.
+
+It shows live data from the API only:
+
+- **Overview:** health status, uptime, active sessions, job queue, index statistics and top domains, available engines, search mode and sources, per-token limits.
+- **Search:** queries in any mode, with source labels (`index`, `source`, `live`, `cache`), provider status, scores only when a provider reported one, and dates only when stated.
+- **Crawl & jobs:** start crawls (robots.txt is always respected), follow progress, cancel, see per-page outcomes.
+- **Extract**, **Sessions** (list and close with confirmation) and **Agent tools**.
+
+When the server has tokens, the dashboard asks for one and keeps it in `sessionStorage` for that tab only. Static files are public (they contain no data); every API call needs the token. Pages are served with a strict Content-Security-Policy (`default-src 'self'`, no framing). Page content from the web is always rendered as text, and only `http(s)` links are clickable.
+
+For development, `pnpm dashboard:dev` starts Vite with hot reload and proxies `/v1` and `/health` to `BASHIRWEB_DASHBOARD_API` (default `http://127.0.0.1:7070`).
+
 ## Docker
 
 ```bash
@@ -144,12 +160,21 @@ The image (`docker/Dockerfile`):
 - runs as an unprivileged `bashirweb` user, with data in the `/data` volume
 - listens on `0.0.0.0:7070` with JSON logs
 - has a `HEALTHCHECK` on `/health`
+- serves the dashboard at `/` and includes `pg`, so `BASHIRWEB_INDEX_BACKEND=postgres` works without rebuilding
 
 The Compose file publishes the port on `127.0.0.1` only. Put a TLS-terminating reverse proxy in front for remote access. Chromium needs `shm_size: 1gb`, which is already set.
 
 **SearXNG.** `--profile searxng` also starts a SearXNG container with JSON enabled (`docker/searxng/settings.yml`). Uncomment `BASHIRWEB_SEARXNG_URL: http://searxng:8080` and `BASHIRWEB_ALLOWED_HOSTS: searxng` in the Compose file. The second line is required because the hosted network policy blocks private container addresses. Change `server.secret_key` in `docker/searxng/settings.yml` before exposing SearXNG anywhere.
 
-> The Docker image has not been built in the development sandbox, which has no Docker. The production install path it uses (`pnpm deploy`, then `browser install`) was verified directly. See [DEVELOPMENT_STATUS.md](../DEVELOPMENT_STATUS.md).
+**PostgreSQL.** `--profile postgres` also starts PostgreSQL 16 with a `bashirweb-pg` volume. Set `BASHIRWEB_POSTGRES_PASSWORD` and uncomment `BASHIRWEB_INDEX_BACKEND` and `BASHIRWEB_POSTGRES_URL` in the Compose file. No `allowedHosts` entry is needed: the index connects directly, and the network policy only governs fetching web content. The index creates its table lazily, so searches fail with a clear error until PostgreSQL is accepting connections.
+
+**Smoke test.** `scripts/docker-smoke.mjs` checks a running server end to end. It verifies health and auth, the dashboard and CSP, a crawl job (robots.txt respected), search and index stats, a browser session with `smart.fill` and a real screenshot, and SSRF blocks for metadata and loopback. CI runs it against the freshly built image with each index backend:
+
+```bash
+BW_URL=http://127.0.0.1:7070 BW_TOKEN=... FIXTURES_URL=http://fixtures:8080 node scripts/docker-smoke.mjs
+```
+
+`FIXTURES_URL` is the fixture site (`tests/fixtures/site`) as reachable from the server. Its host must be in `BASHIRWEB_ALLOWED_HOSTS`. Set `EXPECT_BACKEND=postgres` for a PostgreSQL-backed server.
 
 ## Deployment checklist
 

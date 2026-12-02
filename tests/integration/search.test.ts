@@ -97,6 +97,15 @@ describe('crawl → index → search (local fixture site)', () => {
     await expect(env.bw.index.addUrl('http://169.254.169.254/latest/meta-data/', { respectRobots: false })).rejects.toBeInstanceOf(SecurityError);
     await expect(env.bw.index.addUrl(`${fx.url}/redirect-external`, { respectRobots: false })).rejects.toBeInstanceOf(SecurityError);
   });
+
+  it('reports policy blocks as SecurityError even when robots.txt is respected', async () => {
+    // Regression: the robots.txt lookup used to swallow the block and surface "robots.txt error".
+    await expect(env.bw.index.addUrl('http://169.254.169.254/latest/meta-data/')).rejects.toBeInstanceOf(SecurityError);
+    const report = await env.bw.crawl({ seeds: ['http://169.254.169.254/'], maxPages: 2 });
+    expect(report.status).toBe('completed');
+    expect(report.blocked).toBe(1);
+    expect(report.pages[0]).toMatchObject({ outcome: 'blocked' });
+  });
 });
 
 describe('operator feature switches', () => {

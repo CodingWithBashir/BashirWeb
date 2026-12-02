@@ -33,6 +33,8 @@ export interface ServerBackend {
   newPage(owner: string, sessionId: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   closePage(owner: string, sessionId: string, pageId: string): Promise<void>;
   pageAction(owner: string, sessionId: string, pageId: string, action: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  /** Search index statistics (document, duplicate and domain counts; backend). */
+  indexStats(owner: string): Promise<unknown>;
   listTools(): unknown[];
   callTool(owner: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   close(): Promise<void>;
@@ -157,6 +159,7 @@ export class BashirWebServer {
         const args = body['args'] === undefined ? {} : obj(body['args']);
         return { result: await b.pageAction(c.owner, c.params['id']!, c.params['pageId']!, body['action'], args, c.signal) };
       }),
+      route('GET', '/v1/index/stats', async (c) => b.indexStats(c.owner)),
       route('GET', '/v1/tools', async () => ({ tools: b.listTools() })),
       route('POST', '/v1/tools/:name', async (c) => b.callTool(c.owner, c.params['name']!, obj(c.body), c.signal)),
     ];

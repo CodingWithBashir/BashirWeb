@@ -38,6 +38,10 @@ export class LocalServerBackend implements ServerBackend {
     return this.runtime.health();
   }
 
+  async indexStats(_owner: string): Promise<unknown> {
+    return this.runtime.search.stats();
+  }
+
   async search(_owner: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const { query, ...options } = body;
     return this.runtime.search.search(str(query, 'query'), { ...(options as object), signal });

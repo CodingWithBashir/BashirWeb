@@ -47,7 +47,32 @@ console.log(await bw.index.stats()); // documents, duplicates, domains, topDomai
 await bw.index.remove('https://example.com/x');
 ```
 
-To use another store, implement the `SearchIndexBackend` interface and pass it as `index` to `SearchService`. A PostgreSQL backend is planned. `search.indexBackend: "postgres"` is rejected at startup until it exists.
+### PostgreSQL backend
+
+For a shared or larger index, store it in PostgreSQL 12 or newer (no extensions needed). Install the driver next to BashirWeb (`npm install pg`) and configure:
+
+```ts nocheck
+export default defineConfig({
+  search: { indexBackend: 'postgres', postgresUrl: process.env.DATABASE_URL },
+});
+```
+
+Or set `BASHIRWEB_INDEX_BACKEND=postgres` and `BASHIRWEB_POSTGRES_URL=postgres://user:pass@host:5432/db`. The table (`bashirweb_documents`), a GIN index on a weighted, stemmed `tsvector` column and helper indexes are created on first use.
+
+It behaves like the SQLite index: the same query syntax (phrases, `-term`, `site:`, prefix match on the last term), exact and near-duplicate detection, filters, pagination, title boost and snippets. Field weights are title > description > URL words > body, and `bm25` on each hit holds the raw `ts_rank` value. Queries made only of stop words (`the and of`) match nothing, because PostgreSQL's English configuration drops them. Crawl history and the response cache stay in the local `meta.db`.
+
+You can also pass your own client, for example a pool you already have, or PGlite:
+
+```ts nocheck
+import pg from 'pg';
+import { PostgresSearchIndex, SearchService } from 'bashirweb';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const index = new PostgresSearchIndex({ client: pool, closeClient: () => pool.end(), table: 'bashirweb_documents' });
+const search = new SearchService({ config, policy, events, index });
+```
+
+To use another store entirely, implement the `SearchIndexBackend` interface and pass it as `index` to `SearchService`.
 
 ## Searching
 

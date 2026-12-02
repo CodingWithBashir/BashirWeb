@@ -40,15 +40,15 @@ export default defineConfig({
 
 ## `search`
 
-| Key                   | Default    | Description                                                                                       |
-| --------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
-| `search.enabled`      | `true`     | When `false`, `search()` (and the `web_search` tool and `/v1/search`) throw `ConfigurationError`. |
-| `search.mode`         | `"hybrid"` | Default mode: `"local"`, `"sources"`, `"hybrid"` or `"live"`. See [search.md](search.md#modes).   |
-| `search.defaultLimit` | `10`       | Results per page.                                                                                 |
-| `search.cacheTtl`     | `3600000`  | Result cache lifetime (ms); `0` disables caching.                                                 |
-| `search.sources`      | `[]`       | External sources (below).                                                                         |
-| `search.indexBackend` | `"sqlite"` | Only `"sqlite"` is implemented. `"postgres"` is reserved and rejected at startup.                 |
-| `search.postgresUrl`  | none       | Reserved for the planned PostgreSQL backend.                                                      |
+| Key                   | Default    | Description                                                                                                          |
+| --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| `search.enabled`      | `true`     | When `false`, `search()` (and the `web_search` tool and `/v1/search`) throw `ConfigurationError`.                    |
+| `search.mode`         | `"hybrid"` | Default mode: `"local"`, `"sources"`, `"hybrid"` or `"live"`. See [search.md](search.md#modes).                      |
+| `search.defaultLimit` | `10`       | Results per page.                                                                                                    |
+| `search.cacheTtl`     | `3600000`  | Result cache lifetime (ms); `0` disables caching.                                                                    |
+| `search.sources`      | `[]`       | External sources (below).                                                                                            |
+| `search.indexBackend` | `"sqlite"` | `"sqlite"` (FTS5 file in the data dir) or `"postgres"` (needs `search.postgresUrl` and the `pg` package).            |
+| `search.postgresUrl`  | none       | `postgres://user:pass@host:5432/db` for the Postgres backend. Credentials are redacted by `getConfig()` and in logs. |
 
 Each entry in `search.sources`:
 
@@ -166,6 +166,8 @@ A bearer token for OpenAI-compatible servers is read from `BASHIRWEB_AI_API_KEY`
 | `BASHIRWEB_TIMEOUT`               | `browser.timeout`                                        |
 | `BASHIRWEB_SEARCH_MODE`           | `search.mode`                                            |
 | `BASHIRWEB_SEARXNG_URL`           | adds a SearXNG source named `searxng`                    |
+| `BASHIRWEB_INDEX_BACKEND`         | `search.indexBackend`                                    |
+| `BASHIRWEB_POSTGRES_URL`          | `search.postgresUrl`                                     |
 | `BASHIRWEB_LOG_LEVEL`             | `logging.level`                                          |
 | `BASHIRWEB_LOG_FORMAT`            | `logging.format`                                         |
 | `BASHIRWEB_APPROVAL_MODE`         | `security.approval.mode`                                 |

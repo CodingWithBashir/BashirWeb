@@ -138,10 +138,12 @@ export class RobotsCache {
         status = { origin, status: 'missing', fetchedAt: res.fetchedAt, robots: { groups: [], sitemaps: [] }, disallowAll: false };
       else status = { origin, status: 'unreachable', fetchedAt: res.fetchedAt, robots: { groups: [], sitemaps: [] }, disallowAll: true };
     } catch (error) {
-      const security = (error as Error).name === 'SecurityError';
+      // The network policy forbids this origin: that is about the target, not robots.txt. Surface the
+      // SecurityError so callers report "blocked" (403 over HTTP) instead of a robots.txt problem.
+      if ((error as Error).name === 'SecurityError') throw error;
       status = {
         origin,
-        status: security ? 'error' : 'unreachable',
+        status: 'unreachable',
         fetchedAt: new Date().toISOString(),
         robots: { groups: [], sitemaps: [] },
         disallowAll: true,

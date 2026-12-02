@@ -25,8 +25,20 @@ First pre-release of the library. It has not been published to npm.
 - `pnpm bench` local micro-benchmarks.
 - Connected browsers (`bw.connect`) check HTTP(S) requests and WebSockets against the network policy **after DNS resolution**, so hostnames that resolve to private or metadata addresses are blocked (a rebinding race remains; launched browsers pin the checked IP). Blocked requests emit `network:blocked`.
 - Packaged-install tests (`tests/e2e`, `pnpm test:package`) that use the production bundle from a clean consumer project.
+- **PostgreSQL index backend** (`search.indexBackend: "postgres"`, `search.postgresUrl`, `BASHIRWEB_INDEX_BACKEND`, `BASHIRWEB_POSTGRES_URL`): weighted full-text search with a GIN index, the same query syntax and dedupe as SQLite, and the optional peer dependency `pg`.
+- **Dashboard** (`apps/dashboard`, Vue 3 + Vite + Tailwind), built into the `bashirweb` package and served by `bashirweb server start` at `/` with a strict Content-Security-Policy. It shows live data only: health, index stats, search, jobs, extraction, sessions and tools.
+- `GET /v1/index/stats` server route.
+- Docker Compose `postgres` profile; the image bundles `pg` and the dashboard.
+- CI jobs for Firefox and WebKit (integration suites), a real PostgreSQL service, and a Docker build with an end-to-end smoke test (`scripts/docker-smoke.mjs`).
+
+### Changed
+
+- Health reports `degraded` when the **configured** browser engine is not installed (previously any installed engine counted), and includes `checks.engine`.
+- `getConfig()` and `bashirweb config` redact credentials in URLs (for example `search.postgresUrl`).
 
 ### Fixed
+
+- A URL blocked by the network policy (for example `http://169.254.169.254/`) was reported as a robots.txt error (`SEARCH`, HTTP 502) when robots.txt was respected, because the robots.txt request was blocked first. It is now a `SecurityError` (HTTP 403), and crawls record the page as `blocked`.
 
 - Markdown output for forms: one label per line, button text kept, no stray whitespace; `<br>` hard breaks and code-block indentation preserved.
 - Public type declarations no longer reference `pngjs` (`decodePng` returns a `DecodedImage`), so TypeScript consumers don't need `@types/pngjs`.

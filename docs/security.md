@@ -22,7 +22,7 @@ Only `http:` and `https:` are allowed.
 **How it is enforced.**
 
 - **Launched browsers** send all traffic through a local egress proxy (`EgressProxy`) that requires random per-launch credentials. The proxy resolves DNS itself and validates **the exact IP address it connects to**. This defeats DNS rebinding and redirect-based SSRF, because every redirect hop is a new, checked connection.
-- **The fetcher** (crawler, `bw.extract`, live search, sources) uses the same check through a validating DNS `lookup`. It re-validates every redirect hop and caps them at `network.maxRedirects`.
+- **The fetcher** (crawler, `bw.extract`, live search, sources) uses the same check through a validating DNS `lookup`. It re-validates every redirect hop and caps them at `network.maxRedirects`. A blocked target fails with `SecurityError` (HTTP 403 from the server) before any robots.txt request is attempted, and crawls record it as `blocked`.
 - **Hostnames are normalized** before checking: trailing dots, IPv6 brackets, IPv4-mapped, NAT64 and 6to4 IPv6 forms, and decimal, octal and hex IPv4 tricks such as `http://2130706433/` and `http://0x7f.1/`.
 - **Connected browsers** (`bw.browser.connect(cdpUrl)`) cannot be forced through the proxy. The policy is applied by intercepting HTTP(S) requests and WebSockets: a static URL and host check, then a check of **every address the hostname resolves to** (cached 10 seconds per host). Blocked requests are aborted, blocked WebSockets are closed with code 1008, and both are recorded with a `blockedReason` and emitted as a `network:blocked` event. **Remaining gap:** the browser resolves the name again when it connects, so a DNS server that changes its answer between the check and the connection (a rebinding race) is not stopped. Only launched browsers pin the checked IP address. Prefer launched browsers for untrusted workloads.
 
@@ -72,7 +72,7 @@ Logs, errors, events, network records, workflow history and HTTP error responses
 
 Values filled with `{ sensitive: true }`, or into password fields, are reported as `[REDACTED]`. Sensitive workflow inputs are never written to history.
 
-Server tokens and the optional `BASHIRWEB_AI_API_KEY` come from the environment. `getConfig()` returns them redacted, and BashirWeb never writes them to disk.
+Server tokens and the optional `BASHIRWEB_AI_API_KEY` come from the environment. `getConfig()` returns them redacted, and BashirWeb never writes them to disk. `getConfig()` and `bashirweb config` also strip `user:pass@` credentials from URLs such as `search.postgresUrl`. The PostgreSQL backend logs and reports only host, port and database name.
 
 ## Untrusted content
 

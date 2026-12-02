@@ -23,7 +23,25 @@ async function open(path: string): Promise<BashirPage> {
 }
 
 describe('browser basics', () => {
-  it('launches Chromium, navigates, reads title and closes cleanly', async () => {
+  it('reports the configured engine in health, degraded when it is not installed', async () => {
+    const health = await env.bw.health();
+    const engine = env.bw.getConfig().browser.engine;
+    expect(health.checks['engine']).toBe(engine);
+    const installed = (health.checks['engines'] as Array<{ engine: string; source: string }>).find((e) => e.engine === engine)!.source !== 'missing';
+    expect(installed).toBe(true); // this suite launches that engine below
+    expect(health.status).toBe('ok');
+    const missing = (health.checks['engines'] as Array<{ engine: string; source: string }>).find((e) => e.source === 'missing');
+    if (missing) {
+      const other = await createTestBw({ browser: { engine: missing.engine as 'firefox' } });
+      try {
+        expect((await other.bw.health()).status).toBe('degraded');
+      } finally {
+        await other.cleanup();
+      }
+    }
+  });
+
+  it('launches the configured engine, navigates, reads title and closes cleanly', async () => {
     const page = await open('/');
     expect(await page.title()).toBe('Fixture Energy Library');
     expect(page.url()).toBe(`${fx.url}/`);

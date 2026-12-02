@@ -23,9 +23,12 @@ COPY packages/workflow/package.json packages/workflow/
 COPY packages/agent/package.json packages/agent/
 COPY packages/server/package.json packages/server/
 COPY packages/bashirweb/package.json packages/bashirweb/
+COPY apps/dashboard/package.json apps/dashboard/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.base.json tsconfig.build.json ./
 COPY packages ./packages
+COPY apps ./apps
+# Builds the packages and the dashboard (into packages/bashirweb/dist/dashboard, served at /).
 RUN pnpm build \
  && pnpm --filter bashirweb deploy --prod /out
 

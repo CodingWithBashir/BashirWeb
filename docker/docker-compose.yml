@@ -4,6 +4,9 @@
 #   docker compose -f docker/docker-compose.yml up --build
 #   # with SearXNG:
 #   docker compose -f docker/docker-compose.yml --profile searxng up --build
+#   # with PostgreSQL as the search index (set the two BASHIRWEB_* lines below as well):
+#   export BASHIRWEB_POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+#   docker compose -f docker/docker-compose.yml --profile postgres up --build
 services:
   bashirweb:
     build:
@@ -18,6 +21,10 @@ services:
       # addresses, so the SearXNG container must be trusted explicitly:
       # BASHIRWEB_SEARXNG_URL: http://searxng:8080
       # BASHIRWEB_ALLOWED_HOSTS: searxng
+      # Uncomment both when running the postgres profile (the index connects directly, so no
+      # allowlist entry is needed; the network policy only governs fetching web content):
+      # BASHIRWEB_INDEX_BACKEND: postgres
+      # BASHIRWEB_POSTGRES_URL: postgres://bashirweb:${BASHIRWEB_POSTGRES_PASSWORD}@postgres:5432/bashirweb
     volumes:
       - bashirweb-data:/data
     # Chromium needs more shared memory than Docker's 64 MB default.
@@ -33,5 +40,22 @@ services:
       - ./searxng:/etc/searxng:rw
     restart: unless-stopped
 
+  postgres:
+    profiles: ['postgres']
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bashirweb
+      POSTGRES_DB: bashirweb
+      POSTGRES_PASSWORD: ${BASHIRWEB_POSTGRES_PASSWORD:-} # the postgres image refuses to start if empty
+    volumes:
+      - bashirweb-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bashirweb -d bashirweb']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
 volumes:
   bashirweb-data:
+  bashirweb-pg:

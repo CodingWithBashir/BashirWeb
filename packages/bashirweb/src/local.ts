@@ -153,7 +153,10 @@ export class LocalRuntime {
     let status: 'ok' | 'degraded' | 'error' = 'ok';
     const engines = this.browsers.detectEngines();
     checks['engines'] = engines;
-    if (!engines.some((e) => e.source !== 'missing')) status = 'degraded';
+    // Sessions launch the configured engine, so "some other engine is installed" is not healthy.
+    const engine = this.config.browser.engine;
+    checks['engine'] = engine;
+    if ((engines.find((e) => e.engine === engine)?.source ?? 'missing') === 'missing') status = 'degraded';
     checks['browsers'] = this.browsers.health();
     checks['sessions'] = { active: this.sessions.count() };
     try {

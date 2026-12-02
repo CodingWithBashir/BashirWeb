@@ -110,6 +110,17 @@ describe('hosted server', () => {
     await bw.shutdown();
   });
 
+  it('reports index statistics for the dashboard (auth required)', async () => {
+    expect((await fetch(`${url}/v1/index/stats`)).status).toBe(401);
+    const res = await fetch(`${url}/v1/index/stats`, { headers: { authorization: `Bearer ${TOKEN_B}` } });
+    expect(res.status).toBe(200);
+    const stats = await res.json();
+    // The crawl in the previous test filled the shared server index.
+    expect(stats).toMatchObject({ backend: 'sqlite-fts5', domains: 1 });
+    expect(stats.documents).toBeGreaterThan(3);
+    expect(stats.topDomains[0]).toMatchObject({ domain: '127.0.0.1' });
+  });
+
   it('extracts remotely with robots.txt enforced', async () => {
     const bw = await client().initialize();
     const doc = await bw.extract(`${fx.url}/table.html`);

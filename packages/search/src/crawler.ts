@@ -300,7 +300,14 @@ export class Crawler {
       for (const s of seeds) enqueue(s, 0);
       if (useSitemaps) {
         for (const s of seeds) {
-          const status = respectRobots ? await this.deps.robots.get(s) : null;
+          let status: Awaited<ReturnType<RobotsCache['get']>> | null = null;
+          try {
+            status = respectRobots ? await this.deps.robots.get(s) : null;
+          } catch (error) {
+            // Seed blocked by the network policy: it is recorded as "blocked" when visited.
+            if ((error as Error).name === 'SecurityError') continue;
+            throw error;
+          }
           const declared = status?.robots.sitemaps ?? [];
           const entries = await discoverSitemapUrls(this.deps.fetcher, declared.length ? declared : [`${new URL(s).origin}/sitemap.xml`], {
             maxUrls: maxPages * 2,
