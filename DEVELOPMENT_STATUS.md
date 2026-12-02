@@ -4,7 +4,7 @@ _Last updated: 2026-12-02 · version 0.1.0 (pre-release, not published to npm)_
 
 This file is the honest record of what works. "Tested" means covered by the automated suite (`pnpm test`): Vitest unit tests, integration tests with a real Chromium against the local fixture site, and packaged-install tests. No test touches the public internet.
 
-Current verification: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test` (all files passing), `pnpm examples` (12/12), `pnpm docs` (coverage, links and typechecked snippets).
+Current verification: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test` (all files passing), `pnpm examples` (12/12), `pnpm run docs` (coverage, links and typechecked snippets).
 
 ## Implemented and tested
 

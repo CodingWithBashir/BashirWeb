@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Documentation checks (run with `pnpm docs` after `pnpm build`):
+// Documentation checks (run with `pnpm run docs` after `pnpm build`):
 //  1. coverage: every config key, environment variable, CLI command, agent tool, HTTP route,
 //     page action and workflow step type is documented;
 //  2. links: relative links and #anchors in README.md, docs/ and examples/README.md resolve;

@@ -136,10 +136,12 @@ pnpm test:integration # browser integration tests only
 pnpm test:package     # packaged install: production bundle used from a clean consumer project (needs pnpm build)
 pnpm test:e2e         # integration + packaged install
 pnpm lint
-pnpm docs             # docs cover every config key, env var, CLI command, tool and route; links resolve; snippets typecheck
+pnpm run docs         # docs cover every config key, env var, CLI command, tool and route; links resolve; snippets typecheck
 pnpm examples         # runs all examples against the offline demo site
 pnpm bench            # local performance measurements
 ```
+
+Use `pnpm run docs` (or `pnpm docs:check`). Plain `pnpm docs` is a built-in pnpm command that only prints the package's npm URL.
 
 No system Chromium in your dev environment? `pnpm setup:chromium-fallback` extracts a portable build into `.cache/chromium/`, and the tests pick it up automatically.
 

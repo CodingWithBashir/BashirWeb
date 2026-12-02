@@ -27,6 +27,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
-      - run: pnpm docs
+      - run: pnpm run docs
       - run: pnpm test
       - run: pnpm examples

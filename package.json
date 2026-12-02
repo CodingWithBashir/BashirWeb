@@ -23,6 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs": "node scripts/check-docs.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
     "setup:chromium-fallback": "node scripts/install-fallback-chromium.mjs",
     "bench": "node benchmarks/run.mjs",
     "bashirweb": "node packages/bashirweb/dist/cli/main.js",

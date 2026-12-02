@@ -21,7 +21,7 @@ First pre-release of the library. It has not been published to npm.
 - **CLI** `bashirweb`, and configuration via files, environment and code with validation.
 - `bw.extract(url, { render })`, which works in both local and remote runtimes.
 - 12 offline examples; unit and integration test suites against local fixture sites.
-- Documentation in `docs/`, checked by `pnpm docs`, which verifies coverage of config keys, env vars, CLI, tools, routes and step types, resolves links and typechecks every snippet.
+- Documentation in `docs/`, checked by `pnpm run docs`, which verifies coverage of config keys, env vars, CLI, tools, routes and step types, resolves links and typechecks every snippet.
 - `pnpm bench` local micro-benchmarks.
 - Connected browsers (`bw.connect`) check HTTP(S) requests and WebSockets against the network policy **after DNS resolution**, so hostnames that resolve to private or metadata addresses are blocked (a rebinding race remains; launched browsers pin the checked IP). Blocked requests emit `network:blocked`.
 - Packaged-install tests (`tests/e2e`, `pnpm test:package`) that use the production bundle from a clean consumer project.
