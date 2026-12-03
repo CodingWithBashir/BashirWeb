@@ -44,6 +44,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm run docs
+      - run: pnpm run compat
       - run: pnpm test
       - run: pnpm examples
 

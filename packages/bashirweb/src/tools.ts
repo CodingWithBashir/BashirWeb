@@ -203,7 +203,7 @@ export function createAgentTools(runtime: LocalRuntime): ToolRegistry {
       inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1 }, target: TARGET }, required: ['key'], additionalProperties: false },
       async handler(args, ctx) {
         const p = await page(ctx);
-        return { data: args.target !== undefined ? await p.smart.press(args.target, args.key) : await p.press(args.key) };
+        return { data: args.target !== undefined ? await p.smart.press(args.target, args.key) : await p.press(args.key, { guardConsequential: true }) };
       },
     }),
     defineTool<{ limit?: number; forms?: boolean }>({

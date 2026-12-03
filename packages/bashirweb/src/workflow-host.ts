@@ -46,6 +46,9 @@ export class BrowserWorkflowHost implements WorkflowHost {
     const timeout = ctx.timeout;
     const page = await this.current();
     const el = step as ElementRef;
+    // Selector-based steps are classified on the real element, like smart steps. A step marked
+    // `requireApproval` was already approved by the engine, so it is not asked twice.
+    const guard = !step.requireApproval;
     const pick = <T>(smart: (t: Target) => Promise<T>, css: (sel: string) => Promise<T>): Promise<T> =>
       el.target !== undefined ? smart(toTarget(el.target)) : css(el.selector!);
     const assertOk = <R extends { success: boolean; error: { message: string } | null }>(r: R): R => {
@@ -69,7 +72,7 @@ export class BrowserWorkflowHost implements WorkflowHost {
             await pick(
               (t) =>
                 page.smart.click(t, { timeout, ...(step.button ? { button: step.button } : {}), ...(step.clickCount ? { clickCount: step.clickCount } : {}) }),
-              (sel) => page.click(sel, { timeout, ...(step.button ? { button: step.button } : {}) }),
+              (sel) => page.click(sel, { timeout, guardConsequential: guard, ...(step.button ? { button: step.button } : {}) }),
             ),
           ).element ?? null
         );
@@ -110,7 +113,7 @@ export class BrowserWorkflowHost implements WorkflowHost {
         assertOk(
           await pick(
             (t) => page.smart.check(t, { timeout }),
-            (sel) => page.check(sel, { timeout }),
+            (sel) => page.check(sel, { timeout, guardConsequential: guard }),
           ),
         );
         return undefined;
@@ -118,13 +121,13 @@ export class BrowserWorkflowHost implements WorkflowHost {
         assertOk(
           await pick(
             (t) => page.smart.uncheck(t, { timeout }),
-            (sel) => page.uncheck(sel, { timeout }),
+            (sel) => page.uncheck(sel, { timeout, guardConsequential: guard }),
           ),
         );
         return undefined;
       case 'press':
         if (step.target !== undefined) assertOk(await page.smart.press(toTarget(step.target), step.key, { timeout }));
-        else assertOk(await page.press(step.key, { timeout, ...(step.selector ? { selector: step.selector } : {}) }));
+        else assertOk(await page.press(step.key, { timeout, guardConsequential: guard, ...(step.selector ? { selector: step.selector } : {}) }));
         return undefined;
       case 'fillForm': {
         const r = await page.smart.fillForm(step.data as Record<string, string>, { timeout, ...(step.form !== undefined ? { form: step.form } : {}) });
@@ -170,7 +173,10 @@ export class BrowserWorkflowHost implements WorkflowHost {
       }
       case 'download': {
         const rec = await page.waitForDownload(async () => {
-          const r = el.target !== undefined ? await page.smart.click(toTarget(el.target), { timeout }) : await page.click(el.selector!, { timeout });
+          const r =
+            el.target !== undefined
+              ? await page.smart.click(toTarget(el.target), { timeout })
+              : await page.click(el.selector!, { timeout, guardConsequential: guard });
           assertOk(r);
         }, timeout);
         if (rec.status !== 'completed') throw new WorkflowError(`Download ${rec.status}: ${rec.reason ?? 'unknown reason'}`);

@@ -54,6 +54,20 @@ describe('agent tools and MCP', () => {
     }
   });
 
+  it('classifies what Enter/Space would activate when browser_press has no target (regression)', async () => {
+    await env.bw.agent.call('browser_navigate', { url: `${fx.url}/guard.html` });
+    expect((await env.bw.agent.call('browser_click', { selector: '#amount' })).ok).toBe(true);
+    const submit = await env.bw.agent.call('browser_press', { key: 'Enter' });
+    expect(submit.ok).toBe(false);
+    expect(submit.error?.code).toBe('APPROVAL_REQUIRED');
+    // Typing keys is never gated; Enter in a harmless form is allowed.
+    expect((await env.bw.agent.call('browser_press', { key: 'ArrowLeft' })).ok).toBe(true);
+    expect((await env.bw.agent.call('browser_click', { selector: '#memo' })).ok).toBe(true);
+    expect((await env.bw.agent.call('browser_press', { key: 'Enter' })).ok).toBe(true);
+    const log = await env.bw.agent.call('browser_extract', { format: 'text', selector: '#log' });
+    expect(JSON.stringify(log.data)).toContain('submitted note');
+  });
+
   it('extracts over HTTP and crawls into the local index', async () => {
     const ex = await env.bw.agent.call('web_extract', { url: `${fx.url}/articles/wind.html`, format: 'markdown' });
     expect(ex.ok).toBe(true);

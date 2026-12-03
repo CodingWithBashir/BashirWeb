@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Approval guard fixture</title></head>
+<body>
+  <main>
+    <h1>Approval guard</h1>
+    <form id="transfer" aria-label="Transfer funds">
+      <label for="amount">Amount</label>
+      <input id="amount" name="amount" value="10">
+      <button type="submit" id="send">Send money</button>
+    </form>
+    <form id="note">
+      <label for="memo">Memo</label>
+      <input id="memo" name="memo">
+      <button type="submit">Save note</button>
+    </form>
+    <button type="button" id="wipe">Delete account</button>
+    <label><input type="checkbox" id="agree"> I agree and continue</label>
+    <button type="button" id="ok">Show details</button>
+    <p id="log">idle</p>
+  </main>
+  <script>
+    const log = (t) => { document.getElementById('log').textContent = t; };
+    for (const f of document.forms) f.addEventListener('submit', (e) => { e.preventDefault(); log('submitted ' + f.id); });
+    document.getElementById('wipe').addEventListener('click', () => log('wiped'));
+    document.getElementById('ok').addEventListener('click', () => log('details'));
+  </script>
+</body>
+</html>

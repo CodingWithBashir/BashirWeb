@@ -24,6 +24,14 @@ function opts(args: Args): Args {
   return o;
 }
 
+/**
+ * Options for actions that can trigger consequential effects. Remote callers cannot opt out of the
+ * approval gate: the element (or focused element, for keyboard activation) is always classified.
+ */
+function guarded(args: Args): Args {
+  return { ...opts(args), guardConsequential: true };
+}
+
 function query(args: Args): { index?: number } {
   const i = args['index'];
   if (i === undefined) return {};
@@ -49,16 +57,16 @@ export const PAGE_ACTIONS: Record<string, (page: BashirPage, args: Args) => Prom
   url: async (p) => p.url(),
   title: (p) => p.title(),
   content: (p) => p.content(),
-  click: (p, a) => p.click(s(a, 'selector'), opts(a)),
-  doubleClick: (p, a) => p.doubleClick(s(a, 'selector'), opts(a)),
+  click: (p, a) => p.click(s(a, 'selector'), guarded(a)),
+  doubleClick: (p, a) => p.doubleClick(s(a, 'selector'), guarded(a)),
   hover: (p, a) => p.hover(s(a, 'selector'), opts(a)),
   focus: (p, a) => p.focus(s(a, 'selector'), opts(a)),
   fill: (p, a) => p.fill(s(a, 'selector'), typeof a['value'] === 'string' ? a['value'] : s(a, 'value'), opts(a)),
   type: (p, a) => p.type(s(a, 'selector'), typeof a['text'] === 'string' ? a['text'] : s(a, 'text'), opts(a)),
   select: (p, a) => p.select(s(a, 'selector'), values(a), opts(a)),
-  check: (p, a) => p.check(s(a, 'selector'), opts(a)),
-  uncheck: (p, a) => p.uncheck(s(a, 'selector'), opts(a)),
-  press: (p, a) => p.press(s(a, 'key'), { ...opts(a), ...(typeof a['selector'] === 'string' ? { selector: a['selector'] } : {}) }),
+  check: (p, a) => p.check(s(a, 'selector'), guarded(a)),
+  uncheck: (p, a) => p.uncheck(s(a, 'selector'), guarded(a)),
+  press: (p, a) => p.press(s(a, 'key'), { ...guarded(a), ...(typeof a['selector'] === 'string' ? { selector: a['selector'] } : {}) }),
   scroll: (p, a) => p.scroll(opts(a)),
   waitFor: (p, a) => p.waitFor(opts(a)),
   extract: (p, a) => p.extract(opts(a) as never),
@@ -92,7 +100,7 @@ export const PAGE_ACTIONS: Record<string, (page: BashirPage, args: Args) => Prom
   clear: (p, a) => p.clear(s(a, 'selector'), opts(a)),
   setChecked: (p, a) => {
     if (typeof a['checked'] !== 'boolean') throw new ValidationError('"checked" must be a boolean');
-    return p.setChecked(s(a, 'selector'), a['checked'], opts(a));
+    return p.setChecked(s(a, 'selector'), a['checked'], guarded(a));
   },
   emulateMedia: (p, a) => p.emulateMedia(opts(a)),
   setViewport: (p, a) => {

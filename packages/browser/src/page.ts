@@ -53,9 +53,42 @@ export interface InteractionOptions {
    * Agent tools set this for selector- and ref-based actions.
    */
   guardConsequential?: boolean;
+  /** @internal Set by `press`: the guard then classifies keyboard activation instead of a click. */
+  activationKey?: string;
 }
 
 const GUARDED_ACTIONS = new Set(['click', 'doubleClick', 'rightClick', 'tap', 'press', 'check', 'uncheck', 'dispatchEvent']);
+/** Keys that activate the focused element or submit its form. */
+const ACTIVATION_KEY = /(^|\+)(Enter|NumpadEnter| |Space)$/;
+const isEnterKey = (key: string): boolean => /(^|\+)(Enter|NumpadEnter)$/.test(key);
+
+/**
+ * Runs in the page: describes what activating `el` (or the focused element) would do — its accessible
+ * text and, for Enter inside a form, the form's submit controls. Self-contained (no closures).
+ */
+function describeActivation(first: Element | { enter: boolean }, second?: { enter: boolean }): string | null {
+  // Called as locator.evaluate(fn, opts) → (element, opts), or page.evaluate(fn, opts) → (opts): focused element.
+  const isElement = typeof Element !== 'undefined' && first instanceof Element;
+  const enter = isElement ? second?.enter === true : (first as { enter: boolean }).enter === true;
+  const el = (isElement ? first : document.activeElement) as (HTMLElement & { form?: HTMLFormElement | null }) | null;
+  if (!el || el === document.body || el === document.documentElement) return null;
+  const parts: string[] = [];
+  const add = (e: Element): void => {
+    const h = e as HTMLElement & { value?: string; type?: string; labels?: NodeListOf<HTMLLabelElement> | null };
+    const labels = h.labels ? Array.from(h.labels, (l) => l.textContent ?? '').join(' ') : '';
+    const value = h.type === 'submit' || h.type === 'button' ? (h.value ?? '') : '';
+    parts.push(e.getAttribute('aria-label') ?? '', e.getAttribute('title') ?? '', labels, value);
+    if (h.tagName === 'BUTTON' || h.tagName === 'A' || e.getAttribute('role') === 'button') parts.push((h.innerText || h.textContent || '').slice(0, 300));
+  };
+  add(el);
+  const form = el.form ?? el.closest('form');
+  if (enter && form && el.tagName !== 'TEXTAREA') {
+    for (const b of Array.from(form.querySelectorAll('button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]'))) add(b);
+    parts.push(form.getAttribute('aria-label') ?? '', form.getAttribute('name') ?? '');
+  }
+  const text = parts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  return text || null;
+}
 
 export interface DialogRecord {
   type: DialogAdapter['type'];
@@ -537,6 +570,28 @@ export class BashirPage {
     });
   }
 
+  /**
+   * Classifies what an activation key (Enter/Space) pressed without a selector would trigger: the focused
+   * element and, for Enter inside a form, the form's submit controls.
+   */
+  private async guardFocused(action: string, key: string): Promise<void> {
+    const text = await this.adapter.evaluate(describeActivation, { enter: isEnterKey(key) });
+    await this.requireIfConsequential(action, `${key} on`, text);
+  }
+
+  private async requireIfConsequential(action: string, prefix: string, text: string | null): Promise<void> {
+    if (!text) return;
+    const cls = classifyAction(text);
+    if (!cls.consequential) return;
+    await this.services.approvals.require({
+      action,
+      target: `${prefix} ${text}`.trim().slice(0, 200),
+      url: redactUrl(this.adapter.url()),
+      categories: cls.categories,
+      reasons: cls.reasons,
+    });
+  }
+
   private async act(
     action: string,
     selector: string,
@@ -547,7 +602,14 @@ export class BashirPage {
     const timeout = options.timeout ?? this.services.config.browser.timeout;
     try {
       const { locator, recovered, confidence } = await this.resolve(selector, action, options);
-      if (options.guardConsequential && GUARDED_ACTIONS.has(action)) await this.guardElement(action, selector, locator);
+      if (options.guardConsequential && options.activationKey !== undefined) {
+        // Keyboard activation: Enter on a field submits its form, so the form's submit controls count too.
+        if (ACTIVATION_KEY.test(options.activationKey)) {
+          const enter = isEnterKey(options.activationKey);
+          const text = await locator.evaluate(describeActivation, { enter });
+          await this.requireIfConsequential(action, `${options.activationKey} on`, text);
+        }
+      } else if (options.guardConsequential && GUARDED_ACTIONS.has(action)) await this.guardElement(action, selector, locator);
       const details = (await run(locator, timeout)) ?? {};
       const result: ActionResult = {
         success: true,
@@ -645,9 +707,10 @@ export class BashirPage {
 
   /** Presses a key (e.g. "Enter", "Control+A"), optionally focusing a selector first. */
   async press(key: string, options: InteractionOptions & { selector?: string } = {}): Promise<ActionResult> {
-    if (options.selector) return this.act('press', options.selector, options, (loc, timeout) => loc.press(key, { timeout }));
+    if (options.selector) return this.act('press', options.selector, { ...options, activationKey: key }, (loc, timeout) => loc.press(key, { timeout }));
     this.assertUsable();
     const started = Date.now();
+    if (options.guardConsequential && ACTIVATION_KEY.test(key)) await this.guardFocused('press', key);
     await this.adapter.keyboard.press(key);
     return { success: true, action: 'press', target: key, url: redactUrl(this.adapter.url()), duration: Date.now() - started, error: null };
   }

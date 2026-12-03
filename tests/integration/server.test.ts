@@ -90,8 +90,10 @@ describe('hosted server', () => {
     expect(await page.getAttribute('#locked', 'value')).toBe('fixed');
     expect(await page.allTextContents('.item')).toEqual(['Alpha', 'Beta', 'Gamma']);
     await expect(page.innerText('.item')).rejects.toBeInstanceOf(AmbiguousElementError);
-    expect((await page.setChecked('#agree', true)).success).toBe(true);
-    expect(await page.isChecked('#agree')).toBe(true);
+    expect((await page.setChecked('#compact', true)).success).toBe(true);
+    expect(await page.isChecked('#compact')).toBe(true);
+    // Ticking "I agree" is consequential; remote clients cannot do it without approval.
+    await expect(page.setChecked('#agree', true)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
     expect((await page.clear('#name')).success).toBe(true);
     expect(await page.inputValue('#name')).toBe('');
     const snap = await page.ariaSnapshot({ mode: 'ai' });
@@ -107,6 +109,28 @@ describe('hosted server', () => {
       expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
       expect(pdf.bytes).toBe(pdf.buffer.length);
     } else await expect(page.pdf()).rejects.toBeInstanceOf(ValidationError);
+    await page.close();
+    await bw.shutdown();
+  });
+
+  it('never lets remote selector actions skip the approval gate (regression)', async () => {
+    const bw = await client().initialize();
+    const page = await bw.open(`${fx.url}/guard.html`);
+    await expect(page.click('#wipe')).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+    await expect(page.check('#agree')).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+    await expect(page.press('Enter', { selector: '#amount' })).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+    expect((await page.click('#amount')).success).toBe(true);
+    await expect(page.press('Enter')).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+    expect((await page.click('#ok')).success).toBe(true);
+    // A client cannot switch the guard off through options.
+    const { sessionId } = page as unknown as { sessionId: string };
+    const res = await fetch(`${url}/v1/sessions/${sessionId}/pages/${page.id}/actions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN_A}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'click', args: { selector: '#wipe', options: { guardConsequential: false } } }),
+    });
+    expect(res.status).toBe(403);
+    expect(await page.innerText('#log')).toBe('details');
     await page.close();
     await bw.shutdown();
   });

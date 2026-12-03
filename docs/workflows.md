@@ -100,7 +100,7 @@ A checkpoint stores the variables, the next step index and the page state (URL, 
 
 ## Safety
 
-- Consequential steps (classified from the target text, or `requireApproval: true`) go through the approval manager. In `deny` mode the run fails with `APPROVAL_REQUIRED`.
+- Consequential steps go through the approval manager. This covers steps classified from the target text, selector steps (classified from the real element, or the form that Enter submits), and steps marked `requireApproval: true`. In `deny` mode the run fails with `APPROVAL_REQUIRED`.
 - **Consequential steps are never retried**, either by a step-level `retry` or by a surrounding `retry` block once a consequential step inside it has completed.
 - Loops need explicit bounds (`times`, or `while` with `maxIterations`), and `maxSteps` caps the whole run.
 - `sensitive` inputs and `fill` values are replaced with `[REDACTED]` in logs, step results and stored history. Their values are not persisted, so pass them again when resuming.

@@ -54,7 +54,15 @@ One-off grants: `bw.local.approvals.grant('purchase', 1)` (or `'*'`). Decisions 
 Two more safety rules:
 
 - **Uncertain targets are refused.** Smart interaction never picks between near-equal candidates; it raises `AmbiguousElementError`. Self-healing recovery for consequential actions needs `recovery.consequentialMinConfidence` (0.95) instead of `recovery.minConfidence` (0.8).
-- **Selectors and snapshot refs don't bypass approval for agents.** Agent tools (`browser_click` with `selector` or `ref`) set `guardConsequential`, which classifies the resolved element the same way smart actions do. Your own code can opt in with `page.click(selector, { guardConsequential: true })`. Plain selector calls from your code are treated as explicit instructions and are not classified.
+- **Selectors and snapshot refs don't bypass approval for agents, remote clients or workflows.** These callers always set `guardConsequential`, which classifies the resolved element the same way smart actions do:
+  - agent tools (`browser_click` with `selector` or `ref`, `browser_press`);
+  - hosted-API page actions (`click`, `doubleClick`, `check`, `uncheck`, `setChecked`, `press`). Clients cannot turn the guard off through `options`;
+  - workflow selector steps (`click`, `check`, `uncheck`, `press`, `download`). A step marked `requireApproval` is approved once by the engine and not asked twice.
+
+  Keyboard activation is classified too. Pressing Enter or Space checks the focused element, and Enter in a form field also checks the form's submit controls. So "focus the amount field and press Enter" on a **Send money** form needs approval.
+
+  Your own code can opt in with `page.click(selector, { guardConsequential: true })`. Plain selector calls and raw `page.locator()` objects in your local code are treated as explicit instructions and are not classified.
+
 - **No automatic retries of irreversible steps.** Workflow `retry` never repeats a consequential step that has completed, and agent tools do not retry.
 
 ## Files

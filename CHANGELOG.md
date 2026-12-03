@@ -8,6 +8,8 @@ First pre-release of the library. It has not been published to npm.
 
 ### Added
 
+- `AUDIT_REPORT.md` (Phase 0 audit) and `playwright-compat/`: a machine-checked map of all 647 public Playwright 1.65.2 members and events. `pnpm run compat` (in CI) fails on unclassified or unknown members, verified rows without test evidence, a Playwright version change or a stale matrix.
+
 - **Browser automation** over Playwright adapters: launch and CDP connect, contexts, pages, tabs, popups, frames and shadow DOM, navigation manager (redirects, SPA detection, HTTP-error policy, retries), network monitoring with redaction and resource blocking, downloads and uploads with path safety, dialogs, console capture.
 - **Smart interaction**: deterministic element targeting by role, name, label and text with explainable ranking, ambiguity errors, `near` and `within`, self-healing locators with confidence thresholds, form inspection and label-based form filling with dry run.
 - **Visual inspection**: screenshots, visible-element maps with coordinates, layout inspection, annotation, pixel comparison, and an optional vision-adapter hook.
@@ -49,6 +51,8 @@ First pre-release of the library. It has not been published to npm.
 - `getConfig()` and `bashirweb config` redact credentials in URLs (for example `search.postgresUrl`).
 
 ### Fixed
+
+- **Security:** hosted-API page actions, workflow selector steps and selector-less key presses (Enter/Space) skipped the approval gate. Remote clients could click a consequential control by CSS selector, even with `guardConsequential: false`. They are now always classified; Enter also checks the submit controls of the surrounding form. Regression tests are in `server.test.ts`, `workflow.test.ts` and `mcp.test.ts`.
 
 - **Node.js requirement.** `engines` said `>=22.13.0`, but `node:sqlite` only bundles FTS5 from 22.16.0 (and 24.0.0; no 23.x release has it). On 22.13 to 22.15 the index failed to open. The range is now `>=22.16.0 <23 || >=24`, and `doctor` and the index error message name it. The Docker image no longer pins 22.13.1. A CI job runs on exactly 22.16.0.
 - `/health` returned HTTP 500 when the search index could not be opened; it now reports `degraded` with the error in `checks.index`.

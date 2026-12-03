@@ -1,0 +1,1091 @@
+# BashirWeb audit report (Phase 0)
+
+- **Date:** 2026-12-02
+- **Scope:** the whole monorepo at commit `f0fcc4b` plus the security fix below
+- **Reference API:** playwright-core 1.65.2 (the version BashirWeb resolves), parsed from its official TypeScript declarations
+- **Phase:** Phase 0 of the master development specification. It must be finished before Phase 1 starts.
+
+This report records what BashirWeb actually does today, based on code reading and test evidence. A feature counts as
+**verified** only when an automated test exercises its behaviour. A method with a similar name is not enough. The
+statuses are the ones defined in the specification:
+
+- `IMPLEMENTED_AND_VERIFIED`
+- `IMPLEMENTED_BUT_INCOMPLETE`
+- `IMPLEMENTED_BUT_UNTESTED`
+- `PARTIALLY_IMPLEMENTED`
+- `MISSING`
+- `UNSUPPORTED_BY_DESIGN`
+- `NOT_APPLICABLE`
+
+## 1. Method
+
+1. **Inventory the Playwright API.** `scripts/playwright-api-surface.mjs` parses `playwright-core/types/types.d.ts`
+   with the TypeScript compiler and lists every public class, method and event. That covers 647 entries across 47
+   API classes, including Android and Electron.
+2. **Inventory the BashirWeb API.** The public classes are `BashirBrowser`, `BashirContext`, `BashirPage`,
+   `BashirFrame`, `NetworkMonitor`, `ApiRequest`, `BrowserManager`, `SessionManager`, `SmartInteraction`,
+   `VisualInspector`, `WebPage`/`RemotePage`, `PAGE_ACTIONS` and the 16 agent tools. I read each one against its
+   implementation and cross-checked it against every test name and call site in `tests/`.
+3. **Classify.** Each Playwright member is classified in `playwright-compat/api-map.json`.
+   `node playwright-compat/audit.mjs` fails in each of these cases:
+   - a Playwright member is unclassified;
+   - the map names a method that does not exist;
+   - a row marked verified cites no test;
+   - a missing or excluded row cites a test;
+   - the installed Playwright version differs from the audited one.
+
+   This makes compatibility drift visible on every Playwright upgrade.
+4. **Probe the security paths.** I traced every entry point (local library, hosted HTTP API, agent tools/MCP,
+   workflows, CLI) to the policy and approval layers. One critical gap turned up and is fixed in this phase (section 2).
+
+## 2. Critical finding fixed during the audit
+
+**Remote, workflow and keyboard actions could skip the approval gate.**
+`BashirPage.click/check/press/...` classify the target element and require approval for consequential actions
+(purchase, deletion, publishing, ...). This only happens when `guardConsequential` is set. Smart (text-based) actions
+always classify. Before this fix:
+
+| Entry point | Behaviour before the fix |
+| --- | --- |
+| Hosted API `POST /v1/sessions/:id/pages/:pageId/actions` with `click`, `doubleClick`, `check`, `uncheck`, `setChecked` or `press` plus a CSS selector | Never classified. Client-supplied `options` were passed through, so a token holder could click `#delete-account` with approval mode `deny`. |
+| Workflow steps with `selector` (`click`, `check`, `uncheck`, `press`, `download`) | The engine classified only the step's *text* (`#wipe` looks harmless), so the element itself was never checked. Workflows can be submitted remotely as jobs. |
+| `press` without a selector (agent `browser_press`, remote `press`) | Pressing Enter in a form field submitted the form, and Space activated a focused "Delete" button, without classification. |
+| `press` with a selector on a form field | Only the field was classified, not the form that Enter submits. |
+
+**Fix:**
+- **Hosted API.** `PAGE_ACTIONS` forces `guardConsequential: true` after the client options, so the guard cannot be
+  turned off remotely.
+- **Workflows.** The host guards selector steps unless the step is marked `requireApproval`. Those steps were already
+  approved once by the engine and are not asked twice.
+- **Keyboard activation.** Enter and Space are classified with `describeActivation`. It looks at the focused element
+  and, for Enter, the submit controls and name of the surrounding form.
+
+**Regression tests:**
+- `server.test.ts`: "never lets remote selector actions skip the approval gate", including an attempt to send
+  `guardConsequential: false`.
+- `workflow.test.ts`: "classifies the real element behind selector steps".
+- `mcp.test.ts`: "classifies what Enter/Space would activate".
+- Fixture: `tests/fixtures/site/guard.html`.
+
+Direct local calls such as `page.click('#x')` stay unguarded by default. In the local library the developer states
+the target explicitly, and that is documented behaviour. The raw `page.locator()` objects are discussed in section 4.
+
+## 3. Playwright compatibility summary
+
+| Status | Count | Meaning in practice |
+| --- | ---: | --- |
+| IMPLEMENTED_AND_VERIFIED | 184 | Behaviour covered by integration tests, which run on Chromium, Firefox and WebKit in CI |
+| IMPLEMENTED_BUT_UNTESTED | 63 | Code exists but no test covers it: keyboard, mouse, touchscreen, dialogs, back/forward/reload, hover, doubleClick, dragAndDrop, frames(), video.saveAs, ... |
+| PARTIALLY_IMPLEMENTED | 106 | Available in a different shape. Examples: `getBy*` exists as the `by.*` selector builder, not as Locator methods; `Request`/`Response` are data snapshots, not live objects; Playwright events reach users through the BashirWeb event bus |
+| MISSING | 161 | No implementation yet. Phase 1–2 targets are listed in section 6 |
+| UNSUPPORTED_BY_DESIGN | 62 | ElementHandle and JSHandle (live object handles), CDPSession (bypasses policy), custom selector engines (arbitrary page code) |
+| NOT_APPLICABLE | 71 | Android and Electron (experimental targets, investigation only), deprecated APIs such as `waitForNavigation` and background pages, EventEmitter plumbing |
+
+The full per-member matrix is in section 8.
+
+### Biggest parity gaps
+
+1. **No first-class Locator.** `page.locator()` returns the engine-neutral `LocatorAdapter`. It has `nth`, `locator`,
+   actions and state, but no `filter`, `first`, `last`, `and`, `or`, `getBy*`, `contentFrame` or `frameLocator`. Its
+   actions also skip BashirWeb's recovery, events and approval guard. The `by.*` builder produces correct Playwright
+   selector strings (verified 136/136 against Playwright), but only as strings.
+2. **No `frameLocator` and only a partial `Frame`.** `BashirFrame` covers 12 of Frame's 61 members.
+3. **No page or context event API** (`page.on(...)`). Events are observable through `bw.events` (19 typed events) and
+   the per-page buffers (network, console, dialogs, downloads). There are no `frameattached`/`framedetached`,
+   `dialogclosed` or `context` events.
+4. **Input devices are untested.** Keyboard, mouse and touchscreen are wired to Playwright but have no test, so they
+   are not claimed as verified.
+5. **API requests:** the client is standalone only. There is no context-shared cookie jar (`context.request` /
+   `page.request`), and `APIRequestContext` cookie methods are missing.
+6. **Routing:** there are no context-wide user routes, no `route.fetch()` and no route priorities beyond LIFO mocks.
+   WebSocket mocks cannot proxy to the real server.
+7. **Downloads** are always auto-saved under policy. `saveAs`, `delete`, `createReadStream` and a user-facing
+   `cancel` are missing.
+8. **Missing newer 1.6x APIs:** `setHTTPCredentials`, `setTestIdAttribute`, `pressSequentially` on the page facade,
+   `ariaSnapshotJSON`, `WebStorage`, `Credentials` (WebAuthn), `Debugger`, `WebMCP` and screencast overlays.
+
+## 4. Architectural risks
+
+| # | Risk | Impact | Mitigation / plan |
+| --- | --- | --- | --- |
+| R1 | `page.locator()` and `frame.click()` expose the raw adapter, so actions skip approval, recovery and events. | Local developers can act on consequential controls without approval. This is intended for explicit local use but easy to misuse in agents built on the library. | Phase 1: introduce `BashirLocator`, which wraps the adapter with strictness, auto-wait, events and an opt-in or config-wide guard (`security.approval.guardSelectors`). Agent, remote and workflow paths always guard. |
+| R2 | `page.ts` (≈1,250 lines) and `adapter/playwright.ts` (≈1,030 lines) keep growing. | Harder reviews, higher regression risk as parity grows. | Phase 1: move the locator facade, frames and input devices into separate modules behind the same public exports. Breaking changes are not allowed. |
+| R3 | The adapter interface mirrors Playwright closely. | Swapping engines (e.g. WebDriver BiDi) means implementing about 150 methods. | Accepted. The adapter stays engine-neutral in its types and Playwright types never leak into the public API. |
+| R4 | User-supplied artifact paths (`pdf`, `trace.stop`, `har.stop`, `video.saveAs`, screencast, performance trace, screenshot `path`) are not confined to the data directory in the local library. | A local script could write anywhere. Remote callers cannot reach these paths (local-only), so this does not escalate privileges. | Phase 2 artifact manager: `resolveSafePath`/`sanitizeFilename` confinement, retention and quotas. An opt-out applies only to local code. |
+| R5 | `BashirContext.group/groupEnd/addCookies/clearCookies/clearPermissions` can throw synchronously instead of rejecting. | Unhandled synchronous throws in promise chains. | Phase 1: make them `async`. |
+| R6 | Code-execution APIs (`evaluate`, init scripts, `exposeFunction`, function mocks) have no config gate in the local library. | Acceptable locally. They are already excluded from the hosted API and agent tools. | Phase 6 policy engine: `security.codeExecution` switch and audit log entries. |
+| R7 | Firefox and WebKit are only exercised in CI. The sandbox has no local Firefox/WebKit, and the Playwright CDN is blocked. | Engine-specific regressions are found late. | Keep the CI engines matrix mandatory and add the cross-engine `playwright-compat` scenario suite (Phase 1+). |
+| R8 | Approval classification is keyword-based (English). | False negatives on non-English or icon-only controls; false positives such as "Send" in harmless contexts. | Phase 9 policy engine: per-site rules, explicit `data-bw-consequential` hints, localisation tables and tests. |
+| R9 | The hosted server is single-process with in-memory sessions. | No horizontal scale; sessions are lost on restart (except saved storage state). | Phase 7: session manager with persistence and an optional distributed coordinator. |
+| R10 | The dashboard reads only a subset of server APIs (overview, sessions, jobs, search, extract). | The spec asks for 24 sections. | Phase 8, after the library work, as the user prioritised. |
+
+## 5. Subsystem inventory (specification phases 2–9)
+
+| Area | Status | Evidence / notes |
+| --- | --- | --- |
+| Browser launch, connect (WS and CDP), persistent profiles, devices | IMPLEMENTED_AND_VERIFIED | BR, CN, PF |
+| Smart interaction (accessible-name targeting, ambiguity errors, self-healing) | IMPLEMENTED_AND_VERIFIED | BR, MCP, WF |
+| Network policy (SSRF, private ranges, egress proxy, per-hop redirects) | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, CN, PF |
+| Approval gate | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, WF, SV, MCP (keyword-based, see R8) |
+| Storage state, cookies, sessions save/restore, TTL | IMPLEMENTED_AND_VERIFIED | BR, CN, PF |
+| IndexedDB in storage state | MISSING | Phase 2 (`storageState({ indexedDB })`) |
+| Service worker inspection | MISSING | Phase 2. The `serviceWorkers: 'block'` option exists. |
+| WebAuthn virtual authenticators | MISSING | Phase 2 (`Credentials`) |
+| Emulation (media, viewport, geolocation, locale, timezone, offline, devices) | IMPLEMENTED_AND_VERIFIED | PF |
+| Screenshots (full page, element, mask, caret, compare, annotate) | IMPLEMENTED_AND_VERIFIED | BR, PF, `tests/unit/browser-units.test.ts` |
+| PDF | IMPLEMENTED_AND_VERIFIED | Chromium only; refused elsewhere (PF) |
+| Video, screencast | IMPLEMENTED_AND_VERIFIED | PF. Needs ffmpeg; no overlays. |
+| Tracing, HAR record and replay | IMPLEMENTED_AND_VERIFIED | PF |
+| Performance traces, JS/CSS coverage | IMPLEMENTED_AND_VERIFIED | Chromium only (PF) |
+| Artifact manager (retention, quotas, confinement) | MISSING | Phase 2 (see R4) |
+| Test framework (`bashirweb-test`: test API, expect, fixtures, runner, reporters, config, `bw test`) | MISSING | Phase 3. Nothing exists yet. |
+| Codegen | MISSING | Phase 4 |
+| Trace viewer (offline) | PARTIALLY_IMPLEMENTED | Traces are recorded. Viewing relies on `npx playwright show-trace`; there is no BashirWeb viewer. |
+| Test Studio | MISSING | Phase 4 |
+| Search index: SQLite FTS5 (default), PostgreSQL, SearXNG, hybrid | IMPLEMENTED_AND_VERIFIED | `tests/unit/search.test.ts`, `tests/unit/postgres-index.test.ts` (real Postgres in CI), `tests/integration/search.test.ts` |
+| Crawler (robots, sitemaps, limits) | IMPLEMENTED_AND_VERIFIED | `tests/integration/search.test.ts`, SV |
+| Crawl pause/resume, incremental crawling, change detection | MISSING | Phase 5 |
+| Search filters, highlighting, suggestions, history | PARTIALLY_IMPLEMENTED | Labeled results and basic filters exist. No highlighting, suggestions or history. |
+| Semantic retrieval (embeddings, rerank, vector store) | MISSING | Phase 5, optional and interface-first |
+| Scheduled change monitoring | MISSING | Phase 5 |
+| Extraction (text, markdown, tables, metadata, JSON-LD) | IMPLEMENTED_AND_VERIFIED | `tests/unit/storage-extraction.test.ts`, BR |
+| Workflows (conditions, loops, checkpoints, resume, versions) | IMPLEMENTED_AND_VERIFIED | `tests/unit/workflow.test.ts`, WF |
+| Agent tools (16) and MCP over stdio | IMPLEMENTED_AND_VERIFIED | MCP, `tests/unit/agent-server.test.ts` |
+| Agent engine (planning, task state, resume, permissions, audit logs, provider adapters) | PARTIALLY_IMPLEMENTED | Tools, an approval gate, prompt-injection detection and an optional model client for Ollama and OpenAI-compatible servers exist (`tests/unit/local-model.test.ts`). There is no planner, persisted task state, resume or agent audit log. |
+| MCP resources, prompts, auth | MISSING | Phase 6 (tools only today) |
+| Hosted server (auth tokens, quotas, rate limits, jobs) | IMPLEMENTED_AND_VERIFIED | SV, Docker job in CI |
+| Live streaming over WebSocket, job progress streaming | MISSING | Phase 7. Jobs are polled. |
+| Distributed coordinator and workers | MISSING | Phase 7 (optional) |
+| Dashboard (5 views, real data) | PARTIALLY_IMPLEMENTED | `tests/integration/dashboard.test.ts`. 5 of 24 sections; no theme toggle verified. |
+| Security policy engine (declarative, per-site) | PARTIALLY_IMPLEMENTED | Network policy and approvals exist. No unified rules engine or policy tests matrix. |
+| Benchmarks vs raw Playwright | PARTIALLY_IMPLEMENTED | `benchmarks/run.mjs` exists. It has no raw-Playwright baseline comparison. |
+| Package verification (Linux, Docker) | IMPLEMENTED_AND_VERIFIED | E2E (packed tarball install) and Docker CI job. Windows and macOS are not verified (Phase 9). |
+| `playwright-compat/` project | PARTIALLY_IMPLEMENTED | Started in this phase: the API map and checker. Behavioural cross-engine scenarios come next. |
+| Migration guide from Playwright | MISSING | Phase 1 docs |
+| Experimental targets (Android, Electron, extensions) | NOT_APPLICABLE | Investigation only, kept separate, and not claimed |
+
+## 6. Phase 1 plan (core browser parity), ordered by risk and value
+
+1. **`BashirLocator`.** A first-class locator returned by `page.locator()` and new `page.getByRole/Text/Label/
+   Placeholder/AltText/Title/TestId()`. It supports:
+   - `filter({ hasText, hasNotText, has, hasNot, visible })`, `first/last/nth`, `and/or`, `all()`;
+   - `locator`, `getBy*` and `frameLocator`/`contentFrame`;
+   - the actions, which emit events and support the approval guard;
+   - state queries (`isVisible()` and the other state methods), `boundingBox`, `evaluate`/`evaluateAll` (local only),
+     `pressSequentially`, `dragTo` and `waitFor`.
+
+   It stays backward compatible: every `LocatorAdapter` method keeps working.
+2. **`FrameLocator` and fuller frames:** `parentFrame`, `childFrames`, `isDetached` and frame events.
+3. **Page and context event subscription** (`page.on`/`context.on` with typed events) on top of the existing adapter
+   events.
+4. **Tests for every untested input path:** keyboard, mouse, touchscreen, dialogs, hover, doubleClick, dragAndDrop,
+   back/forward/reload, frames.
+5. **API requests:** `context.request`/`page.request` share the browser cookie jar and pass through the policy layer.
+   Add cookie methods to the standalone client.
+6. **Routing:** context-level routes, `route.fetch()` under the policy layer, and explicit unroute by handler.
+7. **Downloads and other gaps:** `saveAs` (confined), `delete`, `cancel`; `setHTTPCredentials`; `setTestIdAttribute`.
+8. Make the R5 synchronous throws async.
+9. Write the migration guide `docs/migrating-from-playwright.md` and extend the `playwright-compat` behavioural suite.
+
+## 7. Verification for this phase
+
+- `pnpm -s build` passes.
+- The affected integration suites pass on Chromium in the sandbox: server, mcp, workflow, browser and
+  playwright-features (71 tests).
+- `node playwright-compat/audit.mjs` passes: 647 of 647 members classified.
+- The full suite, lint, typecheck, docs check and CI cross-engine results are recorded in `DEVELOPMENT_STATUS.md`
+  for the commit that lands this report.
+
+## 8. Compatibility matrix
+
+<!-- compat-matrix:start -->
+Generated by `node playwright-compat/audit.mjs --write` from `playwright-compat/api-map.json`, checked against the
+declarations of playwright-core 1.65.2 (647 public members and events).
+
+| Status | Count |
+| --- | ---: |
+| IMPLEMENTED_AND_VERIFIED | 184 |
+| IMPLEMENTED_BUT_INCOMPLETE | 0 |
+| IMPLEMENTED_BUT_UNTESTED | 63 |
+| PARTIALLY_IMPLEMENTED | 106 |
+| MISSING | 161 |
+| UNSUPPORTED_BY_DESIGN | 62 |
+| NOT_APPLICABLE | 71 |
+
+Browsers: C = Chromium, F = Firefox, W = WebKit (all three run in CI). Local: available in the in-process
+library. Remote: Y = hosted API and `RemotePage`, N = local only (usually by design: code execution or
+server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF = `tests/integration/playwright-features.test.ts`, SV = `tests/integration/server.test.ts`, MCP = `tests/integration/mcp.test.ts`, WF = `tests/integration/workflow.test.ts`, CN = `tests/integration/connect.test.ts`, PU = `tests/unit/playwright-parity.test.ts`, E2E = `tests/e2e/package.test.ts`.
+
+
+#### Page
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `$()` | page.locator(selector) | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle API is discouraged by Playwright; use locators | — |
+| `$$()` | page.locator(selector).count()/nth() | UNSUPPORTED_BY_DESIGN | — | no | — | see $ | — |
+| `$$eval()` | page.locator(selector).evaluateAll() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | local only (code execution) | — |
+| `$eval()` | page.locator(selector).evaluate() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | local only | — |
+| `addInitScript()` | page.addInitScript() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `addLocatorHandler()` | page.addLocatorHandler() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `addScriptTag()` | page.addScriptTag() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `addStyleTag()` | page.addStyleTag() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `ariaSnapshot()` | page.ariaSnapshot({ mode }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV, MCP |
+| `ariaSnapshotJSON()` | — | MISSING | — | no | — | — | — |
+| `bringToFront()` | page.bringToFront() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `cancelPickLocator()` | — | MISSING | — | no | — | interactive picking belongs to Codegen/Studio (Phase 4) | — |
+| `check()` | page.check(selector) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | remote: approval-guarded | BR, SV |
+| `clearConsoleMessages()` | — | MISSING | — | no | — | — | — |
+| `clearPageErrors()` | — | MISSING | — | no | — | — | — |
+| `click()` | page.click(selector, { button, position, force }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | strict; remote/agent/workflow: approval-guarded | BR, SV, MCP |
+| `clock()` | page.clock | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `close()` | page.close() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `consoleMessages()` | page.consoleMessages() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | includes page errors | PF |
+| `content()` | page.content() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
+| `context()` | page.context | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+| `coverage()` | page.coverage | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only (null elsewhere) | PF |
+| `dblclick()` | page.doubleClick(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `dispatchEvent()` | page.dispatchEvent() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `dragAndDrop()` | page.dragAndDrop(source, target) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `emulateMedia()` | page.emulateMedia() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `evaluate()` | page.evaluate() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only by design | BR, PF |
+| `evaluateHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | JSHandles are not exposed (unsafe live objects) | — |
+| `exposeBinding()` | — | MISSING | — | no | — | — | — |
+| `exposeFunction()` | page.exposeFunction() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `fill()` | page.fill(selector, value) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
+| `focus()` | page.focus(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `frame()` | page.frame(nameOrUrl) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `frameLocator()` | — | MISSING | — | no | — | Phase 1 | — |
+| `frames()` | page.frames() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `getAttribute()` | page.getAttribute() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `getByAltText()` | by.altText() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder, not a Locator-returning method | PU, PF |
+| `getByLabel()` | by.label() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | see getByAltText | PU, PF |
+| `getByPlaceholder()` | by.placeholder() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | see getByAltText | PU, PF |
+| `getByRef()` | by.ref() / [ref=eN] | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, MCP, SV |
+| `getByRole()` | by.role() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | see getByAltText | PU, PF |
+| `getByTestId()` | by.testId() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | no setTestIdAttribute | PU, PF |
+| `getByText()` | by.text() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | see getByAltText | PU, PF |
+| `getByTitle()` | by.title() selector | PARTIALLY_IMPLEMENTED | CFW | yes | yes | see getByAltText | PU, PF |
+| `goBack()` | page.back() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `goForward()` | page.forward() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `goto()` | page.goto(url, { waitUntil, timeout, referer }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | SSRF policy checked | BR, SV |
+| `hideHighlight()` | — | MISSING | — | no | — | — | — |
+| `hover()` | page.hover(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `innerHTML()` | page.innerHTML() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `innerText()` | page.innerText() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `inputValue()` | page.inputValue() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `isChecked()` | page.isChecked() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `isClosed()` | page.isClosed() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | — | — | — |
+| `isDisabled()` | page.isDisabled() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `isEditable()` | page.isEditable() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `isEnabled()` | page.isEnabled() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `isHidden()` | page.isHidden() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `isVisible()` | page.isVisible() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `keyboard()` | page.keyboard (press/type/down/up/insertText) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `localStorage()` | — | MISSING | — | no | — | storageState covers persistence; no live WebStorage API | — |
+| `locator()` | page.locator(selector) → LocatorAdapter | PARTIALLY_IMPLEMENTED | CFW | yes | no | no filter/first/last/getBy*/and/or; bypasses recovery, events and approval | BR, PF |
+| `mainFrame()` | page.frames().find(f => f.isMain) | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | — |
+| `mouse()` | page.mouse (move/click/dblclick/down/up/wheel) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `opener()` | — | MISSING | — | no | — | — | — |
+| `pageErrors()` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `pause()` | page.pause() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | headed only; refused when headless | PF |
+| `pdf()` | page.pdf() | IMPLEMENTED_AND_VERIFIED | C | yes | yes | Chromium only; remote returns bytes inline | PF, SV |
+| `pickLocator()` | — | MISSING | — | no | — | Phase 4 (Codegen) | — |
+| `press()` | page.press(key, { selector }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | Enter/Space activation approval-guarded for remote/agent/workflow | BR, SV, MCP |
+| `reload()` | page.reload() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `removeAllListeners()` | — | NOT_APPLICABLE | — | no | — | event bus | — |
+| `removeLocatorHandler()` | page.removeLocatorHandler() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `request()` | — | MISSING | — | no | — | page-shared API request context (Phase 1) | — |
+| `requestGC()` | page.requestGC() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `requests()` | page.network.list() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | BR, PF |
+| `route()` | page.network.mock() / block() | PARTIALLY_IMPLEMENTED | CFW | yes | no | runs after the policy check; no route.fetch() passthrough edits | PF |
+| `routeFromHAR()` | page.routeFromHAR() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `routeWebSocket()` | page.mockWebSocket() | PARTIALLY_IMPLEMENTED | CFW | yes | no | no connectToServer proxying | PF |
+| `screencast()` | page.startScreencast()/stopScreencast() | PARTIALLY_IMPLEMENTED | CFW | yes | no | frames and file output only; no overlays/chapters | PF |
+| `screenshot()` | page.screenshot({ fullPage, clip, mask, caret, ... }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF, SV |
+| `selectOption()` | page.select(selector, values) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
+| `sessionStorage()` | — | MISSING | — | no | — | — | — |
+| `setChecked()` | page.setChecked() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | remote: approval-guarded | PF, SV |
+| `setContent()` | page.setContent() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `setDefaultNavigationTimeout()` | config / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `setDefaultTimeout()` | config / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `setExtraHTTPHeaders()` | page.setExtraHTTPHeaders() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setInputFiles()` | page.uploadFile() / chooseFiles() / dropFiles() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | allowed directories only | BR, PF |
+| `setViewportSize()` | page.setViewport() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `tap()` | page.tap(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | needs hasTouch | — |
+| `textContent()` | page.textContent() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR, PF |
+| `title()` | page.title() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
+| `touchscreen()` | page.touchscreen.tap() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `type()` | page.type(selector, text) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | deprecated in Playwright | — |
+| `uncheck()` | page.uncheck(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `unroute()` | unroute function returned by mock() | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `unrouteAll()` | page.network.clearMocks() | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `url()` | page.url() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
+| `video()` | page.video() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | requires ffmpeg | PF |
+| `viewportSize()` | page.viewport() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `waitForEvent()` | — | MISSING | — | no | — | — | — |
+| `waitForFunction()` | page.waitForFunction() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `waitForLoadState()` | page.waitFor({ loadState }) | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `waitForNavigation()` | — | NOT_APPLICABLE | — | no | — | deprecated in Playwright; use waitFor({ url }) | — |
+| `waitForRequest()` | page.waitForRequest() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `waitForResponse()` | page.waitForResponse() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `waitForSelector()` | page.waitFor({ selector, state }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `waitForTimeout()` | page.waitFor({ time }) | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `waitForURL()` | page.waitFor({ url }) | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | BR |
+| `webmcp()` | — | MISSING | — | no | — | 1.65 experimental WebMCP | — |
+| `workers()` | page.workers() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `on('close')` | event bus 'page:closed' | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `on('console')` | page.consoleMessages() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `on('crash')` | page becomes unusable; shared browser relaunches | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `on('dialog')` | page.dialogs.handleNext() / history | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | auto-dismiss policy; no callback | — |
+| `on('dialogclosed')` | — | MISSING | — | no | — | — | — |
+| `on('domcontentloaded')` | page.waitFor({ loadState: 'domcontentloaded' }) | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `on('download')` | page.waitForDownload(), event bus 'download:*' | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR, PF |
+| `on('filechooser')` | page.chooseFiles() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `on('frameattached')` | — | MISSING | — | no | — | — | — |
+| `on('framedetached')` | — | MISSING | — | no | — | — | — |
+| `on('framenavigated')` | event bus 'navigation:*' | PARTIALLY_IMPLEMENTED | CFW | yes | — | main frame only | BR |
+| `on('load')` | page.waitFor({ loadState: 'load' }) | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `on('pageerror')` | page.consoleMessages() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `on('popup')` | page.waitForPopup() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `on('request')` | page.network / 'network:request' | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF |
+| `on('requestfailed')` | page.network.failures() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `on('requestfinished')` | page.network.list() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | BR |
+| `on('response')` | page.network / 'network:response' | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF |
+| `on('websocket')` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `on('worker')` | page.workers() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+
+#### Frame
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `$()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle API | — |
+| `$$()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle API | — |
+| `$$eval()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `$eval()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `addScriptTag()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `addStyleTag()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `check()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `childFrames()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `click()` | frame.click(selector) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | no approval guard | BR |
+| `content()` | frame.content() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `dblclick()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `dispatchEvent()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `dragAndDrop()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `evaluate()` | frame.evaluate() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | BR |
+| `evaluateHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | JSHandles are not exposed | — |
+| `fill()` | frame.fill() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `focus()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `frameElement()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `frameLocator()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getAttribute()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByAltText()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByLabel()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByPlaceholder()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByRole()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByTestId()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByText()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `getByTitle()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `goto()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `hover()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `innerHTML()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `innerText()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `inputValue()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isChecked()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isDetached()` | adapter only | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `isDisabled()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isEditable()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isEnabled()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isHidden()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `isVisible()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `locator()` | frame.locator() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | LocatorAdapter | BR |
+| `name()` | frame.name | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `page()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `parentFrame()` | adapter only | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `press()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `selectOption()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `setChecked()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `setContent()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `setInputFiles()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `tap()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `textContent()` | frame.textContent() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `title()` | frame.title() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `type()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `uncheck()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `url()` | frame.url | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `waitForFunction()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `waitForLoadState()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `waitForNavigation()` | — | NOT_APPLICABLE | — | no | — | deprecated | — |
+| `waitForSelector()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `waitForTimeout()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `waitForURL()` | — | MISSING | — | no | — | BashirFrame covers a subset; the rest is Phase 1 | — |
+| `webmcp()` | — | MISSING | — | no | — | experimental | — |
+
+#### BrowserContext
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `addCookies()` | context.addCookies() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `addInitScript()` | context.addInitScript() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only (code execution) | PF |
+| `backgroundPages()` | — | NOT_APPLICABLE | — | no | — | deprecated in Playwright (MV2 extensions) | — |
+| `browser()` | context is owned by BashirBrowser | PARTIALLY_IMPLEMENTED | CFW | yes | — | no back-reference accessor | — |
+| `clearCookies()` | context.clearCookies() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | no filter options | — |
+| `clearPermissions()` | context.clearPermissions() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `clock()` | page.clock (per page) | PARTIALLY_IMPLEMENTED | CFW | yes | no | context-level clock not exposed | PF |
+| `close()` | context.close() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `cookies()` | context.cookies(urls?) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF, BR |
+| `credentials()` | — | MISSING | — | no | — | WebAuthn virtual authenticator (Phase 2) | — |
+| `debugger()` | — | MISSING | — | no | — | 1.65 JS debugger API | — |
+| `exposeBinding()` | — | MISSING | — | no | — | local-only when added | — |
+| `exposeFunction()` | context.exposeFunction() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
+| `grantPermissions()` | context.grantPermissions() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `isClosed()` | context.isClosed() | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+| `newCDPSession()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP bypasses the policy layer | — |
+| `newPage()` | context.newPage() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `pages()` | context.pages() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `removeAllListeners()` | — | NOT_APPLICABLE | — | no | — | event bus | — |
+| `request()` | manager.newApiRequest() (standalone) | PARTIALLY_IMPLEMENTED | CFW | yes | no | no context-shared cookie jar (Phase 1) | PF |
+| `route()` | page.network.mock/block per page; policy route per context | PARTIALLY_IMPLEMENTED | CFW | yes | no | no context-wide user routes | PF |
+| `routeFromHAR()` | context.routeFromHAR() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | replay sits behind the policy route | PF |
+| `routeWebSocket()` | page.mockWebSocket() | PARTIALLY_IMPLEMENTED | CFW | yes | no | per page only | PF |
+| `serviceWorkers()` | — | MISSING | — | no | — | serviceWorkers: 'block' option exists; no worker inspection (Phase 2) | — |
+| `setDefaultNavigationTimeout()` | config browser.navigationTimeout / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `setDefaultTimeout()` | config browser.timeout / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `setExtraHTTPHeaders()` | context.setExtraHTTPHeaders() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setGeolocation()` | context.setGeolocation() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setHTTPCredentials()` | — | MISSING | — | no | — | httpCredentials context option exists; no runtime setter | — |
+| `setOffline()` | context.setOffline() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setStorageState()` | context.setStorageState() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `storageState()` | context.storageState() / saveStorageState() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | sessions save/restore | BR, PF |
+| `tracing()` | context.tracing / context.har | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | files under the data directory | PF |
+| `unroute()` | unroute function returned by page.network.mock() | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `unrouteAll()` | page.network.clearMocks() | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `waitForEvent()` | — | MISSING | — | no | — | — | — |
+| `on('backgroundpage')` | — | NOT_APPLICABLE | — | no | — | deprecated | — |
+| `on('close')` | event bus 'page:closed' per page | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `on('console')` | page.consoleMessages() per page | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | PF |
+| `on('dialog')` | page.dialogs (auto policy) per page | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | — |
+| `on('dialogclosed')` | — | MISSING | — | no | — | — | — |
+| `on('download')` | event bus 'download:*', page.waitForDownload() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR, PF |
+| `on('frameattached')` | — | MISSING | — | no | — | — | — |
+| `on('framedetached')` | — | MISSING | — | no | — | — | — |
+| `on('framenavigated')` | event bus 'navigation:*' (main frame) | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | BR |
+| `on('page')` | event bus 'page:created' | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | BR |
+| `on('pageclose')` | event bus 'page:closed' | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `on('pageload')` | — | MISSING | — | no | — | — | — |
+| `on('request')` | event bus 'network:request', page.network.list() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF |
+| `on('requestfailed')` | page.network.failures() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `on('requestfinished')` | page.network.list() entries | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | BR |
+| `on('response')` | event bus 'network:response' | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF |
+| `on('serviceworker')` | — | MISSING | — | no | — | Phase 2 | — |
+| `on('weberror')` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+
+#### Browser
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `bind()` | — | MISSING | — | no | — | 1.65 browser sharing endpoint; covered by BrowserType.launchServer gap | — |
+| `browserType()` | browser.engine | PARTIALLY_IMPLEMENTED | CFW | yes | — | engine name only, no BrowserType object | BR |
+| `close()` | browser.close() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | remote: session delete | BR |
+| `contexts()` | browser.contexts() | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+| `isConnected()` | browser.isConnected() | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+| `newBrowserCDPSession()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP bypasses the network policy and approval layer | — |
+| `newContext()` | browser.newContext(options) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | remote: sessions are contexts | BR, PF |
+| `newPage()` | browser.newPage() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `removeAllListeners()` | — | NOT_APPLICABLE | — | no | — | events are delivered through the BashirWeb event bus (bw.events), not EventEmitters | — |
+| `startTracing()` | browser.startPerformanceTrace() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+| `stopTracing()` | browser.stopPerformanceTrace() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+| `unbind()` | — | MISSING | — | no | — | see bind | — |
+| `version()` | browser.version | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+| `on('context')` | — | MISSING | — | no | — | no context-created event | — |
+| `on('disconnected')` | event bus 'browser:closed'; manager relaunches the shared browser | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | BR |
+
+#### Worker
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `evaluate()` | — | MISSING | — | no | — | — | — |
+| `evaluateHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | JSHandles | — |
+| `url()` | page.workers() → { url } | PARTIALLY_IMPLEMENTED | CFW | yes | no | no evaluate in workers | PF |
+| `waitForEvent()` | — | MISSING | — | no | — | — | — |
+| `on('close')` | page.workers() → { url } | PARTIALLY_IMPLEMENTED | CFW | yes | no | no evaluate in workers | PF |
+| `on('console')` | page.workers() → { url } | PARTIALLY_IMPLEMENTED | CFW | yes | no | no evaluate in workers | PF |
+
+#### JSHandle
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `asElement()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `dispose()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `evaluate()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `evaluateHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `getProperties()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `getProperty()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+| `jsonValue()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | live JS object handles are not exposed (safety, remote parity) | — |
+
+#### APIResponse
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `body()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `dispose()` | — | NOT_APPLICABLE | — | no | — | bodies are buffered | — |
+| `headers()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `headersArray()` | — | MISSING | — | no | — | — | — |
+| `json()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `ok()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `securityDetails()` | — | MISSING | — | no | — | — | — |
+| `serverAddr()` | — | MISSING | — | no | — | — | — |
+| `status()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `statusText()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `text()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+| `timing()` | — | MISSING | — | no | — | — | — |
+| `url()` | ApiResponse fields (status, headers, body, json, text) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | buffered response | PF |
+
+#### ElementHandle
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `$()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `$$()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `$$eval()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `$eval()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `boundingBox()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `check()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `click()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `contentFrame()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `dblclick()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `dispatchEvent()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `fill()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `focus()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `getAttribute()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `hover()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `innerHTML()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `innerText()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `inputValue()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isChecked()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isDisabled()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isEditable()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isEnabled()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isHidden()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `isVisible()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `ownerFrame()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `press()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `screenshot()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `scrollIntoViewIfNeeded()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `selectOption()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `selectText()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `setChecked()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `setInputFiles()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `tap()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `textContent()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `type()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `uncheck()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `waitForElementState()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+| `waitForSelector()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle is discouraged by Playwright; BashirWeb exposes locators only | — |
+
+#### Locator
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `all()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `allInnerTexts()` | page.allInnerTexts() / locator.allInnerTexts() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `allTextContents()` | page.allTextContents() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `and()` | by.and() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `ariaSnapshot()` | locator.ariaSnapshot() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `ariaSnapshotJSON()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `blur()` | page.blur() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `boundingBox()` | visual.getBoundingBox() / locator.boundingBox() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
+| `check()` | locator.check() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | raw adapter: no approval | BR |
+| `clear()` | page.clear() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `click()` | locator.click() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | raw adapter: no approval/recovery | BR |
+| `contentFrame()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `count()` | page.count() / locator.count() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `dblclick()` | locator.dblclick() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `describe()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `description()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `dispatchEvent()` | locator.dispatchEvent() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `dragTo()` | locator.dragTo(adapter) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `drop()` | page.dropFiles() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `elementHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle API | — |
+| `elementHandles()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | ElementHandle API | — |
+| `evaluate()` | locator.evaluate() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | local only | — |
+| `evaluateAll()` | locator.evaluateAll() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | local only | — |
+| `evaluateHandle()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | JSHandles are not exposed | — |
+| `fill()` | locator.fill() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `filter()` | by.filter() / by.has() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder only | PU, PF |
+| `first()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `focus()` | locator.focus() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `frameLocator()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `getAttribute()` | locator.getAttribute() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `getByAltText()` | by.altText() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByLabel()` | by.label() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByPlaceholder()` | by.placeholder() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByRole()` | by.role() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByTestId()` | by.testId() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByText()` | by.text() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `getByTitle()` | by.title() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `hideHighlight()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `highlight()` | page.highlight() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `hover()` | locator.hover() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `innerHTML()` | locator.innerHTML() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `innerText()` | locator.innerText() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `inputValue()` | locator.inputValue() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `isChecked()` | locator.state().checked | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `isDisabled()` | locator.state().enabled | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `isEditable()` | locator.state().editable | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `isEnabled()` | locator.state().enabled | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `isHidden()` | locator.state().visible | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `isVisible()` | locator.state().visible | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `last()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `locator()` | locator.locator() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `normalize()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `nth()` | locator.nth() / { index } | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
+| `or()` | by.or() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | selector builder | PU |
+| `page()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `press()` | locator.press() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `pressSequentially()` | locator.pressSequentially() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `screenshot()` | page.screenshot({ selector }) / locator.screenshot() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
+| `scrollIntoViewIfNeeded()` | page.scroll({ selector }) | IMPLEMENTED_BUT_UNTESTED | CFW | yes | yes | — | — |
+| `selectOption()` | locator.selectOption() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `selectText()` | page.selectText() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setChecked()` | locator.setChecked() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setInputFiles()` | locator.setInputFiles() via page.uploadFile() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | allowed directories only | BR |
+| `tap()` | locator.tap() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `textContent()` | locator.textContent() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR, PF |
+| `toString()` | locator.selector | NOT_APPLICABLE | — | no | — | — | — |
+| `type()` | locator.type() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | deprecated in Playwright | — |
+| `uncheck()` | locator.uncheck() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `visible()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `waitFor()` | locator.waitFor() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `waitForFunction()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+| `within()` | — | MISSING | — | no | — | Phase 1: first-class BashirLocator | — |
+
+#### BrowserType
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `connect()` | bw.connect(wsEndpoint) | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | network policy applied per request | CN |
+| `connectOverCDP()` | bw.connect(httpEndpoint) (Chromium) | IMPLEMENTED_AND_VERIFIED | C | yes | — | policy enforced via routing | CN |
+| `executablePath()` | manager.detectEngines() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | — | — | — |
+| `launch()` | manager.launch(options) | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | headless default; slowMo, args, proxy, channel | BR |
+| `launchPersistentContext()` | manager.launchPersistent(dir, options) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | profile dir confined to the data directory | PF |
+| `launchServer()` | — | MISSING | — | no | — | BashirWeb's hosted server is the remote story; raw browser servers are not exposed | — |
+| `name()` | browser.engine | IMPLEMENTED_AND_VERIFIED | CFW | yes | — | — | BR |
+
+#### CDPSession
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `detach()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP would bypass the network policy and approval layer | — |
+| `send()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP would bypass the network policy and approval layer | — |
+| `on('close')` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP would bypass the network policy and approval layer | — |
+| `on('event')` | — | UNSUPPORTED_BY_DESIGN | — | no | — | raw CDP would bypass the network policy and approval layer | — |
+
+#### WebSocketRoute
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `close()` | ws.close() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `connectToServer()` | — | MISSING | — | no | — | would need policy checks on the upstream | — |
+| `onClose()` | ws.onClose() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `onMessage()` | ws.onMessage() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `protocols()` | — | MISSING | — | no | — | — | — |
+| `send()` | ws.send() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `url()` | ws.url | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+
+#### Screencast
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `hideActions()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `hideOverlays()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `showActions()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `showChapter()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `showOverlay()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `showOverlays()` | — | MISSING | — | no | — | 1.65 overlay/chapter APIs | — |
+| `start()` | page.startScreencast() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `stop()` | page.stopScreencast() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+
+#### ElectronApplication
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `browserWindow()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `close()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `context()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `evaluate()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `evaluateHandle()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `firstWindow()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `process()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `waitForEvent()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `windows()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('close')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('console')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('window')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+
+#### APIRequest
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `newContext()` | manager.newApiRequest(options) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | per-hop SSRF checks | PF |
+
+#### APIRequestContext
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `addCookies()` | — | MISSING | — | no | — | — | — |
+| `clearCookies()` | — | MISSING | — | no | — | — | — |
+| `cookies()` | storageState().cookies | PARTIALLY_IMPLEMENTED | CFW | yes | no | — | PF |
+| `delete()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `dispose()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `fetch()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `get()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `head()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `patch()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `post()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `put()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `storageState()` | ApiRequest.<method>() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `tracing()` | — | MISSING | — | no | — | — | — |
+
+#### BrowserServer
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `close()` | — | MISSING | — | no | — | see BrowserType.launchServer | — |
+| `kill()` | — | MISSING | — | no | — | see BrowserType.launchServer | — |
+| `process()` | — | MISSING | — | no | — | see BrowserType.launchServer | — |
+| `wsEndpoint()` | — | MISSING | — | no | — | see BrowserType.launchServer | — |
+| `on('close')` | — | MISSING | — | no | — | see BrowserType.launchServer | — |
+
+#### Clock
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `fastForward()` | page.clock.fastForward() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `install()` | page.clock.install() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `pauseAt()` | page.clock.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `resume()` | page.clock.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `runFor()` | page.clock.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `setFixedTime()` | page.clock.setFixedTime() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `setSystemTime()` | page.clock.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+
+#### ConsoleMessage
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `args()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | JSHandles | — |
+| `location()` | page.consoleMessages() → { type, text, location } | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | PF |
+| `page()` | — | NOT_APPLICABLE | — | no | — | — | — |
+| `text()` | page.consoleMessages() → { type, text, location } | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | PF |
+| `timestamp()` | — | MISSING | — | no | — | — | — |
+| `type()` | page.consoleMessages() → { type, text, location } | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | PF |
+| `worker()` | — | MISSING | — | no | — | — | — |
+
+#### Coverage
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `startCSSCoverage()` | page.coverage.<method>() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+| `startJSCoverage()` | page.coverage.<method>() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+| `stopCSSCoverage()` | page.coverage.<method>() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+| `stopJSCoverage()` | page.coverage.<method>() | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only | PF |
+
+#### Credentials
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `create()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
+| `delete()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
+| `get()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
+| `install()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
+
+#### Debugger
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `next()` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+| `pausedDetails()` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+| `requestPause()` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+| `resume()` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+| `runTo()` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+| `on('pausedstatechanged')` | — | MISSING | — | no | — | 1.65 JS debugger | — |
+
+#### Dialog
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `accept()` | page.dialogs.history / handleNext() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `defaultValue()` | page.dialogs.history / handleNext() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `dismiss()` | page.dialogs.history / handleNext() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `message()` | page.dialogs.history / handleNext() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `page()` | — | NOT_APPLICABLE | — | no | — | records are per page | — |
+| `type()` | page.dialogs.history / handleNext() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+
+#### Download
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `cancel()` | policy cancels disallowed downloads | PARTIALLY_IMPLEMENTED | CFW | yes | no | no user-facing cancel | — |
+| `createReadStream()` | — | MISSING | — | no | — | — | — |
+| `delete()` | — | MISSING | — | no | — | — | — |
+| `failure()` | record.status / reason | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `page()` | DownloadRecord from page.waitForDownload() | PARTIALLY_IMPLEMENTED | CFW | yes | no | saved automatically after policy checks | BR, PF |
+| `path()` | record.path | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `saveAs()` | — | MISSING | — | no | — | files go to the data directory | — |
+| `suggestedFilename()` | record.suggestedFilename | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+| `url()` | record.url | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | BR |
+
+#### FileChooser
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `element()` | — | NOT_APPLICABLE | — | no | — | — | — |
+| `isMultiple()` | page.chooseFiles(trigger, files) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | allowed directories only | PF |
+| `page()` | — | NOT_APPLICABLE | — | no | — | — | — |
+| `setFiles()` | page.chooseFiles(trigger, files) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | allowed directories only | PF |
+
+#### FrameLocator
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `first()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `frameLocator()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByAltText()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByLabel()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByPlaceholder()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByRole()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByTestId()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByText()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `getByTitle()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `last()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `locator()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `nth()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+| `owner()` | — | MISSING | — | no | — | Phase 1; iframes are reachable via page.frame() and '>> internal:control=enter-frame' selectors | — |
+
+#### Keyboard
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `down()` | page.keyboard.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `insertText()` | page.keyboard.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `press()` | page.keyboard.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `type()` | page.keyboard.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `up()` | page.keyboard.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+
+#### Mouse
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `click()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `dblclick()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `down()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `move()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `up()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `wheel()` | page.mouse.<method>() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+
+#### Request
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `allHeaders()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `existingResponse()` | — | MISSING | — | no | — | — | — |
+| `failure()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `frame()` | RequestInfo.frameUrl | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `headerValue()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `headers()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `headersArray()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `isNavigationRequest()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `method()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `postData()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `postDataBuffer()` | — | MISSING | — | no | — | — | — |
+| `postDataJSON()` | — | MISSING | — | no | — | — | — |
+| `redirectedFrom()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `redirectedTo()` | — | MISSING | — | no | — | — | — |
+| `resourceType()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+| `response()` | matched by requestId in network.list() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `serviceWorker()` | — | MISSING | — | no | — | Phase 2 | — |
+| `sizes()` | postDataSize only | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `timing()` | ResponseEvent.timing | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `url()` | RequestInfo in page.network.list() / waitForRequest() | PARTIALLY_IMPLEMENTED | CFW | yes | yes | plain data snapshot, not a live object | PF |
+
+#### Response
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `allHeaders()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `body()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `finished()` | — | MISSING | — | no | — | — | — |
+| `frame()` | — | MISSING | — | no | — | — | — |
+| `fromServiceWorker()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `headerValue()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `headerValues()` | — | MISSING | — | no | — | — | — |
+| `headers()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `headersArray()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `httpVersion()` | — | MISSING | — | no | — | — | — |
+| `json()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `ok()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `request()` | requestId | PARTIALLY_IMPLEMENTED | CFW | yes | — | — | — |
+| `securityDetails()` | — | MISSING | — | no | — | — | — |
+| `serverAddr()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `status()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `statusText()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `text()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+| `url()` | ResponseEvent / waitForResponse() | PARTIALLY_IMPLEMENTED | CFW | yes | no | plain data with optional body() | PF |
+
+#### Route
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `abort()` | mock handler → { abort } | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `continue()` | mock handler → { continue: { headers, method, postData } } | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | URL rewriting refused (policy) | PF |
+| `fallback()` | mock handler returns undefined | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `fetch()` | — | MISSING | — | no | — | — | — |
+| `fulfill()` | mock handler → { fulfill } | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `request()` | handler argument (RequestInfo) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+
+#### Selectors
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `register()` | — | UNSUPPORTED_BY_DESIGN | — | no | — | custom selector engines run arbitrary page code | — |
+| `setTestIdAttribute()` | — | MISSING | — | no | — | Phase 1 | — |
+
+#### Touchscreen
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `tap()` | page.touchscreen.tap() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+
+#### Tracing
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `group()` | context.tracing.group() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `groupEnd()` | context.tracing.groupEnd() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `start()` | context.tracing.start() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `startChunk()` | context.tracing.startChunk() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `startHar()` | context.har.start() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `stop()` | context.tracing.stop() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | path confined to the data directory | PF |
+| `stopChunk()` | context.tracing.stopChunk() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `stopHar()` | context.har.stop() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+
+#### Video
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `delete()` | page.video().delete() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
+| `path()` | page.video().path() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
+| `saveAs()` | page.video().saveAs() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | path not confined yet | — |
+
+#### WebError
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `error()` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `location()` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+| `page()` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
+
+#### WebMCP
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `callTool()` | — | MISSING | — | no | — | 1.65 experimental WebMCP | — |
+| `tools()` | — | MISSING | — | no | — | 1.65 experimental WebMCP | — |
+
+#### WebSocket
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `isClosed()` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `url()` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `waitForEvent()` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `on('close')` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `on('framereceived')` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `on('framesent')` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+| `on('socketerror')` | page.network.webSockets() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | frames recorded as summaries | PF |
+
+#### WebStorage
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `clear()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+| `getItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+| `items()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+| `removeItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+| `setItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+
+#### Electron
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `launch()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+
+#### Android
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `connect()` | — | NOT_APPLICABLE | — | no | — | experimental target: investigation only | — |
+| `devices()` | — | NOT_APPLICABLE | — | no | — | experimental target: investigation only | — |
+| `launchServer()` | — | NOT_APPLICABLE | — | no | — | experimental target: investigation only | — |
+| `setDefaultTimeout()` | — | NOT_APPLICABLE | — | no | — | experimental target: investigation only | — |
+
+#### AndroidDevice
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `close()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `drag()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `fill()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `fling()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `info()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `input()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `installApk()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `launchBrowser()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `longTap()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `model()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `open()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `pinchClose()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `pinchOpen()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `press()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `push()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `screenshot()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `scroll()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `serial()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `setDefaultTimeout()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `shell()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `swipe()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `tap()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `wait()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `waitForEvent()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `webView()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `webViews()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('close')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('webview')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+
+#### AndroidInput
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `drag()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `press()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `swipe()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `tap()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `type()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+
+#### AndroidSocket
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `close()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `write()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('close')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('data')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+
+#### AndroidWebView
+
+| Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `page()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `pid()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `pkg()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+| `on('close')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
+<!-- compat-matrix:end -->

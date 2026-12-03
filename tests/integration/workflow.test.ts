@@ -64,6 +64,41 @@ describe('workflows in a real browser', () => {
     expect(record.steps.at(-1)?.attempts).toBe(1);
   });
 
+  it('classifies the real element behind selector steps (regression: CSS selectors bypassed approval)', async () => {
+    const denied = await env.bw.workflows.run({
+      name: 'Selector wipe',
+      steps: [
+        { type: 'navigate', url: `${fx.url}/guard.html` },
+        { type: 'click', selector: '#wipe' },
+      ],
+    });
+    expect(denied.status).toBe('failed');
+    expect(denied.error?.code).toBe('APPROVAL_REQUIRED');
+    const enter = await env.bw.workflows.run({
+      name: 'Enter submits a transfer',
+      steps: [
+        { type: 'navigate', url: `${fx.url}/guard.html` },
+        { type: 'press', selector: '#amount', key: 'Enter' },
+      ],
+    });
+    expect(enter.error?.code).toBe('APPROVAL_REQUIRED');
+    // A step the developer marked requireApproval is approved once by the engine, not asked twice.
+    const approvals = env.bw.local.approvals;
+    approvals.grant('*', 1);
+    const before = approvals.history.length;
+    const approved = await env.bw.workflows.run({
+      name: 'Approved wipe',
+      steps: [
+        { type: 'navigate', url: `${fx.url}/guard.html` },
+        { type: 'click', selector: '#wipe', requireApproval: true },
+        { type: 'extract', selector: '#log', format: 'text', saveAs: 'log' },
+      ],
+    });
+    expect(approved.status, approved.error?.message).toBe('completed');
+    expect(approvals.history.length - before).toBe(1);
+    expect(String(approved.vars['log'])).toContain('wiped');
+  });
+
   it('times out, can be cancelled, and resumes from a checkpoint', async () => {
     const def: WorkflowDefinition = {
       id: 'resumable',
