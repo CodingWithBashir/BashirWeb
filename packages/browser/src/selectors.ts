@@ -144,6 +144,21 @@ function nonEmpty<T extends string | RegExp>(kind: string, value: T): T {
   return value;
 }
 
+let testIdAttributeName = 'data-testid';
+
+/**
+ * Sets the attribute `by.testId()` and `getByTestId()` use by default (Playwright's
+ * `selectors.setTestIdAttribute`). Also configurable as `browser.testIdAttribute`.
+ */
+export function setTestIdAttribute(attribute: string): void {
+  if (typeof attribute !== 'string' || !/^[A-Za-z_][\w:.-]*$/.test(attribute)) throw new TypeError(`Invalid test id attribute "${attribute}"`);
+  testIdAttributeName = attribute;
+}
+
+export function getTestIdAttribute(): string {
+  return testIdAttributeName;
+}
+
 export const by = {
   /** Element by ARIA role and accessible name, e.g. `by.role('button', { name: 'Save' })`. */
   role(role: AriaRole | (string & {}), options: ByRoleOptions = {}): string {
@@ -175,8 +190,8 @@ export const by = {
   title(value: string | RegExp, options: ByTextOptions = {}): string {
     return `internal:attr=[title=${attr(nonEmpty('title', value), options.exact)}]`;
   },
-  /** Exact match on a test id attribute (default `data-testid`). */
-  testId(id: string, attribute = 'data-testid'): string {
+  /** Exact match on a test id attribute (default `data-testid`); a RegExp matches the attribute value. */
+  testId(id: string | RegExp, attribute: string = testIdAttributeName): string {
     if (!/^[A-Za-z_][\w:.-]*$/.test(attribute)) throw new TypeError(`Invalid test id attribute "${attribute}"`);
     return `internal:testid=[${attribute}=${attr(nonEmpty('testId', id), true)}]`;
   },

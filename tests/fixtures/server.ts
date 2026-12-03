@@ -100,6 +100,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, origin: string)
     res.writeHead(200, extra).end(JSON.stringify({ method: req.method, path, query: Object.fromEntries(url.searchParams), headers, body }));
     return;
   }
+  if (path === '/auth/basic') {
+    const expected = `Basic ${Buffer.from('ada:lovelace').toString('base64')}`;
+    if (req.headers['authorization'] !== expected) {
+      res.writeHead(401, { 'www-authenticate': 'Basic realm="fixture"', 'content-type': 'text/plain' }).end('unauthorized');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Auth</title><p>welcome ada</p>');
+    return;
+  }
   if (path === '/redirect-external') {
     res.writeHead(302, { location: url.searchParams.get('to') ?? 'http://169.254.169.254/latest/meta-data/' }).end();
     return;

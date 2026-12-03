@@ -1,4 +1,4 @@
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   AmbiguousElementError,
@@ -31,6 +31,7 @@ import type {
   ScreencastFrame,
   Viewport,
 } from './adapter/types.js';
+import type { ApiRequest } from './api-request.js';
 import { scriptSource, type BashirContext } from './context.js';
 import { NavigationManager, type NavigationPolicy, type NavigationResult } from './navigation.js';
 import { NetworkMonitor, urlMatches, type CapturedResponse, type UrlMatch } from './network.js';
@@ -38,6 +39,9 @@ import { scanDocument } from './smart/dom-scan.js';
 import { fingerprintOf } from './smart/recovery.js';
 import { SmartInteraction, type PageInspection } from './smart/smart.js';
 import type { ActionResult, BrowserServices } from './types.js';
+import { TypedEmitter, type DialogEvent, type PageEventMap } from './events.js';
+import { BashirFrameLocator, BashirLocator, testIdSelector, type LocatorActionOptions, type LocatorFilterOptions, type LocatorHost } from './locator.js';
+import { by, getTestIdAttribute, type AriaRole, type ByRoleOptions, type ByTextOptions } from './selectors.js';
 import { VisualInspector, type ScreenshotResult } from './visual.js';
 
 export interface InteractionOptions {
@@ -56,6 +60,9 @@ export interface InteractionOptions {
   /** @internal Set by `press`: the guard then classifies keyboard activation instead of a click. */
   activationKey?: string;
 }
+
+/** Event map of `BashirPage.on()`. */
+export type PageEvents = PageEventMap<BashirPage, BashirFrame, DownloadRecord>;
 
 const GUARDED_ACTIONS = new Set(['click', 'doubleClick', 'rightClick', 'tap', 'press', 'check', 'uncheck', 'dispatchEvent']);
 /** Keys that activate the focused element or submit its form. */
@@ -154,6 +161,8 @@ export class BashirFrame {
   constructor(
     private readonly frame: FrameAdapter,
     private readonly timeout: number,
+    private readonly host: LocatorHost = detachedHost(timeout),
+    private readonly wrap?: (frame: FrameAdapter) => BashirFrame,
   ) {}
   get id(): string {
     return this.frame.id;
@@ -167,17 +176,58 @@ export class BashirFrame {
   isMain(): boolean {
     return this.frame.isMain();
   }
-  title(): Promise<string> {
+  isDetached(): boolean {
+    return this.frame.isDetached();
+  }
+  /** The parent frame (null for the main frame). */
+  parentFrame(): BashirFrame | null {
+    const p = this.frame.parent();
+    return p ? this.make(p) : null;
+  }
+  /** Direct child frames. */
+  childFrames(): BashirFrame[] {
+    return this.frame.children().map((f) => this.make(f));
+  }
+  private make(f: FrameAdapter): BashirFrame {
+    return this.wrap ? this.wrap(f) : new BashirFrame(f, this.timeout, this.host);
+  }
+  async title(): Promise<string> {
     return this.frame.title();
   }
-  content(): Promise<string> {
+  async content(): Promise<string> {
     return this.frame.content();
   }
-  locator(selector: string): LocatorAdapter {
-    return this.frame.locator(normalizeSelector(selector));
+  /** Locator scoped to this frame (see `BashirLocator`). */
+  locator(selector: string, options: LocatorFilterOptions = {}): BashirLocator {
+    const loc = new BashirLocator(this.frame, normalizeSelector(selector), this.host);
+    return Object.keys(options).length ? loc.filter(options) : loc;
   }
-  async click(selector: string, options: { timeout?: number } = {}): Promise<void> {
-    await this.locator(selector).click({ timeout: options.timeout ?? this.timeout });
+  getByRole(role: AriaRole | (string & {}), options: ByRoleOptions = {}): BashirLocator {
+    return this.locator(by.role(role, options));
+  }
+  getByText(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.text(text, options));
+  }
+  getByLabel(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.label(text, options));
+  }
+  getByPlaceholder(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.placeholder(text, options));
+  }
+  getByAltText(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.altText(text, options));
+  }
+  getByTitle(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.title(text, options));
+  }
+  getByTestId(id: string | RegExp): BashirLocator {
+    return this.locator(testIdSelector(id, this.host.testIdAttribute()));
+  }
+  frameLocator(selector: string): BashirFrameLocator {
+    return new BashirFrameLocator(this.frame, normalizeSelector(selector), this.host);
+  }
+  async click(selector: string, options: { timeout?: number; guardConsequential?: boolean } = {}): Promise<void> {
+    await this.locator(selector).click({ ...options, timeout: options.timeout ?? this.timeout });
   }
   async fill(selector: string, value: string, options: { timeout?: number } = {}): Promise<void> {
     await this.locator(selector).fill(value, { timeout: options.timeout ?? this.timeout });
@@ -185,12 +235,112 @@ export class BashirFrame {
   async textContent(selector: string): Promise<string | null> {
     return this.locator(selector).textContent({ timeout: this.timeout });
   }
-  evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R> {
-    return this.frame.evaluate(fn, arg);
+  // Selector shorthands (Playwright's frame.<action>(selector)); all go through the strict, guarded BashirLocator.
+  async dblclick(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).dblclick(options);
+  }
+  async hover(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).hover(options);
+  }
+  async tap(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).tap(options);
+  }
+  async focus(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).focus(options);
+  }
+  async press(selector: string, key: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).press(key, options);
+  }
+  async type(selector: string, text: string, options: LocatorActionOptions & { delay?: number } = {}): Promise<void> {
+    await this.locator(selector).pressSequentially(text, options);
+  }
+  async check(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).check(options);
+  }
+  async uncheck(selector: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).uncheck(options);
+  }
+  async setChecked(selector: string, checked: boolean, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).setChecked(checked, options);
+  }
+  async selectOption(selector: string, values: Parameters<BashirLocator['selectOption']>[0], options: LocatorActionOptions = {}): Promise<string[]> {
+    return this.locator(selector).selectOption(values, options);
+  }
+  async setInputFiles(selector: string, files: string | string[], options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).setInputFiles(files, options);
+  }
+  async dispatchEvent(selector: string, type: string, eventInit: Record<string, unknown> = {}, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(selector).dispatchEvent(type, eventInit, options);
+  }
+  async dragAndDrop(source: string, target: string, options: LocatorActionOptions = {}): Promise<void> {
+    await this.locator(source).dragTo(this.locator(target), options);
+  }
+  async getAttribute(selector: string, name: string, options: { timeout?: number } = {}): Promise<string | null> {
+    return this.locator(selector).getAttribute(name, options);
+  }
+  async innerHTML(selector: string, options: { timeout?: number } = {}): Promise<string> {
+    return this.locator(selector).innerHTML(options);
+  }
+  async innerText(selector: string, options: { timeout?: number } = {}): Promise<string> {
+    return this.locator(selector).innerText(options);
+  }
+  async inputValue(selector: string, options: { timeout?: number } = {}): Promise<string> {
+    return this.locator(selector).inputValue(options);
+  }
+  async isVisible(selector: string): Promise<boolean> {
+    return this.locator(selector).isVisible();
+  }
+  async isHidden(selector: string): Promise<boolean> {
+    return this.locator(selector).isHidden();
+  }
+  async isEnabled(selector: string, options: { timeout?: number } = {}): Promise<boolean> {
+    return this.locator(selector).isEnabled(options);
+  }
+  async isDisabled(selector: string, options: { timeout?: number } = {}): Promise<boolean> {
+    return this.locator(selector).isDisabled(options);
+  }
+  async isEditable(selector: string, options: { timeout?: number } = {}): Promise<boolean> {
+    return this.locator(selector).isEditable(options);
+  }
+  async isChecked(selector: string, options: { timeout?: number } = {}): Promise<boolean> {
+    return this.locator(selector).isChecked(options);
+  }
+  /** Waits for an element state (Playwright's `frame.waitForSelector`, without returning a handle). */
+  async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number } = {}): Promise<void> {
+    await this.locator(selector).waitFor(options);
+  }
+  async waitForTimeout(ms: number): Promise<void> {
+    if (!Number.isFinite(ms) || ms < 0) throw new ValidationError('waitForTimeout needs a non-negative number of milliseconds');
+    await new Promise((r) => setTimeout(r, ms));
+  }
+  /** Waits for the frame to reach a load state (default `load`). */
+  async waitForLoadState(state: 'load' | 'domcontentloaded' | 'networkidle' = 'load', options: { timeout?: number } = {}): Promise<void> {
+    return this.frame.waitForLoadState(state, { timeout: options.timeout ?? this.timeout });
+  }
+  /** Runs a function in the frame (local only, like `page.evaluate`). */
+  async evaluate<R, A = undefined>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+    return this.frame.evaluate(fn, arg as A);
   }
   async extract(options: ExtractPageOptions = {}): Promise<ExtractedDocument> {
     return extractDocument(await this.frame.content(), { ...options, url: this.frame.url() });
   }
+}
+
+/** Host for frames built without a page (keeps the two-argument constructor working). */
+function detachedHost(timeout: number): LocatorHost {
+  return {
+    pageId: '',
+    defaultTimeout: () => timeout,
+    assertUsable: () => undefined,
+    guard: () => Promise.reject(new ValidationError('guardConsequential needs a frame obtained from a page')),
+    guardByDefault: () => false,
+    emit: () => undefined,
+    emitFailure: () => undefined,
+    validateUploads: () => {
+      throw new ValidationError('File uploads need a frame obtained from a page');
+    },
+    testIdAttribute: () => getTestIdAttribute(),
+  };
 }
 
 /**
@@ -204,13 +354,22 @@ export class BashirPage {
   readonly network: NetworkMonitor;
   readonly navigation: NavigationManager;
   readonly dialogs: { history: DialogRecord[]; handleNext: (response: { accept: boolean; promptText?: string }) => void };
-  readonly downloads: { list: () => DownloadRecord[] };
+  readonly downloads: {
+    list: () => DownloadRecord[];
+    /** Copies a completed download to `path` (Playwright's `download.saveAs`). Returns the path. */
+    saveAs: (id: string, path: string) => Promise<string>;
+    /** Deletes a downloaded file from the downloads directory. */
+    delete: (id: string) => Promise<void>;
+  };
   private readonly consoleBuffer: ConsoleMessage[] = [];
   private readonly downloadRecords: DownloadRecord[] = [];
   private readonly pendingDownloads = new Set<Promise<DownloadRecord>>();
   private nextDialog: { accept: boolean; promptText?: string } | null = null;
   private readonly disposers: Array<() => void> = [];
   private closed = false;
+  /** @internal Hooks that make `BashirLocator` actions behave like page actions. */
+  readonly locatorHost: LocatorHost;
+  private readonly emitter: TypedEmitter<PageEvents>;
 
   constructor(
     readonly adapter: PageAdapter,
@@ -219,6 +378,24 @@ export class BashirPage {
   ) {
     const cfg = services.config;
     adapter.setDefaultTimeout(cfg.browser.timeout);
+    this.locatorHost = {
+      pageId: this.id,
+      defaultTimeout: () => this.services.config.browser.timeout,
+      assertUsable: () => this.assertUsable(),
+      guard: (action, selector, locator, activationKey) =>
+        activationKey !== undefined ? this.guardActivation(action, locator, activationKey) : this.guardElement(action, selector, locator),
+      guardByDefault: () => this.services.config.security.approval.guardSelectors === true,
+      emit: (event, target) => this.services.events.emit(event, { pageId: this.id, target }),
+      emitFailure: (action, target, error) => this.services.events.emit('interaction:failed', { pageId: this.id, action, target, error }),
+      validateUploads: (files) => files.map((f) => validateUploadPath(f, this.services.config.security.uploads.allowedDirs)),
+      // An explicit config value wins; otherwise follow the process-wide selectors.setTestIdAttribute().
+      testIdAttribute: () =>
+        this.services.config.browser.testIdAttribute !== 'data-testid' ? this.services.config.browser.testIdAttribute : getTestIdAttribute(),
+    };
+    this.emitter = new TypedEmitter<PageEvents>(
+      (event) => this.subscribe(event),
+      (event, error) => this.services.logger.warn('page event listener failed', { event: String(event), error: (error as Error)?.message }),
+    );
     this.smart = new SmartInteraction(this);
     this.visual = new VisualInspector(adapter);
     this.network = new NetworkMonitor(adapter, this.id, services.events);
@@ -236,7 +413,27 @@ export class BashirPage {
         this.nextDialog = response;
       },
     };
-    this.downloads = { list: () => this.downloadRecords.map((d) => ({ ...d })) };
+    const findDownload = (id: string): { rec: DownloadRecord; path: string } => {
+      const rec = this.downloadRecords.find((d) => d.id === id);
+      if (!rec) throw new ValidationError(`Unknown download "${id}"`);
+      if (rec.status !== 'completed' || !rec.path) throw new ValidationError(`Download "${id}" is ${rec.status === 'completed' ? 'deleted' : rec.status}`);
+      return { rec, path: rec.path };
+    };
+    this.downloads = {
+      list: () => this.downloadRecords.map((d) => ({ ...d })),
+      saveAs: async (id, path) => {
+        const { path: source } = findDownload(id);
+        if (typeof path !== 'string' || !path) throw new ValidationError('saveAs needs a destination path');
+        mkdirSync(dirname(path), { recursive: true });
+        copyFileSync(source, path);
+        return path;
+      },
+      delete: async (id) => {
+        const { rec, path } = findDownload(id);
+        rmSync(path, { force: true });
+        rec.path = null;
+      },
+    };
     this.disposers.push(
       adapter.on('dialog', (d) => void this.onDialog(d, dialogHistory)),
       adapter.on('download', (d) => {
@@ -260,6 +457,39 @@ export class BashirPage {
   }
 
   private async onDialog(d: DialogAdapter, history: DialogRecord[]): Promise<void> {
+    if (this.emitter.listenerCount('dialog') > 0 && !this.nextDialog) {
+      // Playwright semantics: with a listener attached, the listener decides.
+      let decision: 'accepted' | 'dismissed' | null = null;
+      const event: DialogEvent = {
+        type: d.type,
+        message: d.message,
+        defaultValue: d.defaultValue,
+        accept: async (promptText) => {
+          if (decision) throw new ValidationError('Dialog was already handled');
+          decision = 'accepted';
+          await d.accept(promptText);
+        },
+        dismiss: async () => {
+          if (decision) throw new ValidationError('Dialog was already handled');
+          decision = 'dismissed';
+          await d.dismiss();
+        },
+        get handled() {
+          return decision !== null;
+        },
+      };
+      await this.emitter.emit('dialog', event);
+      // waitForEvent('dialog') callers handle the dialog after their promise resolves: give them a tick.
+      if (!decision) await new Promise((r) => setTimeout(r, 50));
+      if (!decision) {
+        // No listener handled it: fall back to the safe default instead of hanging the page.
+        decision = d.type === 'alert' || d.type === 'beforeunload' ? 'accepted' : 'dismissed';
+        await (decision === 'accepted' ? d.accept() : d.dismiss()).catch(() => undefined);
+      }
+      history.push({ type: d.type, message: d.message.slice(0, 500), action: decision, time: new Date().toISOString() });
+      if (history.length > 200) history.shift();
+      return;
+    }
     const override = this.nextDialog;
     this.nextDialog = null;
     // Safe defaults: acknowledge alerts, dismiss confirmations and prompts unless explicitly told otherwise.
@@ -302,7 +532,6 @@ export class BashirPage {
         const size = statSync(path).size;
         const post = checkDownload(name, size, policy);
         if (!post.allowed) {
-          const { rmSync } = await import('node:fs');
           rmSync(path, { force: true });
           record.status = 'blocked';
           record.reason = post.reason ?? 'blocked';
@@ -317,12 +546,84 @@ export class BashirPage {
     }
     this.downloadRecords.push(record);
     this.services.events.emit('download:completed', { pageId: this.id, url: record.url, path: record.path, size: record.size });
+    void this.emitter.emit('download', { ...record });
     return record;
+  }
+
+  // ---------------------------------------------------------------- events
+
+  /**
+   * Subscribes to a page event (Playwright's `page.on`). Returns an unsubscribe function.
+   * Frames, popups and downloads are delivered as BashirWeb objects. With a `dialog` listener the
+   * listener must accept or dismiss; unhandled dialogs fall back to the safe default.
+   */
+  on<K extends keyof PageEvents>(event: K, listener: (payload: PageEvents[K]) => unknown): () => void {
+    return this.emitter.on(event, listener);
+  }
+  once<K extends keyof PageEvents>(event: K, listener: (payload: PageEvents[K]) => unknown): () => void {
+    return this.emitter.once(event, listener);
+  }
+  off<K extends keyof PageEvents>(event: K, listener: (payload: PageEvents[K]) => unknown): void {
+    this.emitter.off(event, listener);
+  }
+  /** Resolves with the next matching event (Playwright's `page.waitForEvent`). */
+  waitForEvent<K extends keyof PageEvents>(
+    event: K,
+    options: { predicate?: (payload: PageEvents[K]) => boolean | Promise<boolean>; timeout?: number } = {},
+  ): Promise<PageEvents[K]> {
+    this.assertUsable();
+    return this.emitter.waitFor(event, {
+      timeout: options.timeout ?? this.services.config.browser.timeout,
+      ...(options.predicate ? { predicate: options.predicate } : {}),
+    });
+  }
+
+  private subscribe(event: keyof PageEvents): void {
+    const fire = <K extends keyof PageEvents>(name: K, payload: PageEvents[K]) => void this.emitter.emit(name, payload);
+    const a = this.adapter;
+    let off: (() => void) | null = null;
+    switch (event) {
+      case 'request':
+      case 'response':
+      case 'requestfailed':
+      case 'requestfinished':
+      case 'console':
+      case 'pageerror':
+        off = a.on(event, (p) => fire(event, p as never));
+        break;
+      case 'popup':
+        off = a.on('popup', (p) => fire('popup', this.context.wrapExistingPage(p)));
+        break;
+      case 'framenavigated':
+        off = a.on('framenavigated', (p) => {
+          if (p.frame) fire('framenavigated', this.wrapFrame(p.frame));
+        });
+        break;
+      case 'frameattached':
+      case 'framedetached':
+        off = a.on(event, (p) => fire(event, this.wrapFrame(p.frame)));
+        break;
+      case 'load':
+      case 'domcontentloaded':
+      case 'crash':
+        off = a.on(event, () => fire(event, undefined));
+        break;
+      case 'websocket':
+        off = a.on('websocket', (ws) => fire('websocket', { url: ws.url() }));
+        break;
+      case 'worker':
+        off = a.on('worker', (w) => fire('worker', { url: w.url }));
+        break;
+      default:
+        break; // dialog, download, close are emitted by the page itself
+    }
+    if (off) this.disposers.push(off);
   }
 
   private markClosed(): void {
     if (this.closed) return;
     this.closed = true;
+    void this.emitter.emit('close', undefined).finally(() => this.emitter.clear());
     for (const d of this.disposers.splice(0)) d();
     this.network.dispose();
     this.navigation.dispose();
@@ -351,12 +652,12 @@ export class BashirPage {
     return this.adapter.url();
   }
 
-  title(): Promise<string> {
+  async title(): Promise<string> {
     return this.adapter.title();
   }
 
   /** Full HTML of the current document. */
-  content(): Promise<string> {
+  async content(): Promise<string> {
     return this.adapter.content();
   }
 
@@ -366,17 +667,17 @@ export class BashirPage {
     await this.adapter.setContent(html, { waitUntil: options.waitUntil ?? 'load', timeout: this.services.config.browser.navigationTimeout });
   }
 
-  reload(policy: NavigationPolicy = {}): Promise<NavigationResult> {
+  async reload(policy: NavigationPolicy = {}): Promise<NavigationResult> {
     this.assertUsable();
     return this.navigation.reload(policy);
   }
 
-  back(policy: NavigationPolicy = {}): Promise<NavigationResult | null> {
+  async back(policy: NavigationPolicy = {}): Promise<NavigationResult | null> {
     this.assertUsable();
     return this.navigation.back(policy);
   }
 
-  forward(policy: NavigationPolicy = {}): Promise<NavigationResult | null> {
+  async forward(policy: NavigationPolicy = {}): Promise<NavigationResult | null> {
     this.assertUsable();
     return this.navigation.forward(policy);
   }
@@ -395,13 +696,13 @@ export class BashirPage {
   // ---------------------------------------------------------------- content
 
   /** Captures a screenshot (viewport by default). */
-  screenshot(options: Parameters<VisualInspector['screenshot']>[0] = {}): Promise<ScreenshotResult> {
+  async screenshot(options: Parameters<VisualInspector['screenshot']>[0] = {}): Promise<ScreenshotResult> {
     this.assertUsable();
     return this.visual.screenshot(options);
   }
 
   /** Evaluates a function in the page. */
-  evaluate<R, A = undefined>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+  async evaluate<R, A = undefined>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
     this.assertUsable();
     return this.adapter.evaluate(fn, arg as A);
   }
@@ -425,7 +726,7 @@ export class BashirPage {
   }
 
   /** Structured summary of the page (interactive elements, headings, landmarks, forms). */
-  inspect(options: { limit?: number; includeHidden?: boolean } = {}): Promise<PageInspection> {
+  async inspect(options: { limit?: number; includeHidden?: boolean } = {}): Promise<PageInspection> {
     this.assertUsable();
     return this.smart.inspect(options);
   }
@@ -437,14 +738,19 @@ export class BashirPage {
 
   /** Lists frames (main frame first). */
   frames(): BashirFrame[] {
-    return this.adapter.frames().map((f) => new BashirFrame(f, this.services.config.browser.timeout));
+    return this.adapter.frames().map((f) => this.wrapFrame(f));
+  }
+
+  /** @internal */
+  wrapFrame(f: FrameAdapter): BashirFrame {
+    return new BashirFrame(f, this.services.config.browser.timeout, this.locatorHost, (x) => this.wrapFrame(x));
   }
 
   /** Finds a frame by name, URL substring, or the selector of its <iframe> element. */
   async frame(match: string): Promise<BashirFrame> {
     const frames = this.adapter.frames();
     const byName = frames.find((f) => f.name() === match) ?? frames.find((f) => !f.isMain() && f.url().includes(match));
-    if (byName) return new BashirFrame(byName, this.services.config.browser.timeout);
+    if (byName) return this.wrapFrame(byName);
     // Resolve by iframe selector: compare the iframe's src with frame URLs.
     const src = await this.adapter
       .locator(normalizeSelector(match))
@@ -453,7 +759,7 @@ export class BashirPage {
     const bySrc = src ? frames.find((f) => !f.isMain() && f.url() === src) : undefined;
     if (!bySrc)
       throw new ElementNotFoundError(`Frame "${match}" not found`, { details: { frames: frames.map((f) => ({ name: f.name(), url: redactUrl(f.url()) })) } });
-    return new BashirFrame(bySrc, this.services.config.browser.timeout);
+    return this.wrapFrame(bySrc);
   }
 
   /** Text content of the first element matching `selector` in the main frame (null when absent). */
@@ -466,9 +772,60 @@ export class BashirPage {
 
   // ---------------------------------------------------------------- interaction (selectors)
 
-  /** Returns a raw locator for advanced use (CSS, `xpath=`/`//...`, or `text=`). */
-  locator(selector: string): LocatorAdapter {
-    return this.adapter.locator(normalizeSelector(selector));
+  /**
+   * A Playwright-style locator (CSS, `xpath=`/`//...`, `text=`, `by.*` selectors or `[ref=eN]`):
+   * strict, auto-waiting and composable (`filter`, `and`, `or`, `nth`, `getBy*`, `frameLocator`).
+   * Actions are not approval-guarded unless `guardConsequential` (or
+   * `security.approval.guardSelectors`) is set.
+   */
+  locator(selector: string, options: LocatorFilterOptions = {}): BashirLocator {
+    const loc = new BashirLocator(this.adapter, normalizeSelector(selector), this.locatorHost);
+    return Object.keys(options).length ? loc.filter(options) : loc;
+  }
+  getByRole(role: AriaRole | (string & {}), options: ByRoleOptions = {}): BashirLocator {
+    return this.locator(by.role(role, options));
+  }
+  getByText(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.text(text, options));
+  }
+  getByLabel(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.label(text, options));
+  }
+  getByPlaceholder(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.placeholder(text, options));
+  }
+  getByAltText(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.altText(text, options));
+  }
+  getByTitle(text: string | RegExp, options: ByTextOptions = {}): BashirLocator {
+    return this.locator(by.title(text, options));
+  }
+  /** Element by test id (attribute from `browser.testIdAttribute`, default `data-testid`). */
+  getByTestId(id: string | RegExp): BashirLocator {
+    return this.locator(testIdSelector(id, this.locatorHost.testIdAttribute()));
+  }
+  /** Element by the `[ref=eN]` marker of an AI-mode aria snapshot. */
+  getByRef(ref: string): BashirLocator {
+    return this.locator(by.ref(ref));
+  }
+  /** Locates inside the iframe matched by `selector`. */
+  frameLocator(selector: string): BashirFrameLocator {
+    return new BashirFrameLocator(this.adapter, normalizeSelector(selector), this.locatorHost);
+  }
+  /** Waits for the main frame to reach a load state (Playwright's `page.waitForLoadState`). */
+  async waitForLoadState(state: 'load' | 'domcontentloaded' | 'networkidle' = 'load', options: { timeout?: number } = {}): Promise<void> {
+    this.assertUsable();
+    await this.adapter.waitForLoadState(state, { timeout: options.timeout ?? this.services.config.browser.navigationTimeout });
+  }
+
+  /** API client sharing this page's context cookies (Playwright's `page.request`). */
+  async request(): Promise<ApiRequest> {
+    return this.context.request();
+  }
+
+  /** The top-level frame. */
+  mainFrame(): BashirFrame {
+    return this.wrapFrame(this.adapter.mainFrame());
   }
 
   private async resolve(
@@ -579,6 +936,13 @@ export class BashirPage {
     await this.requireIfConsequential(action, `${key} on`, text);
   }
 
+  /** Keyboard activation on an element: Enter on a field submits its form, so its submit controls count too. */
+  private async guardActivation(action: string, locator: LocatorAdapter, key: string): Promise<void> {
+    if (!ACTIVATION_KEY.test(key)) return;
+    const text = await locator.evaluate(describeActivation, { enter: isEnterKey(key) });
+    await this.requireIfConsequential(action, `${key} on`, text);
+  }
+
   private async requireIfConsequential(action: string, prefix: string, text: string | null): Promise<void> {
     if (!text) return;
     const cls = classifyAction(text);
@@ -602,14 +966,8 @@ export class BashirPage {
     const timeout = options.timeout ?? this.services.config.browser.timeout;
     try {
       const { locator, recovered, confidence } = await this.resolve(selector, action, options);
-      if (options.guardConsequential && options.activationKey !== undefined) {
-        // Keyboard activation: Enter on a field submits its form, so the form's submit controls count too.
-        if (ACTIVATION_KEY.test(options.activationKey)) {
-          const enter = isEnterKey(options.activationKey);
-          const text = await locator.evaluate(describeActivation, { enter });
-          await this.requireIfConsequential(action, `${options.activationKey} on`, text);
-        }
-      } else if (options.guardConsequential && GUARDED_ACTIONS.has(action)) await this.guardElement(action, selector, locator);
+      if (options.guardConsequential && options.activationKey !== undefined) await this.guardActivation(action, locator, options.activationKey);
+      else if (options.guardConsequential && GUARDED_ACTIONS.has(action)) await this.guardElement(action, selector, locator);
       const details = (await run(locator, timeout)) ?? {};
       const result: ActionResult = {
         success: true,
@@ -646,39 +1004,39 @@ export class BashirPage {
     });
   }
 
-  doubleClick(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async doubleClick(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('doubleClick', selector, options, (loc, timeout) => loc.dblclick({ timeout }));
   }
 
-  rightClick(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async rightClick(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('rightClick', selector, options, (loc, timeout) => loc.click({ button: 'right', timeout }));
   }
 
-  hover(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async hover(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('hover', selector, options, (loc, timeout) => loc.hover({ timeout }));
   }
 
-  tap(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async tap(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('tap', selector, options, (loc, timeout) => loc.tap({ timeout }));
   }
 
-  focus(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async focus(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('focus', selector, options, (loc, timeout) => loc.focus({ timeout }));
   }
 
   /** Types text key by key (appends to existing content). */
-  type(selector: string, text: string, options: InteractionOptions & { delay?: number } = {}): Promise<ActionResult> {
+  async type(selector: string, text: string, options: InteractionOptions & { delay?: number } = {}): Promise<ActionResult> {
     return this.act('type', selector, options, (loc, timeout) => loc.type(text, { delay: options.delay ?? 0, timeout }));
   }
 
   /** Replaces the value of an input, textarea or contenteditable element. */
-  fill(selector: string, value: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async fill(selector: string, value: string, options: InteractionOptions = {}): Promise<ActionResult> {
     if (typeof value !== 'string') return Promise.reject(new ValidationError('fill value must be a string'));
     return this.act('fill', selector, options, (loc, timeout) => loc.fill(value, { timeout }));
   }
 
   /** Selects options in a <select> by value or label. */
-  select(selector: string, values: string | string[], options: InteractionOptions = {}): Promise<ActionResult> {
+  async select(selector: string, values: string | string[], options: InteractionOptions = {}): Promise<ActionResult> {
     const list = Array.isArray(values) ? values : [values];
     return this.act('select', selector, options, async (loc, timeout) => {
       let selected: string[];
@@ -697,11 +1055,11 @@ export class BashirPage {
     });
   }
 
-  check(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async check(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('check', selector, options, (loc, timeout) => loc.check({ timeout }));
   }
 
-  uncheck(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async uncheck(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('uncheck', selector, options, (loc, timeout) => loc.uncheck({ timeout }));
   }
 
@@ -716,7 +1074,7 @@ export class BashirPage {
   }
 
   /** Uploads files into a file input. Files must be inside security.uploads.allowedDirs. */
-  uploadFile(selector: string, files: string | string[], options: InteractionOptions = {}): Promise<ActionResult> {
+  async uploadFile(selector: string, files: string | string[], options: InteractionOptions = {}): Promise<ActionResult> {
     let list: string[];
     try {
       list = (Array.isArray(files) ? files : [files]).map((f) => validateUploadPath(f, this.services.config.security.uploads.allowedDirs));
@@ -946,27 +1304,27 @@ export class BashirPage {
   // ---------------------------------------------------------------- more element actions
 
   /** Clears an input or textarea. */
-  clear(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async clear(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('clear', selector, options, (loc, timeout) => loc.clear({ timeout }));
   }
 
   /** Sets a checkbox/radio to the given state (no-op when it already matches). */
-  setChecked(selector: string, checked: boolean, options: InteractionOptions = {}): Promise<ActionResult> {
+  async setChecked(selector: string, checked: boolean, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act(checked ? 'check' : 'uncheck', selector, options, (loc, timeout) => loc.setChecked(checked, { timeout }));
   }
 
   /** Selects all text of an input or element. */
-  selectText(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async selectText(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('selectText', selector, options, (loc, timeout) => loc.selectText({ timeout }));
   }
 
   /** Removes focus from an element. */
-  blur(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+  async blur(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
     return this.act('blur', selector, options, (loc, timeout) => loc.blur({ timeout }));
   }
 
   /** Dispatches a DOM event (e.g. "click", "dragstart") on an element regardless of visibility. */
-  dispatchEvent(selector: string, type: string, eventInit: Record<string, unknown> = {}, options: InteractionOptions = {}): Promise<ActionResult> {
+  async dispatchEvent(selector: string, type: string, eventInit: Record<string, unknown> = {}, options: InteractionOptions = {}): Promise<ActionResult> {
     if (typeof type !== 'string' || !type) return Promise.reject(new ValidationError('Event type must be a non-empty string'));
     return this.act('dispatchEvent', selector, options, (loc, timeout) => loc.dispatchEvent(type, eventInit, { timeout }));
   }
@@ -975,7 +1333,11 @@ export class BashirPage {
    * Drops files or data onto an element (drag-and-drop upload zones). Files must be inside
    * `security.uploads.allowedDirs`, as with `uploadFile`.
    */
-  dropFiles(selector: string, payload: { files?: string | string[]; data?: Record<string, string> }, options: InteractionOptions = {}): Promise<ActionResult> {
+  async dropFiles(
+    selector: string,
+    payload: { files?: string | string[]; data?: Record<string, string> },
+    options: InteractionOptions = {},
+  ): Promise<ActionResult> {
     let files: string[];
     try {
       files = payload.files === undefined ? [] : (Array.isArray(payload.files) ? payload.files : [payload.files]).map((f) => this.checkUpload(f));
@@ -1083,7 +1445,7 @@ export class BashirPage {
     await this.adapter.startScreencast(options);
   }
 
-  stopScreencast(): Promise<void> {
+  async stopScreencast(): Promise<void> {
     return this.adapter.stopScreencast();
   }
 
@@ -1204,6 +1566,11 @@ export class BashirPage {
   async mock(...args: Parameters<NetworkMonitor['mock']>): ReturnType<NetworkMonitor['mock']> {
     this.assertUsable();
     return this.network.mock(...args);
+  }
+
+  /** Removes page mocks for `match` (optionally only those registered with `handler`); Playwright's `page.unroute`. */
+  async unmock(...args: Parameters<NetworkMonitor['unmock']>): Promise<number> {
+    return this.network.unmock(...args);
   }
 
   /**

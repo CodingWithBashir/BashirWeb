@@ -1,6 +1,6 @@
 import { NavigationError, SecurityError, TimeoutError, ValidationError, redactUrl } from '@bashirweb/core';
 import type { NetworkPolicy } from '@bashirweb/security';
-import type { ApiRequestAdapter, StorageState } from './adapter/types.js';
+import type { ApiRequestAdapter, Cookie, CookieFilter, CookieInput, StorageState } from './adapter/types.js';
 
 export interface ApiRequestOptions {
   method?: string;
@@ -34,6 +34,15 @@ export interface ApiResponse {
   json<T = unknown>(): T;
 }
 
+/**
+ * External cookie storage for an `ApiRequest`, e.g. a browser context's cookie jar. `header`
+ * returns the Cookie header for a URL; `store` receives the Set-Cookie lines of each response.
+ */
+export interface ApiCookieJar {
+  header(url: string): Promise<string | null>;
+  store(url: string, setCookie: string[]): Promise<void>;
+}
+
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
 
@@ -51,6 +60,7 @@ export class ApiRequest {
     private readonly adapter: ApiRequestAdapter,
     private readonly policy: NetworkPolicy | null,
     private readonly defaults: { timeout: number; maxRedirects: number },
+    private readonly jar: ApiCookieJar | null = null,
   ) {}
 
   get(url: string, options: Omit<ApiRequestOptions, 'method'> = {}): Promise<ApiResponse> {
@@ -89,7 +99,14 @@ export class ApiRequest {
       await this.check(url);
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new TimeoutError(`Request to ${redactUrl(url)} timed out after ${timeout}ms`, { details: { timeout } });
-      const req: Parameters<ApiRequestAdapter['fetch']>[1] = { method, headers, timeout: remaining, maxRedirects: 0 };
+      let hopHeaders = headers;
+      if (this.jar) {
+        // The external jar is authoritative: drop what the engine client remembered, send the jar's cookies.
+        await this.adapter.clearCookies();
+        const cookie = await this.jar.header(url);
+        if (cookie) hopHeaders = { ...headers, cookie: headers['cookie'] ? `${headers['cookie']}; ${cookie}` : cookie };
+      }
+      const req: Parameters<ApiRequestAdapter['fetch']>[1] = { method, headers: hopHeaders, timeout: remaining, maxRedirects: 0 };
       if (body !== undefined) req.data = body;
       let res: Awaited<ReturnType<ApiRequestAdapter['fetch']>>;
       try {
@@ -102,6 +119,7 @@ export class ApiRequest {
           throw new SecurityError(`Request to ${redactUrl(url)} was blocked by the network policy`, { cause: error });
         throw new NavigationError(`Request to ${redactUrl(url)} failed: ${message.split('\n')[0]}`, { cause: error });
       }
+      if (this.jar && res.headers['set-cookie']) await this.jar.store(url, res.headers['set-cookie'].split('\n').filter(Boolean));
       const location = res.headers['location'];
       if (REDIRECT.has(res.status) && location) {
         if (chain.length >= maxRedirects) {
@@ -121,6 +139,31 @@ export class ApiRequest {
       }
       return toResponse(res, chain, maxBytes);
     }
+  }
+
+  /** Cookies this client would send to `urls` (all cookies when omitted). Treat as secrets. */
+  async cookies(urls?: string | string[]): Promise<Cookie[]> {
+    this.assertActive();
+    if (this.jar) throw new ValidationError('This client shares its cookies with a browser context; use context.cookies()');
+    return this.adapter.cookies(urls === undefined ? undefined : Array.isArray(urls) ? urls : [urls]);
+  }
+
+  /** Adds cookies (each needs `url`, or `domain` and `path`). */
+  async addCookies(cookies: CookieInput[]): Promise<void> {
+    this.assertActive();
+    if (this.jar) throw new ValidationError('This client shares its cookies with a browser context; use context.addCookies()');
+    await this.adapter.addCookies(cookies);
+  }
+
+  /** Removes all cookies, or those matching the filter. */
+  async clearCookies(filter?: CookieFilter): Promise<void> {
+    this.assertActive();
+    if (this.jar) throw new ValidationError('This client shares its cookies with a browser context; use context.clearCookies()');
+    await this.adapter.clearCookies(filter);
+  }
+
+  private assertActive(): void {
+    if (this.disposed) throw new ValidationError('This API request client has been disposed');
   }
 
   /** Cookies (and empty origins) accumulated by this client. Treat as a secret. */
@@ -200,4 +243,64 @@ function toResponse(res: Awaited<ReturnType<ApiRequestAdapter['fetch']>>, chain:
     text: () => body.toString('utf8'),
     json: <T>() => JSON.parse(body.toString('utf8')) as T,
   };
+}
+
+/** A parsed Set-Cookie line: a cookie to store, or a deletion (expired / Max-Age <= 0). */
+export type ParsedSetCookie = { kind: 'set'; cookie: Cookie } | { kind: 'delete'; name: string; domain: string; path: string };
+
+/**
+ * Parses one Set-Cookie header line for `requestUrl` (RFC 6265 storage model). Returns null for
+ * cookies a browser would reject: malformed, a Domain the request host does not domain-match
+ * (cookie injection), or `Secure` from a non-HTTPS origin other than localhost.
+ */
+export function parseSetCookie(line: string, requestUrl: string, now = Date.now()): ParsedSetCookie | null {
+  const url = new URL(requestUrl);
+  const host = url.hostname.toLowerCase();
+  const [pair, ...attrs] = line.split(';');
+  const eq = pair?.indexOf('=') ?? -1;
+  if (!pair || eq <= 0) return null;
+  const name = pair.slice(0, eq).trim();
+  const value = pair.slice(eq + 1).trim();
+  if (!name || /[\s=;,]/.test(name)) return null;
+  let domain = host;
+  let hostOnly = true;
+  let path = defaultPath(url.pathname);
+  let expires = -1;
+  let maxAge: number | null = null;
+  let secure = false;
+  let httpOnly = false;
+  let sameSite: Cookie['sameSite'] = 'Lax';
+  for (const raw of attrs) {
+    const i = raw.indexOf('=');
+    const key = (i < 0 ? raw : raw.slice(0, i)).trim().toLowerCase();
+    const val = i < 0 ? '' : raw.slice(i + 1).trim();
+    if (key === 'domain' && val) {
+      const d = val.replace(/^\./, '').toLowerCase();
+      if (host !== d && !host.endsWith(`.${d}`)) return null;
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(host) && host !== d) return null;
+      domain = d;
+      hostOnly = false;
+    } else if (key === 'path' && val.startsWith('/')) path = val;
+    else if (key === 'expires') {
+      const t = Date.parse(val);
+      if (!Number.isNaN(t)) expires = Math.floor(t / 1000);
+    } else if (key === 'max-age' && /^-?\d+$/.test(val)) maxAge = Number(val);
+    else if (key === 'secure') secure = true;
+    else if (key === 'httponly') httpOnly = true;
+    else if (key === 'samesite') {
+      const v = val.toLowerCase();
+      sameSite = v === 'strict' ? 'Strict' : v === 'none' ? 'None' : 'Lax';
+    }
+  }
+  if (secure && url.protocol !== 'https:' && host !== 'localhost' && host !== '127.0.0.1') return null;
+  if (maxAge !== null) expires = maxAge <= 0 ? 0 : Math.floor(now / 1000) + maxAge;
+  const cookieDomain = hostOnly ? domain : `.${domain}`;
+  if (expires !== -1 && expires * 1000 <= now) return { kind: 'delete', name, domain: cookieDomain, path };
+  return { kind: 'set', cookie: { name, value, domain: cookieDomain, path, expires, httpOnly, secure, sameSite } };
+}
+
+function defaultPath(pathname: string): string {
+  if (!pathname.startsWith('/') || pathname === '/') return '/';
+  const i = pathname.lastIndexOf('/');
+  return i <= 0 ? '/' : pathname.slice(0, i);
 }

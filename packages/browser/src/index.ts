@@ -3,7 +3,17 @@ export { PlaywrightEngineAdapter, portableFunction, playwrightCliPath } from './
 export * from './types.js';
 export { BashirBrowser, type NewContextOptions } from './browser.js';
 export { BashirContext, ContextTracing, ContextHar, type TracingOptions } from './context.js';
-export { ApiRequest, type ApiRequestOptions, type ApiResponse } from './api-request.js';
+export { ApiRequest, parseSetCookie, type ApiRequestOptions, type ApiResponse, type ApiCookieJar, type ParsedSetCookie } from './api-request.js';
+export {
+  BashirLocator,
+  BashirFrameLocator,
+  toLocatorError,
+  type LocatorFilterOptions,
+  type LocatorActionOptions,
+  type LocatorHost,
+  type LocatorScope,
+} from './locator.js';
+export { TypedEmitter, type DialogEvent, type PageEventMap } from './events.js';
 export * from './selectors.js';
 export {
   BashirPage,
@@ -16,12 +26,17 @@ export {
   type ExtractPageOptions,
   type PdfResult,
   type QueryOptions,
+  type PageEvents,
 } from './page.js';
 export { BrowserManager, type LaunchConfig } from './manager.js';
 export { SessionManager, BrowserSession, type SessionInfo, type SessionStatus, type CreateSessionOptions } from './sessions.js';
 export { NavigationManager, type NavigationPolicy, type NavigationResult, type HistoryEntry } from './navigation.js';
 export {
   NetworkMonitor,
+  MockRegistry,
+  type MockFetchOptions,
+  type MockFetchResponse,
+  type MockFetcher,
   urlMatches,
   type NetworkEntry,
   type NetworkSummary,

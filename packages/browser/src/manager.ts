@@ -2,7 +2,7 @@ import { BrowserLaunchError, InflightDeduper, ValidationError } from '@bashirweb
 import { EgressProxy } from '@bashirweb/security';
 import { PlaywrightEngineAdapter } from './adapter/playwright.js';
 import type { BrowserEngineAdapter, ContextOptions, DeviceDescriptor, EngineName, LaunchOptions, StorageState } from './adapter/types.js';
-import { ApiRequest } from './api-request.js';
+import { ApiRequest, type ApiCookieJar } from './api-request.js';
 import { BashirBrowser } from './browser.js';
 import type { BashirContext } from './context.js';
 import type { BrowserServices } from './types.js';
@@ -46,7 +46,9 @@ export class BrowserManager {
   constructor(
     readonly services: BrowserServices,
     readonly engineAdapter: BrowserEngineAdapter = new PlaywrightEngineAdapter(),
-  ) {}
+  ) {
+    services.createApiRequest ??= ({ jar, ...options }) => this.newApiRequest(options, jar);
+  }
 
   /**
    * Proxy credentials are defence in depth (the proxy binds to loopback and checks every connection
@@ -150,16 +152,25 @@ export class BrowserManager {
    * A standalone HTTP client for API calls. Each request and redirect hop is checked against the
    * network policy and sent through the egress proxy. Dispose it when done.
    */
-  async newApiRequest(options: { storageState?: StorageState; userAgent?: string; extraHTTPHeaders?: Record<string, string> } = {}): Promise<ApiRequest> {
+  async newApiRequest(
+    options: { storageState?: StorageState; userAgent?: string; extraHTTPHeaders?: Record<string, string> } = {},
+    /** @internal */
+    jar?: ApiCookieJar,
+  ): Promise<ApiRequest> {
     const proxy = await this.ensureProxy('chromium');
     const o: Parameters<BrowserEngineAdapter['newApiRequest']>[0] = { ...options };
     if (proxy) o.proxy = proxy.playwrightProxy;
     if (!o.userAgent && this.services.config.browser.userAgent) o.userAgent = this.services.config.browser.userAgent;
     const adapter = await this.engineAdapter.newApiRequest(o);
-    return new ApiRequest(adapter, this.services.policy, {
-      timeout: this.services.config.browser.navigationTimeout,
-      maxRedirects: this.services.config.network.maxRedirects,
-    });
+    return new ApiRequest(
+      adapter,
+      this.services.policy,
+      {
+        timeout: this.services.config.browser.navigationTimeout,
+        maxRedirects: this.services.config.network.maxRedirects,
+      },
+      jar ?? null,
+    );
   }
 
   private async buildLaunchOptions(config: LaunchConfig): Promise<LaunchOptions> {

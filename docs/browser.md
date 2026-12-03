@@ -95,6 +95,59 @@ await page.click(by.nth(by.role('link'), 2)); // also by.first / by.last / by.or
 
 Available builders: `role` (with `name`, `exact`, `checked`, `disabled`, `expanded`, `includeHidden`, `level`, `pressed`, `selected`), `text`, `label`, `placeholder`, `altText`, `title`, `testId(id, attribute?)`, `ref`, `within`, `filter` (`hasText`, `hasNotText`, `has`, `hasNot`, `visible`), `or`, `and`, `nth`, `first` and `last`. Strings match case-insensitively as substrings unless `exact: true`; RegExps are supported too. The output is byte-for-byte what Playwright generates (pinned by `tests/unit/playwright-parity.test.ts`).
 
+### Locators, frames and strict mode
+
+`page.locator(selector, { hasText?, has? … })` and `page.getByRole/getByText/getByLabel/getByPlaceholder/getByAltText/getByTitle/getByTestId` return a **`BashirLocator`**: a lazy, re-resolving description of elements with Playwright's semantics. Locators chain (`locator`, `getBy*`, `filter({ hasText, hasNotText, has, hasNot, visible })`, `and`, `or`, `first`, `last`, `nth`, `all`) and are **strict**: actions and single-element reads throw `AmbiguousElementError` when several elements match and wait (auto-wait) until the element is attached, visible, stable and enabled as the action requires. Failures surface as BashirWeb errors (`ElementNotFoundError`, `TimeoutError`, `AmbiguousElementError`).
+
+```ts fragment
+const cards = page.locator('.card');
+await cards.filter({ hasText: 'Carrot' }).getByRole('button', { name: 'Add to list' }).click();
+await cards
+  .filter({ has: page.locator('.badge') })
+  .first()
+  .hover();
+const names = await page.getByRole('heading', { level: 2 }).allTextContents();
+await page.getByPlaceholder('Search').pressSequentially('kiwi');
+await page.locator('h2').and(page.getByText('Apple')).waitFor({ state: 'visible' });
+const inner = page.frameLocator('iframe[name="checkout"]'); // or page.locator('iframe').contentFrame()
+await inner.getByLabel('Card number').fill('4242 4242 4242 4242');
+```
+
+Locator actions: `click`, `dblclick`, `hover`, `tap`, `focus`, `blur`, `fill`, `clear`, `type`, `pressSequentially`, `press`, `check`, `uncheck`, `setChecked`, `selectOption`, `selectText`, `setInputFiles` (limited to `security.uploads.allowedDirs`), `dragTo`, `dispatchEvent`, `drop`, `scrollIntoViewIfNeeded`, `highlight`. Queries: `count`, `textContent`, `innerText`, `innerHTML`, `inputValue`, `getAttribute`, `allTextContents`, `allInnerTexts`, `boundingBox`, `screenshot`, `ariaSnapshot`, `isVisible`, `isHidden`, `isEnabled`, `isDisabled`, `isEditable`, `isChecked`, `waitFor`.
+
+**Approval.** Local locators are opt-in guarded, like `page.click()`: pass `{ guardConsequential: true }` per action, or set `security.approval.guardSelectors: true` to guard every locator click/press/check. Guarded actions on consequential elements (purchase, delete, send …; Enter in a form whose submit is consequential) throw `ApprovalRequiredError` unless approved. Remote and agent actions are always guarded.
+
+**Test ids.** `getByTestId` uses `browser.testIdAttribute` (default `data-testid`); `setTestIdAttribute('data-qa')` changes the process-wide default like Playwright's `selectors.setTestIdAttribute`.
+
+**Frames.** `page.mainFrame()`, `page.frames()` and `page.frame(nameOrUrlOrSelector)` return `BashirFrame`s with `name`, `url`, `parentFrame`, `childFrames`, `isDetached`, `title`, `content`, `locator`, `getBy*`, `frameLocator`, `waitForLoadState` and (local only) `evaluate`. Frame locators share the page's approval guard.
+
+### Events
+
+Pages, contexts and browsers emit typed events. `on` returns an unsubscribe function; `once`, `off` and `waitForEvent(event, { predicate?, timeout? })` work as in Playwright. Listener errors are logged and never break automation.
+
+| Object    | Events                                                                                                                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page`    | `request`, `response`, `requestfailed`, `requestfinished`, `console`, `pageerror`, `dialog`, `download`, `popup`, `framenavigated`, `frameattached`, `framedetached`, `load`, `domcontentloaded`, `close`, `crash`, `websocket`, `worker` |
+| `context` | `page` (new tabs and popups), `close`                                                                                                                                                                                                     |
+| `browser` | `context`, `disconnected`                                                                                                                                                                                                                 |
+
+Payloads are BashirWeb objects (`BashirPage`, `BashirFrame`, download records with redacted URLs), never raw Playwright objects. **Dialogs:** with a `dialog` listener attached, the listener decides (`await dialog.accept(text?)` / `dialog.dismiss()`); a dialog nobody handles falls back to the safe default (accept alerts, dismiss confirm/prompt) instead of hanging the page. `page.dialogs.handleNext()` still works without listeners.
+
+```ts fragment
+page.on('console', (m) => console.log(m.type, m.text));
+const popup = page.waitForEvent('popup');
+await page.getByRole('link', { name: 'Open report' }).click();
+const report = await popup;
+await report.waitForLoadState();
+page.once('dialog', (d) => d.accept());
+const download = page.waitForEvent('download');
+await page.getByText('Export CSV').click();
+const file = await download;
+await page.downloads.saveAs(file.id, 'out/export.csv'); // also page.downloads.delete(file.id)
+```
+
+**Input primitives.** `page.keyboard` (`press('Control+KeyA')`, `down`/`up`, `type`, `insertText`), `page.mouse` (`move`, `down`, `up`, `click`, `dblclick`, `wheel`) and `page.touchscreen.tap` act at the current focus or at viewport coordinates. They are raw input and are not approval-guarded; use locators or smart actions for guarded activation.
+
 ### Accessibility snapshots and refs
 
 ```ts fragment
@@ -152,6 +205,18 @@ await page.mock('**/api/**', (req) => (req.method === 'POST' ? { continue: { hea
 await page.mockWebSocket('wss://live.example.com/feed', (ws) => ws.onMessage((m) => ws.send(`echo:${String(m)}`)));
 await unmock();
 console.log(page.network.webSockets()); // sockets opened by the page, frame counts and bytes (payloads are not stored)
+```
+
+**Context mocks, `request.fetch()` and `unmock`.** `context.mock(match, handler)` applies to every page of the context, including popups and pages opened later; page mocks take precedence over context mocks (Playwright's `context.route`). Inside a handler, `request.fetch(overrides?)` performs the request for real through the policy-checked API client (sharing the context's cookies) so you can patch the response and return `{ fulfill: { response, json? | body? , headers? } }` (Playwright's `route.fetch` + `route.fulfill({ response })`). `page.unmock(match, handler?)` / `context.unmock(match, handler?)` remove mocks registered for `match`, optionally only those with that handler. A handler that throws fails the request (`abort`) rather than hanging it.
+
+```ts fragment
+await page.context.mock('**/api/flags', { json: { newCheckout: true } });
+await page.mock('**/api/cart', async (request) => {
+  const res = await request.fetch();
+  const cart = res.json<{ items: unknown[] }>();
+  return { fulfill: { response: res, json: { ...cart, items: cart.items.slice(0, 1) } } };
+});
+await page.context.unmock('**/api/flags');
 ```
 
 ### Contexts: permissions, geolocation, offline, storage, tracing and HAR
@@ -226,6 +291,16 @@ try {
 } finally {
   await api.dispose();
 }
+```
+
+**Context-shared API requests.** `await context.request()` (or `await page.request()`) returns an `ApiRequest` that shares the context's cookie jar, like Playwright's `context.request`: page cookies are sent, and `Set-Cookie` responses become visible to pages. The policy, egress proxy and redirect rules above still apply. Set-Cookie lines a browser would reject (a `Domain` the host doesn't match, `Secure` over plain HTTP) are dropped. `context.cookies(urls?)`, `addCookies`, `clearCookies({ name?, domain?, path? })` and `setHTTPCredentials({ username, password, origin? } | null)` manage the jar and HTTP Basic auth. Standalone clients also have `cookies()`, `addCookies()` and `clearCookies(filter?)`.
+
+```ts fragment
+const api = await page.request();
+await api.post('https://shop.example.com/api/login', { json: { user: 'ada', password: process.env.SHOP_PASSWORD } });
+await page.reload(); // the session cookie from the API login is now in the browser
+await page.context.clearCookies({ name: 'session' });
+await page.context.setHTTPCredentials({ username: 'ada', password: 'secret', origin: 'https://intranet.example.com' });
 ```
 
 ### Not exposed

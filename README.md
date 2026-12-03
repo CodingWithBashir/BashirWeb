@@ -111,6 +111,7 @@ See [docs/cli.md](docs/cli.md) for every command.
 - [Getting started](docs/getting-started.md)
 - [Configuration reference](docs/configuration.md)
 - [Browser automation, smart interaction and visual inspection](docs/browser.md)
+- [Migrating from Playwright](docs/migrating-from-playwright.md)
 - [Search, crawling and extraction](docs/search.md)
 - [Workflows](docs/workflows.md)
 - [Agent tools, MCP and optional local AI](docs/agents.md)

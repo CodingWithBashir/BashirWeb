@@ -22,21 +22,22 @@ export default defineConfig({
 
 ## `browser`
 
-| Key                         | Default                        | Description                                                                           |
-| --------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `browser.engine`            | `"chromium"`                   | `"chromium"`, `"firefox"` or `"webkit"`.                                              |
-| `browser.headless`          | `true`                         | Run without a visible window.                                                         |
-| `browser.timeout`           | `30000`                        | Default action timeout (ms).                                                          |
-| `browser.navigationTimeout` | `30000`                        | Default navigation timeout (ms).                                                      |
-| `browser.executablePath`    | none                           | Use a specific browser binary (Chromium also reads `BASHIRWEB_CHROMIUM_PATH`).        |
-| `browser.channel`           | none                           | Playwright channel such as `"chrome"` or `"msedge"`.                                  |
-| `browser.args`              | `[]`                           | Extra browser command-line arguments.                                                 |
-| `browser.viewport`          | `{ width: 1280, height: 800 }` | Default viewport for new contexts.                                                    |
-| `browser.deviceScaleFactor` | `1`                            | Device pixel ratio for new contexts.                                                  |
-| `browser.userAgent`         | none                           | Override the user agent. BashirWeb never rotates or spoofs user agents automatically. |
-| `browser.locale`            | none                           | Context locale, e.g. `"rw-RW"`.                                                       |
-| `browser.slowMo`            | `0`                            | Slow every operation down by N ms (debugging).                                        |
-| `browser.maxContexts`       | `20`                           | Maximum simultaneous contexts per browser.                                            |
+| Key                         | Default                        | Description                                                                                         |
+| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `browser.engine`            | `"chromium"`                   | `"chromium"`, `"firefox"` or `"webkit"`.                                                            |
+| `browser.headless`          | `true`                         | Run without a visible window.                                                                       |
+| `browser.timeout`           | `30000`                        | Default action timeout (ms).                                                                        |
+| `browser.navigationTimeout` | `30000`                        | Default navigation timeout (ms).                                                                    |
+| `browser.executablePath`    | none                           | Use a specific browser binary (Chromium also reads `BASHIRWEB_CHROMIUM_PATH`).                      |
+| `browser.channel`           | none                           | Playwright channel such as `"chrome"` or `"msedge"`.                                                |
+| `browser.args`              | `[]`                           | Extra browser command-line arguments.                                                               |
+| `browser.viewport`          | `{ width: 1280, height: 800 }` | Default viewport for new contexts.                                                                  |
+| `browser.deviceScaleFactor` | `1`                            | Device pixel ratio for new contexts.                                                                |
+| `browser.userAgent`         | none                           | Override the user agent. BashirWeb never rotates or spoofs user agents automatically.               |
+| `browser.locale`            | none                           | Context locale, e.g. `"rw-RW"`.                                                                     |
+| `browser.slowMo`            | `0`                            | Slow every operation down by N ms (debugging).                                                      |
+| `browser.maxContexts`       | `20`                           | Maximum simultaneous contexts per browser.                                                          |
+| `browser.testIdAttribute`   | `"data-testid"`                | Attribute `getByTestId()` / `by.testId()` match (like Playwright's `selectors.setTestIdAttribute`). |
 
 ## `search`
 
@@ -93,13 +94,14 @@ Each entry in `search.sources`:
 
 ## `security`
 
-| Key                                    | Default                                                                               | Description                                                                                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `security.approval.mode`               | `"deny"`                                                                              | Consequential actions: `"deny"` (throw `ApprovalRequiredError`), `"prompt"` (ask `approvalHandler`) or `"allow"` (not recommended). |
-| `security.downloads.enabled`           | `true`                                                                                | Accept downloads. Files are saved under `dataDir/downloads` with sanitized names.                                                   |
-| `security.downloads.maxBytes`          | `209715200`                                                                           | Maximum download size.                                                                                                              |
-| `security.downloads.blockedExtensions` | `.exe .msi .bat .cmd .scr .ps1 .vbs .jar .com .pif .dll .app .dmg .pkg .deb .rpm .sh` | Extensions that are refused.                                                                                                        |
-| `security.uploads.allowedDirs`         | `[]`                                                                                  | Directories files may be uploaded from. Empty means uploads are refused.                                                            |
+| Key                                    | Default                                                                               | Description                                                                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `security.approval.mode`               | `"deny"`                                                                              | Consequential actions: `"deny"` (throw `ApprovalRequiredError`), `"prompt"` (ask `approvalHandler`) or `"allow"` (not recommended).                                                 |
+| `security.approval.guardSelectors`     | `false`                                                                               | Guard local `page.locator()` / `getBy*()` actions (click, press Enter, check …) like smart actions: consequential elements need approval. Per call: `{ guardConsequential: true }`. |
+| `security.downloads.enabled`           | `true`                                                                                | Accept downloads. Files are saved under `dataDir/downloads` with sanitized names.                                                                                                   |
+| `security.downloads.maxBytes`          | `209715200`                                                                           | Maximum download size.                                                                                                                                                              |
+| `security.downloads.blockedExtensions` | `.exe .msi .bat .cmd .scr .ps1 .vbs .jar .com .pif .dll .app .dmg .pkg .deb .rpm .sh` | Extensions that are refused.                                                                                                                                                        |
+| `security.uploads.allowedDirs`         | `[]`                                                                                  | Directories files may be uploaded from. Empty means uploads are refused.                                                                                                            |
 
 ## `recovery`
 

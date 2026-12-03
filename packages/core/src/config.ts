@@ -37,6 +37,7 @@ export const configSchema = s.object({
     locale: s.optional(s.string({ min: 2 })),
     slowMo: s.int({ min: 0, max: 10_000 }),
     maxContexts: s.int({ min: 1, max: 1000 }),
+    testIdAttribute: s.string({ pattern: /^[A-Za-z_][\w:.-]*$/ }),
   }),
   search: s.object({
     enabled: s.boolean(),
@@ -71,7 +72,7 @@ export const configSchema = s.object({
     maxRedirects: s.int({ min: 0, max: 30 }),
   }),
   security: s.object({
-    approval: s.object({ mode: s.enum(['deny', 'prompt', 'allow'] as const) }),
+    approval: s.object({ mode: s.enum(['deny', 'prompt', 'allow'] as const), guardSelectors: s.boolean() }),
     downloads: s.object({
       enabled: s.boolean(),
       maxBytes: s.int({ min: 1, max: 10 * 1024 * 1024 * 1024 }),
@@ -142,6 +143,7 @@ export function defaultConfig(): BashirWebConfig {
       deviceScaleFactor: 1,
       slowMo: 0,
       maxContexts: 20,
+      testIdAttribute: 'data-testid',
     },
     search: { enabled: true, mode: 'hybrid', defaultLimit: 10, cacheTtl: 3600_000, sources: [], indexBackend: 'sqlite' },
     crawler: {
@@ -168,7 +170,7 @@ export function defaultConfig(): BashirWebConfig {
       maxRedirects: 10,
     },
     security: {
-      approval: { mode: 'deny' },
+      approval: { mode: 'deny', guardSelectors: false },
       downloads: {
         enabled: true,
         maxBytes: 200 * 1024 * 1024,

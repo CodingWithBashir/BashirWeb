@@ -26,6 +26,8 @@ import type {
   BrowserEngineAdapter,
   ContextOptions,
   Cookie,
+  CookieFilter,
+  HttpCredentials,
   DialogAdapter,
   DownloadAdapter,
   ElementState,
@@ -37,6 +39,7 @@ import type {
   PageAdapterEvents,
   RequestInfo,
   ResponseInfo,
+  RouteDecision,
   RouteHandler,
   ScreenshotOptions,
   StorageState,
@@ -190,6 +193,22 @@ class PlaywrightLocator implements LocatorAdapter {
     const checked = await first.isChecked({ timeout: 500 }).catch(() => null);
     return { attached: true, visible, enabled, editable, checked };
   }
+  is(state: 'visible' | 'hidden' | 'enabled' | 'disabled' | 'editable' | 'checked', options?: { timeout?: number }): Promise<boolean> {
+    switch (state) {
+      case 'visible':
+        return this.loc.isVisible();
+      case 'hidden':
+        return this.loc.isHidden();
+      case 'enabled':
+        return this.loc.isEnabled(options);
+      case 'disabled':
+        return this.loc.isDisabled(options);
+      case 'editable':
+        return this.loc.isEditable(options);
+      case 'checked':
+        return this.loc.isChecked(options);
+    }
+  }
   waitFor(options?: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number }): Promise<void> {
     return this.loc.waitFor(options);
   }
@@ -270,6 +289,12 @@ class PlaywrightFrame implements FrameAdapter {
     const p = this.frame.parentFrame();
     return p ? new PlaywrightFrame(p) : null;
   }
+  children(): FrameAdapter[] {
+    return this.frame.childFrames().map((f) => new PlaywrightFrame(f));
+  }
+  waitForLoadState(state: 'load' | 'domcontentloaded' | 'networkidle', options?: { timeout?: number }): Promise<void> {
+    return this.frame.waitForLoadState(state, options);
+  }
   locator(selector: string): LocatorAdapter {
     return new PlaywrightLocator(this.frame.locator(selector), selector);
   }
@@ -318,7 +343,14 @@ function wrapDialog(d: pw.Dialog): DialogAdapter {
 
 async function applyRoute(route: pw.Route, handler: RouteHandler): Promise<void> {
   const req = route.request();
-  const decision = await handler({ ...toRequestInfo(req), postData: postDataText(req) });
+  let decision: RouteDecision;
+  try {
+    decision = await handler({ ...toRequestInfo(req), postData: postDataText(req) });
+  } catch {
+    // A failing handler (policy check, user mock) must neither hang the request nor let it through.
+    await route.abort('failed').catch(() => undefined);
+    return;
+  }
   if (decision.action === 'continue') {
     // Overrides can change headers, method and body, never the URL: the policy already approved it.
     const o = decision.overrides;
@@ -659,7 +691,11 @@ class PlaywrightPage implements PageAdapter {
         raw = ((r: pw.Request) => emit({ requestId: requestId(r), url: r.url() })) as never;
         break;
       case 'framenavigated':
-        raw = ((f: pw.Frame) => emit({ url: f.url(), isMainFrame: f.parentFrame() === null })) as never;
+        raw = ((f: pw.Frame) => emit({ url: f.url(), isMainFrame: f.parentFrame() === null, frame: new PlaywrightFrame(f) })) as never;
+        break;
+      case 'frameattached':
+      case 'framedetached':
+        raw = ((f: pw.Frame) => emit({ frame: new PlaywrightFrame(f) })) as never;
         break;
       case 'dialog':
         raw = ((d: pw.Dialog) => emit(wrapDialog(d))) as never;
@@ -724,8 +760,11 @@ class PlaywrightContext implements BrowserContextAdapter {
   addCookies(cookies: Array<Partial<Cookie> & { name: string; value: string; url?: string }>): Promise<void> {
     return this.raw.addCookies(cookies as Parameters<pw.BrowserContext['addCookies']>[0]);
   }
-  clearCookies(): Promise<void> {
-    return this.raw.clearCookies();
+  clearCookies(filter?: CookieFilter): Promise<void> {
+    return this.raw.clearCookies(filter);
+  }
+  setHTTPCredentials(credentials: HttpCredentials | null): Promise<void> {
+    return this.raw.setHTTPCredentials(credentials as never);
   }
   async storageState(): Promise<StorageState> {
     return (await this.raw.storageState()) as StorageState;
@@ -1003,6 +1042,9 @@ export class PlaywrightEngineAdapter implements BrowserEngineAdapter {
         }
       },
       storageState: async () => (await api.storageState()) as StorageState,
+      cookies: async (urls) => (await api.cookies(urls)) as Cookie[],
+      addCookies: (cookies) => api.addCookies(cookies as never),
+      clearCookies: (filter) => api.clearCookies(filter),
       dispose: () => api.dispose(),
     };
   }

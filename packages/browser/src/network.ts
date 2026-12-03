@@ -1,7 +1,7 @@
 import type { NetworkPolicy, PolicyDecision } from '@bashirweb/security';
 import { redactHeaders, redactUrl, type EventBus } from '@bashirweb/core';
 import { readFileSync } from 'node:fs';
-import { TimeoutError } from '@bashirweb/core';
+import { TimeoutError, ValidationError } from '@bashirweb/core';
 import type { PageAdapter, RequestInfo, ResponseEvent, RouteDecision } from './adapter/types.js';
 
 export interface NetworkEntry {
@@ -51,7 +51,36 @@ export interface MockResponse {
   body?: string | Buffer;
   json?: unknown;
   path?: string;
+  /**
+   * Base the response on a fetched one (from `request.fetch()`, Playwright's `route.fulfill({ response })`):
+   * its status, headers and body are used unless overridden by the other fields.
+   */
+  response?: { status: number; headers: Record<string, string>; body: Buffer };
 }
+
+/** Overrides for `request.fetch()` inside a mock handler. The URL may only change within policy. */
+export interface MockFetchOptions {
+  url?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  postData?: string | Buffer;
+  maxRedirects?: number;
+  timeout?: number;
+}
+
+/** Response of `request.fetch()` (Playwright's `route.fetch`). Pass it as `fulfill.response` to modify it. */
+export interface MockFetchResponse {
+  url: string;
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  body: Buffer;
+  text(): string;
+  json<T = unknown>(): T;
+}
+
+/** Performs a mocked request for real (policy-checked; shares the context's cookies). */
+export type MockFetcher = (request: MockedRequest, options: MockFetchOptions) => Promise<MockFetchResponse>;
 
 export interface MockedRequest {
   url: string;
@@ -61,6 +90,12 @@ export interface MockedRequest {
   isNavigation: boolean;
   /** Request body as text (null when absent or binary). */
   postData: string | null;
+  /**
+   * Performs the request (optionally modified) through BashirWeb's policy-checked API client and
+   * returns the response, so a handler can patch it (Playwright's `route.fetch`). The request and
+   * every redirect hop are checked against the network policy.
+   */
+  fetch(options?: MockFetchOptions): Promise<MockFetchResponse>;
 }
 
 /**
@@ -71,6 +106,70 @@ export type MockAction =
   { fulfill: MockResponse } | { abort: true | string } | { continue: true | { headers?: Record<string, string>; method?: string; postData?: string } };
 
 export type MockHandler = (request: MockedRequest) => MockAction | undefined | Promise<MockAction | undefined>;
+
+interface MockEntry {
+  match: UrlMatch;
+  handler: MockHandler;
+  /** What the caller passed (used by `unmock(match, handler)`). */
+  original: MockHandler | MockResponse;
+  remaining: number;
+}
+
+/**
+ * An ordered set of mocks (newest first wins). Pages own one; a context owns one that every page
+ * of the context consults after its own (Playwright: page routes take precedence over context routes).
+ */
+export class MockRegistry {
+  private readonly entries: MockEntry[] = [];
+
+  constructor(private readonly changed: () => Promise<void> = async () => undefined) {}
+
+  async add(match: UrlMatch, handler: MockHandler | MockResponse, options: { times?: number } = {}): Promise<() => Promise<void>> {
+    const fn: MockHandler = typeof handler === 'function' ? handler : () => ({ fulfill: handler });
+    if (typeof handler !== 'function') mockResponseDecision(handler); // validate eagerly
+    const entry: MockEntry = { match, handler: fn, original: handler, remaining: options.times ?? Infinity };
+    if (!(entry.remaining > 0)) throw new TypeError('times must be a positive number');
+    this.entries.push(entry);
+    await this.changed();
+    return async () => {
+      this.delete(entry);
+      await this.changed();
+    };
+  }
+
+  /** Removes mocks registered for `match` (compared by value for strings/RegExps), optionally only those with `handler`. */
+  async remove(match: UrlMatch, handler?: MockHandler | MockResponse): Promise<number> {
+    const same = (a: UrlMatch, b: UrlMatch) => a === b || (a instanceof RegExp && b instanceof RegExp && String(a) === String(b));
+    const doomed = this.entries.filter((e) => same(e.match, match) && (handler === undefined || e.original === handler));
+    for (const e of doomed) this.delete(e);
+    if (doomed.length) await this.changed();
+    return doomed.length;
+  }
+
+  async clear(): Promise<void> {
+    this.entries.length = 0;
+    await this.changed();
+  }
+
+  get size(): number {
+    return this.entries.length;
+  }
+
+  /** @internal Newest first. */
+  list(): MockEntry[] {
+    return [...this.entries].reverse();
+  }
+
+  /** @internal Consumes one use of a `times`-limited mock. */
+  used(entry: MockEntry): void {
+    if (--entry.remaining <= 0) this.delete(entry);
+  }
+
+  private delete(entry: MockEntry): void {
+    const i = this.entries.indexOf(entry);
+    if (i >= 0) this.entries.splice(i, 1);
+  }
+}
 
 export interface WebSocketEntry {
   id: string;
@@ -111,8 +210,8 @@ export function urlMatches(match: UrlMatch, url: string): boolean {
 function mockResponseDecision(r: MockResponse): RouteDecision {
   const set = [r.body !== undefined, r.json !== undefined, r.path !== undefined].filter(Boolean).length;
   if (set > 1) throw new TypeError('A mock response may set only one of body, json or path');
-  let body: string | Buffer = '';
-  let contentType = r.contentType;
+  let body: string | Buffer = r.response?.body ?? '';
+  let contentType = r.contentType ?? (r.response ? r.response.headers['content-type'] : undefined);
   if (r.json !== undefined) {
     body = JSON.stringify(r.json);
     contentType ??= 'application/json';
@@ -120,8 +219,16 @@ function mockResponseDecision(r: MockResponse): RouteDecision {
     body = readFileSync(r.path);
     contentType ??= guessContentType(r.path);
   } else if (r.body !== undefined) body = r.body;
-  const d: RouteDecision = { action: 'fulfill', status: r.status ?? 200, body, contentType: contentType ?? 'text/plain' };
-  if (r.headers) d.headers = r.headers;
+  const d: RouteDecision = { action: 'fulfill', status: r.status ?? r.response?.status ?? 200, body, contentType: contentType ?? 'text/plain' };
+  if (r.response || r.headers) {
+    // Hop-by-hop and length headers of a fetched response no longer describe the (possibly modified) body.
+    const base = Object.fromEntries(
+      Object.entries(r.response?.headers ?? {}).filter(
+        ([k]) => !['content-length', 'content-encoding', 'transfer-encoding', 'connection', 'set-cookie'].includes(k.toLowerCase()),
+      ),
+    );
+    d.headers = { ...base, ...(r.headers ?? {}) };
+  }
   return d;
 }
 
@@ -171,7 +278,9 @@ export class NetworkMonitor {
   private readonly entries = new Map<string, NetworkEntry>();
   private readonly order: string[] = [];
   private readonly rules: BlockRule[] = [];
-  private readonly mocks: Array<{ match: UrlMatch; handler: MockHandler; remaining: number }> = [];
+  private readonly mocks = new MockRegistry(() => this.syncRouting());
+  private inherited: MockRegistry | null = null;
+  private fetcher: MockFetcher | null = null;
   private readonly sockets = new Map<string, WebSocketEntry>();
   private readonly disposers: Array<() => void> = [];
   private routed = false;
@@ -308,55 +417,86 @@ export class NetworkMonitor {
    * Newer mocks take precedence. Returns a function that removes the mock.
    */
   async mock(match: UrlMatch, handler: MockHandler | MockResponse, options: { times?: number } = {}): Promise<() => Promise<void>> {
-    const fn: MockHandler = typeof handler === 'function' ? handler : () => ({ fulfill: handler });
-    if (typeof handler !== 'function') mockResponseDecision(handler); // validate eagerly
-    const entry = { match, handler: fn, remaining: options.times ?? Infinity };
-    if (!(entry.remaining > 0)) throw new TypeError('times must be a positive number');
-    this.mocks.push(entry);
-    await this.ensureRouting();
-    return async () => {
-      const i = this.mocks.indexOf(entry);
-      if (i >= 0) this.mocks.splice(i, 1);
-      await this.releaseRoutingIfIdle();
-    };
+    return this.mocks.add(match, handler, options);
+  }
+
+  /** Removes the mocks for `match` (all of them, or only those registered with `handler`). Returns how many were removed. */
+  unmock(match: UrlMatch, handler?: MockHandler | MockResponse): Promise<number> {
+    return this.mocks.remove(match, handler);
   }
 
   /** Removes every mock registered with {@link mock}. */
   async clearMocks(): Promise<void> {
-    this.mocks.length = 0;
-    await this.releaseRoutingIfIdle();
+    await this.mocks.clear();
   }
 
   /** Number of active mocks. */
   get mockCount(): number {
-    return this.mocks.length;
+    return this.mocks.size;
+  }
+
+  /** @internal Mocks shared by the browser context; consulted after the page's own. */
+  async inheritMocks(registry: MockRegistry): Promise<void> {
+    this.inherited = registry;
+    await this.syncRouting();
+  }
+
+  /** @internal Performs `request.fetch()` for mock handlers. */
+  setFetcher(fetcher: MockFetcher): void {
+    this.fetcher = fetcher;
+  }
+
+  /** @internal Installs or releases interception after mocks changed. */
+  async syncRouting(): Promise<void> {
+    if (this.mocks.size || this.inherited?.size) await this.ensureRouting();
+    else await this.releaseRoutingIfIdle();
   }
 
   private async releaseRoutingIfIdle(): Promise<void> {
     // Interception must stay while a policy is enforced through it (connected browsers).
-    if (this.routed && !this.policy && this.rules.length === 0 && this.mocks.length === 0) {
+    if (this.routed && !this.policy && this.rules.length === 0 && this.mocks.size === 0 && !this.inherited?.size) {
       await this.page.unroute();
       this.routed = false;
     }
   }
 
   private async applyMocks(req: RequestInfo): Promise<RouteDecision | null> {
-    for (let i = this.mocks.length - 1; i >= 0; i--) {
-      const m = this.mocks[i]!;
+    const registries = this.inherited ? [this.mocks, this.inherited] : [this.mocks];
+    for (const registry of registries) {
+      const decision = await this.applyRegistry(registry, req);
+      if (decision) return decision;
+    }
+    return null;
+  }
+
+  private async applyRegistry(registry: MockRegistry, req: RequestInfo): Promise<RouteDecision | null> {
+    for (const m of registry.list()) {
       if (!urlMatches(m.match, req.url)) continue;
-      const action = await m.handler({
+      const request: MockedRequest = {
         url: req.url,
         method: req.method,
         headers: { ...req.headers },
         resourceType: req.resourceType,
         isNavigation: req.isNavigation,
         postData: req.postData ?? null,
-      });
-      if (action === undefined) continue;
-      if (--m.remaining <= 0) {
-        const at = this.mocks.indexOf(m);
-        if (at >= 0) this.mocks.splice(at, 1);
+        fetch: async (options = {}) => {
+          if (!this.fetcher) throw new ValidationError('request.fetch() is not available for this page');
+          return this.fetcher(request, options);
+        },
+      };
+      let action: MockAction | undefined;
+      try {
+        action = await m.handler(request);
+      } catch (error) {
+        this.events.emit('network:blocked', {
+          pageId: this.pageId,
+          url: redactUrl(req.url),
+          reason: `mock handler failed: ${(error as Error)?.message ?? 'error'}`,
+        });
+        return { action: 'abort', errorCode: 'failed' };
       }
+      if (action === undefined) continue;
+      registry.used(m);
       if ('fulfill' in action) {
         const e = this.entries.get(req.id);
         if (e) e.mocked = true;

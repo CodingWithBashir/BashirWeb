@@ -16,14 +16,14 @@ The master development specification (Playwright parity plus the advanced platfo
 [AUDIT_REPORT.md](AUDIT_REPORT.md) is the authoritative inventory. It includes a per-member compatibility matrix
 for all 647 public Playwright 1.65.2 members and events, which `pnpm run compat` checks in CI.
 
-| Phase                  | State                                                                                                                                                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Audit               | **Done.** Inventory, matrix, risks and gaps in `AUDIT_REPORT.md`. A critical approval-gate bypass (remote, workflow and keyboard activation paths) was found and fixed with regression tests.                               |
-| 1. Core browser parity | Next. Plan in AUDIT_REPORT.md §6.                                                                                                                                                                                           |
-| 2–9                    | Not started. Gaps for each area are listed in AUDIT_REPORT.md §5. In particular, the `bashirweb-test` framework, Codegen, Trace Viewer, Studio, streaming, distributed workers and the full dashboard **do not exist yet**. |
+| Phase                  | State                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Audit               | **Done.** Inventory, matrix, risks and gaps in `AUDIT_REPORT.md`. A critical approval-gate bypass (remote, workflow and keyboard activation paths) was found and fixed with regression tests.                                                                                                                                                                                |
+| 1. Core browser parity | **Done.** First-class locators, frame locators, typed page/context/browser events, dialogs via listeners, context-shared API requests, context mocks with `request.fetch()`, unmock by handler, download saveAs/delete, setHTTPCredentials, setTestIdAttribute, async-only promise APIs (R5) and the migration guide. Evidence: `tests/integration/locators-events.test.ts`. |
+| 2–9                    | Not started. Gaps for each area are listed in AUDIT_REPORT.md §5. In particular, the `bashirweb-test` framework, Codegen, Trace Viewer, Studio, streaming, distributed workers and the full dashboard **do not exist yet**.                                                                                                                                                  |
 
-Playwright compatibility today: 184 members verified by tests, 63 implemented but untested, 106 partial, 161 missing,
-62 unsupported by design and 71 not applicable.
+Playwright compatibility today (after Phase 1): 292 members verified by tests, 67 implemented but untested, 62 partial,
+94 missing, 62 unsupported by design and 70 not applicable.
 
 ## Implemented and tested
 

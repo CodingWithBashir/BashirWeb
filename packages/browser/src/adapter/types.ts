@@ -233,7 +233,20 @@ export interface ApiRequestAdapter {
     },
   ): Promise<{ url: string; status: number; statusText: string; headers: Record<string, string>; body: Buffer }>;
   storageState(): Promise<StorageState>;
+  cookies(urls?: string[]): Promise<Cookie[]>;
+  addCookies(cookies: CookieInput[]): Promise<void>;
+  clearCookies(filter?: CookieFilter): Promise<void>;
   dispose(): Promise<void>;
+}
+
+/** A cookie to add: either `url`, or `domain` + `path`. */
+export type CookieInput = Partial<Cookie> & { name: string; value: string; url?: string };
+
+/** Matches cookies by name, domain and/or path (strings match exactly, RegExps test). */
+export interface CookieFilter {
+  name?: string | RegExp;
+  domain?: string | RegExp;
+  path?: string | RegExp;
 }
 
 export interface Cookie {
@@ -383,6 +396,8 @@ export interface LocatorAdapter {
   inputValue(options?: { timeout?: number }): Promise<string>;
   getAttribute(name: string, options?: { timeout?: number }): Promise<string | null>;
   state(): Promise<ElementState>;
+  /** Strict, non-waiting state query (Playwright `isVisible()` etc.); throws on several matches. */
+  is(state: 'visible' | 'hidden' | 'enabled' | 'disabled' | 'editable' | 'checked', options?: { timeout?: number }): Promise<boolean>;
   waitFor(options?: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number }): Promise<void>;
   evaluate<R, A>(fn: (element: Element, arg: A) => R | Promise<R>, arg: A): Promise<R>;
   evaluateAll<R, A>(fn: (elements: Element[], arg: A) => R | Promise<R>, arg: A): Promise<R>;
@@ -411,6 +426,8 @@ export interface FrameAdapter {
   isMain(): boolean;
   isDetached(): boolean;
   parent(): FrameAdapter | null;
+  children(): FrameAdapter[];
+  waitForLoadState(state: 'load' | 'domcontentloaded' | 'networkidle', options?: { timeout?: number }): Promise<void>;
   locator(selector: string): LocatorAdapter;
   evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   content(): Promise<string>;
@@ -422,7 +439,9 @@ export interface PageAdapterEvents {
   response: ResponseEvent;
   requestfailed: RequestFailedEvent;
   requestfinished: { requestId: string; url: string };
-  framenavigated: { url: string; isMainFrame: boolean };
+  framenavigated: { url: string; isMainFrame: boolean; frame?: FrameAdapter };
+  frameattached: { frame: FrameAdapter };
+  framedetached: { frame: FrameAdapter };
   dialog: DialogAdapter;
   download: DownloadAdapter;
   popup: PageAdapter;
@@ -519,8 +538,9 @@ export interface BrowserContextAdapter {
   pages(): PageAdapter[];
   cookies(urls?: string[]): Promise<Cookie[]>;
   /** Each cookie needs either `url` or `domain` + `path`. */
-  addCookies(cookies: Array<Partial<Cookie> & { name: string; value: string; url?: string }>): Promise<void>;
-  clearCookies(): Promise<void>;
+  addCookies(cookies: CookieInput[]): Promise<void>;
+  clearCookies(filter?: CookieFilter): Promise<void>;
+  setHTTPCredentials(credentials: HttpCredentials | null): Promise<void>;
   storageState(): Promise<StorageState>;
   grantPermissions(permissions: string[], origin?: string): Promise<void>;
   clearPermissions(): Promise<void>;

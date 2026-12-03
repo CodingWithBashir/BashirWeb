@@ -7,6 +7,7 @@ import { artifactsDir } from './context.js';
 import { BashirContext } from './context.js';
 import type { BashirPage } from './page.js';
 import type { BrowserServices } from './types.js';
+import { TypedEmitter } from './events.js';
 
 export interface NewContextOptions extends Omit<ContextOptions, 'storageState'> {
   /** Restore cookies/localStorage from a previous `storageState()` (or a file path). */
@@ -20,6 +21,7 @@ export interface NewContextOptions extends Omit<ContextOptions, 'storageState'> 
 
 /** A launched (or connected) browser process. */
 export class BashirBrowser {
+  private readonly emitter: TypedEmitter<{ disconnected: undefined; context: BashirContext }>;
   readonly id = createId('browser');
   private readonly contextSet = new Set<BashirContext>();
   private defaultContext: BashirContext | null = null;
@@ -32,7 +34,11 @@ export class BashirBrowser {
     /** True when all traffic goes through the policy-enforcing egress proxy (launched browsers). */
     readonly proxied = false,
   ) {
+    this.emitter = new TypedEmitter(undefined, (event, error) =>
+      this.services.logger.warn('browser event listener failed', { event: String(event), error: (error as Error)?.message }),
+    );
     adapter.onDisconnected(() => {
+      void this.emitter.emit('disconnected', undefined);
       if (!this.closed) {
         this.closed = true;
         this.services.events.emit('browser:closed', { browserId: this.id, engine: this.engine });
@@ -83,7 +89,13 @@ export class BashirBrowser {
     const adapter = await this.adapter.newContext(opts);
     const ctx = new BashirContext(adapter, this, this.services);
     this.contextSet.add(ctx);
+    void this.emitter.emit('context', ctx);
     return ctx;
+  }
+
+  /** Subscribes to `disconnected` (crash, close or lost connection) or `context` (new context). */
+  on<K extends 'disconnected' | 'context'>(event: K, listener: (payload: { disconnected: undefined; context: BashirContext }[K]) => unknown): () => void {
+    return this.emitter.on(event, listener);
   }
 
   /** @internal Wraps the single context of a persistent-profile browser. */

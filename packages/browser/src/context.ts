@@ -1,17 +1,23 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { SessionError, ValidationError, createId } from '@bashirweb/core';
+import { SessionError, ValidationError, createId, redactUrl } from '@bashirweb/core';
 import type {
   BrowserContextAdapter,
   Cookie,
+  CookieFilter,
+  CookieInput,
   Geolocation,
+  HttpCredentials,
   HarReplayOptions,
   HarStartOptions,
   PageAdapter,
   StorageState,
   TracingStartOptions,
 } from './adapter/types.js';
+import { parseSetCookie, type ApiRequest } from './api-request.js';
 import type { BashirBrowser } from './browser.js';
+import { TypedEmitter } from './events.js';
+import { MockRegistry, type MockFetcher, type MockHandler, type MockResponse, type UrlMatch } from './network.js';
 import { BashirPage } from './page.js';
 import type { BrowserServices } from './types.js';
 
@@ -86,11 +92,11 @@ export class ContextTracing {
   }
 
   /** Groups subsequent actions under a label in the trace viewer. */
-  group(name: string): Promise<void> {
+  async group(name: string): Promise<void> {
     return this.ctx.adapter.tracing.group(name);
   }
 
-  groupEnd(): Promise<void> {
+  async groupEnd(): Promise<void> {
     return this.ctx.adapter.tracing.groupEnd();
   }
 }
@@ -136,12 +142,20 @@ export class BashirContext {
   private readonly offPage: () => void;
   readonly tracing: ContextTracing;
   readonly har: ContextHar;
+  private readonly emitter: TypedEmitter<{ page: BashirPage; close: undefined }>;
+  private apiRequest: Promise<ApiRequest> | null = null;
+  private readonly mocks = new MockRegistry(async () => {
+    await Promise.all(this.pages().map((p) => p.network.syncRouting()));
+  });
 
   constructor(
     readonly adapter: BrowserContextAdapter,
     readonly browser: BashirBrowser,
     readonly services: BrowserServices,
   ) {
+    this.emitter = new TypedEmitter(undefined, (event, error) =>
+      this.services.logger.warn('context event listener failed', { event: String(event), error: (error as Error)?.message }),
+    );
     this.tracing = new ContextTracing(this);
     this.har = new ContextHar(this);
     // Pages opened by the site (window.open, target=_blank) are wrapped automatically.
@@ -154,7 +168,10 @@ export class BashirContext {
   async newPage(): Promise<BashirPage> {
     this.assertActive();
     const adapter = await this.adapter.newPage();
-    return this.wrapExistingPage(adapter);
+    const page = this.wrapExistingPage(adapter);
+    // Context mocks must be active before the caller navigates.
+    if (this.mocks.size) await page.network.syncRouting();
+    return page;
   }
 
   /** @internal Wraps a page created outside newPage (popups). */
@@ -162,8 +179,13 @@ export class BashirContext {
     const existing = this.pageMap.get(adapter);
     if (existing) return existing;
     const page = new BashirPage(adapter, this, this.services);
+    page.network.setFetcher(this.mockFetcher);
+    void page.network
+      .inheritMocks(this.mocks)
+      .catch((error: unknown) => this.services.logger.warn('could not install context mocks on page', { error: (error as Error).message }));
     this.pageMap.set(adapter, page);
     this.services.events.emit('page:created', { pageId: page.id, contextId: this.id, url: adapter.url() });
+    void this.emitter.emit('page', page);
     return page;
   }
 
@@ -180,21 +202,139 @@ export class BashirContext {
     return this.pages().find((p) => p.id === pageId);
   }
 
-  cookies(urls?: string[]): Promise<Cookie[]> {
-    return this.adapter.cookies(urls);
+  /**
+   * Answers matching requests of every page in this context (Playwright's `context.route`). Page
+   * mocks take precedence; the network policy and block rules still run first. Returns a remover.
+   */
+  async mock(match: UrlMatch, handler: MockHandler | MockResponse, options: { times?: number } = {}): Promise<() => Promise<void>> {
+    this.assertActive();
+    return this.mocks.add(match, handler, options);
   }
 
-  addCookies(cookies: Array<Partial<Cookie> & { name: string; value: string; url?: string }>): Promise<void> {
+  /** Removes context mocks for `match` (optionally only those registered with `handler`). */
+  async unmock(match: UrlMatch, handler?: MockHandler | MockResponse): Promise<number> {
+    return this.mocks.remove(match, handler);
+  }
+
+  async clearMocks(): Promise<void> {
+    await this.mocks.clear();
+  }
+
+  get mockCount(): number {
+    return this.mocks.size;
+  }
+
+  private readonly mockFetcher: MockFetcher = async (request, options) => {
+    const api = await this.request();
+    const drop = new Set(['cookie', 'host', 'content-length', 'connection', 'accept-encoding']);
+    const headers = Object.fromEntries(Object.entries(options.headers ?? request.headers).filter(([k]) => !k.startsWith(':') && !drop.has(k.toLowerCase())));
+    const init: Parameters<ApiRequest['fetch']>[1] = { method: options.method ?? request.method, headers };
+    const body = options.postData ?? request.postData;
+    if (body !== null && body !== undefined && body !== '') init.data = body;
+    if (options.maxRedirects !== undefined) init.maxRedirects = options.maxRedirects;
+    if (options.timeout !== undefined) init.timeout = options.timeout;
+    const res = await api.fetch(options.url ?? request.url, init);
+    return {
+      url: res.url,
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+      body: res.body,
+      text: () => res.text(),
+      json: <T>() => res.json<T>(),
+    };
+  };
+
+  /** Subscribes to `page` (a new tab, including popups) or `close`. Returns an unsubscribe function. */
+  on<K extends 'page' | 'close'>(event: K, listener: (payload: { page: BashirPage; close: undefined }[K]) => unknown): () => void {
+    return this.emitter.on(event, listener);
+  }
+
+  /** Resolves with the next matching event (e.g. a popup opened by any page). */
+  waitForEvent<K extends 'page' | 'close'>(
+    event: K,
+    options: { predicate?: (payload: { page: BashirPage; close: undefined }[K]) => boolean | Promise<boolean>; timeout?: number } = {},
+  ): Promise<{ page: BashirPage; close: undefined }[K]> {
+    return this.emitter.waitFor(event, {
+      timeout: options.timeout ?? this.services.config.browser.timeout,
+      ...(options.predicate ? { predicate: options.predicate } : {}),
+    });
+  }
+
+  /**
+   * An API client that shares this context's cookies (Playwright's `context.request`): cookies set
+   * by pages are sent, and cookies set by API responses become visible to pages. Every request and
+   * redirect hop is checked against the network policy and goes through the egress proxy.
+   */
+  async request(): Promise<ApiRequest> {
+    try {
+      this.assertActive();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    if (!this.apiRequest) {
+      const create = this.services.createApiRequest;
+      if (!create) return Promise.reject(new ValidationError('API requests need a BrowserManager-created context'));
+      const opts: Parameters<typeof create>[0] = {
+        jar: {
+          header: async (url) => {
+            const list = await this.adapter.cookies([url]);
+            return list.length ? list.map((c) => `${c.name}=${c.value}`).join('; ') : null;
+          },
+          store: async (url, lines) => {
+            for (const line of lines) {
+              const parsed = parseSetCookie(line, url);
+              if (!parsed) {
+                this.services.logger.debug('rejected Set-Cookie from API response', { url: redactUrl(url) });
+                continue;
+              }
+              if (parsed.kind === 'delete') await this.adapter.clearCookies({ name: parsed.name, domain: parsed.domain, path: parsed.path });
+              else await this.adapter.addCookies([parsed.cookie]);
+            }
+          },
+        },
+      };
+      if (this.services.config.browser.userAgent) opts.userAgent = this.services.config.browser.userAgent;
+      this.apiRequest = create(opts);
+      this.apiRequest.catch(() => (this.apiRequest = null));
+    }
+    return this.apiRequest;
+  }
+
+  async cookies(urls?: string | string[]): Promise<Cookie[]> {
+    return this.adapter.cookies(urls === undefined ? undefined : Array.isArray(urls) ? urls : [urls]);
+  }
+
+  async addCookies(cookies: CookieInput[]): Promise<void> {
     this.assertActive();
     return this.adapter.addCookies(cookies);
   }
 
-  clearCookies(): Promise<void> {
-    return this.adapter.clearCookies();
+  /** Removes all cookies, or only those matching `filter` (name, domain, path; strings or RegExps). */
+  async clearCookies(filter?: CookieFilter): Promise<void> {
+    return this.adapter.clearCookies(filter);
+  }
+
+  /**
+   * Sets (or with null, clears) HTTP Basic credentials for the context. Set `origin` so the
+   * credentials are only sent to that origin.
+   */
+  async setHTTPCredentials(credentials: HttpCredentials | null): Promise<void> {
+    this.assertActive();
+    if (credentials && (typeof credentials.username !== 'string' || typeof credentials.password !== 'string'))
+      throw new ValidationError('HTTP credentials need string username and password');
+    if (credentials?.origin) {
+      try {
+        if (new URL(credentials.origin).origin !== credentials.origin) throw new Error('not an origin');
+      } catch {
+        throw new ValidationError('credentials.origin must be an origin such as https://example.com');
+      }
+    }
+    return this.adapter.setHTTPCredentials(credentials);
   }
 
   /** Cookies and localStorage for persistence (authentication state). Treat as a secret. */
-  storageState(): Promise<StorageState> {
+  async storageState(): Promise<StorageState> {
     return this.adapter.storageState();
   }
 
@@ -221,7 +361,7 @@ export class BashirContext {
     return this.adapter.grantPermissions(permissions, options.origin);
   }
 
-  clearPermissions(): Promise<void> {
+  async clearPermissions(): Promise<void> {
     return this.adapter.clearPermissions();
   }
 
@@ -301,6 +441,8 @@ export class BashirContext {
     if (this.closed) return;
     this.closed = true;
     this.offPage();
+    if (this.apiRequest) await this.apiRequest.then((r) => r.dispose()).catch(() => undefined);
+    void this.emitter.emit('close', undefined).finally(() => this.emitter.clear());
     if (this.har.isRecording) await this.har.stop().catch(() => undefined);
     if (this.tracing.isRecording) await this.tracing.discard().catch(() => undefined);
     for (const p of this.pages()) await p.close().catch(() => undefined);
