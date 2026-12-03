@@ -317,7 +317,10 @@ describe('keyboard, mouse and navigation primitives', () => {
     await page.mouse.move(box.x + 20, box.y + 30);
     await page.mouse.down();
     await page.mouse.up();
-    expect(await page.locator('#pad-out').textContent()).toMatch(/^down:(19|20|21),(29|30|31) up$/);
+    // offsetX/Y exclude the 1px border; engines round fractional box positions differently (Firefox: 18).
+    const [, x, y] = /^down:(\d+),(\d+) up$/.exec((await page.locator('#pad-out').textContent()) ?? '') ?? [];
+    expect(Math.abs(Number(x) - 19)).toBeLessThanOrEqual(2);
+    expect(Math.abs(Number(y) - 29)).toBeLessThanOrEqual(2);
     await page.goto(`${fx.url}/frames.html`);
     expect((await page.back())?.url).toContain('/locators.html');
     expect((await page.forward())?.url).toContain('/frames.html');
