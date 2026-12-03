@@ -366,6 +366,13 @@ function wrapFileChooser(fc: pw.FileChooser): FileChooserAdapter {
 
 const pageWrappers = new WeakMap<pw.Page, PlaywrightPage>();
 
+/** Engines of persistent contexts, whose `browser()` may be null. */
+const persistentEngines = new WeakMap<pw.BrowserContext, EngineName>();
+
+function engineOfContext(ctx: pw.BrowserContext): string | null {
+  return ctx.browser()?.browserType().name() ?? persistentEngines.get(ctx) ?? null;
+}
+
 class PlaywrightPage implements PageAdapter {
   readonly id = createId('pwpage', 5);
   private routeHandler: ((route: pw.Route) => Promise<void>) | undefined;
@@ -568,8 +575,9 @@ class PlaywrightPage implements PageAdapter {
     return this.raw.screencast.stop();
   }
   get coverage(): CoverageAdapter | null {
+    // Playwright exposes `coverage` on every page but only Chromium implements it.
     const cov = this.raw.coverage;
-    if (!cov) return null;
+    if (!cov || engineOfContext(this.raw.context()) !== 'chromium') return null;
     return {
       startJSCoverage: (o) => cov.startJSCoverage(o),
       stopJSCoverage: async () =>
@@ -956,6 +964,7 @@ export class PlaywrightEngineAdapter implements BrowserEngineAdapter {
       ...this.launchOptions(options),
       ...(options.context as pw.BrowserContextOptions),
     });
+    persistentEngines.set(ctx, options.engine);
     return { browser: new PersistentBrowser(ctx, options.engine), context: PlaywrightContext.wrap(ctx) };
   }
 
