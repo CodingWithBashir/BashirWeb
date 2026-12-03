@@ -99,6 +99,15 @@ bashirweb test --grep "login" --tags smoke      # filter by title and tag
 bashirweb test --browser firefox --reporter list
 ```
 
+### `trace view <file.zip> [--host h] [--port p]`
+
+Serves the offline Trace Viewer for a recorded trace ZIP (as written by `context.tracing.stop()`). Parses the archive and serves a self-contained HTML viewer over HTTP: an action timeline, screencast frame playback with a scrubber, log entries and network events. Binds to `0.0.0.0` by default so it works in containers. Press Ctrl+C to stop.
+
+```bash
+bashirweb trace view test-results/trace.zip
+bashirweb trace view trace.zip --port 9222
+```
+
 ## Examples
 
 ```bash

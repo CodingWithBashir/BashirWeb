@@ -142,7 +142,7 @@ The full per-member matrix is in section 8.
 | Artifact manager (retention, quotas, confinement) | IMPLEMENTED_AND_VERIFIED | Phase 2: `bw.artifacts`, `security.outputs.allowedDirs`, `artifacts.*`, `bashirweb artifacts` (AB, AU, `tests/integration/cli.test.ts`), see R4 |
 | Test framework (`bashirweb-test`: test API, expect, fixtures, runner, reporters, config, `bw test`) | MISSING | Phase 3. Nothing exists yet. |
 | Codegen | MISSING | Phase 4 |
-| Trace viewer (offline) | PARTIALLY_IMPLEMENTED | Traces are recorded. Viewing relies on `npx playwright show-trace`; there is no BashirWeb viewer. |
+| Trace viewer (offline) | IMPLEMENTED_AND_VERIFIED | Phase 4: `bashirweb trace view <file.zip>` parses the trace ZIP (minimal ZIP reader) and serves a self-contained HTML viewer — action timeline, screencast playback, logs, network. Evidence: `tests/unit/trace-parser.test.ts`, `tests/integration/trace-viewer.test.ts`. |
 | Test Studio | MISSING | Phase 4 |
 | Search index: SQLite FTS5 (default), PostgreSQL, SearXNG, hybrid | IMPLEMENTED_AND_VERIFIED | `tests/unit/search.test.ts`, `tests/unit/postgres-index.test.ts` (real Postgres in CI), `tests/integration/search.test.ts` |
 | Crawler (robots, sitemaps, limits) | IMPLEMENTED_AND_VERIFIED | `tests/integration/search.test.ts`, SV |

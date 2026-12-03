@@ -242,7 +242,7 @@ await context.tracing.start({ title: 'checkout' }); // screenshots + DOM snapsho
 const harFile = await context.har.start({ urlFilter: '**/api/**' });
 const tab = await context.newPage();
 await tab.goto('https://shop.example.com');
-const traceFile = await context.tracing.stop(); // open with: npx playwright show-trace <file>
+const traceFile = await context.tracing.stop(); // open with: bashirweb trace view <file>
 await context.har.stop();
 console.log(traceFile, harFile);
 

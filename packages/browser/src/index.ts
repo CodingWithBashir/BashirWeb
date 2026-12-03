@@ -31,6 +31,17 @@ export {
   type PageEvents,
 } from './page.js';
 export { BrowserManager, type LaunchConfig } from './manager.js';
+export {
+  parseTrace,
+  readZip,
+  readFrameImage,
+  type TraceModel,
+  type TraceAction,
+  type TraceFrame,
+  type TraceLog,
+  type TraceSnapshot,
+  type TraceNetworkEvent,
+} from './trace-parser.js';
 export { SessionManager, BrowserSession, type SessionInfo, type SessionStatus, type CreateSessionOptions } from './sessions.js';
 export { NavigationManager, type NavigationPolicy, type NavigationResult, type HistoryEntry } from './navigation.js';
 export {

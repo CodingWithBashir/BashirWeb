@@ -7,6 +7,7 @@ import { hasFts5, openDatabase } from '@bashirweb/storage';
 import type { ArtifactKind } from '@bashirweb/browser';
 import { BashirWeb } from '../bashirweb.js';
 import { startServer } from '../serve.js';
+import { startTraceViewer } from '../trace-viewer.js';
 
 const HELP = `bashirweb ${VERSION} — browser automation, search and crawling
 
@@ -37,6 +38,7 @@ Commands:
   server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
   server stop                            Stop a server started from this data directory
   mcp                                    Serve the agent tools over MCP (stdio)
+  trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer for a recorded trace
 
 Global options:
   --config <file>     Use a specific config file
@@ -467,7 +469,35 @@ async function main(argv: string[]): Promise<number> {
       return summary.exitCode;
     }
 
+    case 'trace': {
+      const traceSub = sub;
+      if (traceSub !== 'view') {
+        process.stderr.write('Usage: bashirweb trace view <file.zip> [--host h] [--port p]\n');
+        return 1;
+      }
+      const traceFile = rest[0];
+      if (!traceFile) {
+        process.stderr.write('Usage: bashirweb trace view <file.zip> [--host h] [--port p]\n');
+        return 1;
+      }
+      const handle = await startTraceViewer(resolve(traceFile), {
+        host: values['host'] ? String(values['host']) : undefined,
+        port: values['port'] ? int(values['port'], 'port')! : undefined,
+      });
+      const message = `Trace viewer serving ${handle.url} (trace: ${traceFile})\nPress Ctrl+C to stop.\n`;
+      process.stdout.write(message);
+      await new Promise<void>((resolvePromise) => {
+        const stop = (): void => {
+          void handle.close().then(() => resolvePromise());
+        };
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+      });
+      return 0;
+    }
+
     case 'mcp':
+
       return withBw(values, async (bw) => {
         await bw.mcp().serve();
         return 0;
