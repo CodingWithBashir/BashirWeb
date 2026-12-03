@@ -88,6 +88,17 @@ Runs the hosted HTTP API in the foreground and records its PID in the data direc
 
 Serves the agent tools over the Model Context Protocol on stdio. See [agents](agents.md#mcp-server).
 
+### `test [files...] [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>] [--bail] [--list] [--timeout ms] [--retries n] [--workers n] [--reporter <name>] [--browser <engine>]`
+
+Runs the BashirWeb test framework (the `@bashirweb/testing` package). Test files are discovered from the `test` section of the config (`bashirweb.config.json`) and loaded in the current process. Fixtures, `expect` web matchers, `test.step()`, grep/tag filtering and reporters work the same as the standalone runner. Pass explicit file paths to run a subset; `--list` prints the discovered tests without running them.
+
+```bash
+bashirweb test                                  # run everything discovered
+bashirweb test tests/auth.test.ts              # run a single file
+bashirweb test --grep "login" --tags smoke      # filter by title and tag
+bashirweb test --browser firefox --reporter list
+```
+
 ## Examples
 
 ```bash

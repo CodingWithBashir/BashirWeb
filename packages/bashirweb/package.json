@@ -38,7 +38,8 @@
     "@bashirweb/search": "workspace:*",
     "@bashirweb/workflow": "workspace:*",
     "@bashirweb/agent": "workspace:*",
-    "@bashirweb/server": "workspace:*"
+    "@bashirweb/server": "workspace:*",
+    "@bashirweb/testing": "workspace:*"
   },
   "bin": {
     "bashirweb": "./dist/cli/main.js"

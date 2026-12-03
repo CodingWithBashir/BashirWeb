@@ -104,6 +104,9 @@ importers:
       '@bashirweb/storage':
         specifier: workspace:*
         version: link:../storage
+      '@bashirweb/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@bashirweb/workflow':
         specifier: workspace:*
         version: link:../workflow
@@ -190,6 +193,21 @@ importers:
       '@bashirweb/security':
         specifier: workspace:*
         version: link:../security
+
+  packages/testing:
+    dependencies:
+      '@bashirweb/browser':
+        specifier: workspace:*
+        version: link:../browser
+      '@bashirweb/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bashirweb/security':
+        specifier: workspace:*
+        version: link:../security
+      '@bashirweb/storage':
+        specifier: workspace:*
+        version: link:../storage
 
   packages/workflow:
     dependencies:

@@ -21,6 +21,8 @@ export const STATUS_BY_CODE: Record<ErrorCode, number> = {
   WORKFLOW: 422,
   CANCELLED: 409,
   RUNTIME: 500,
+  ASSERT: 422,
+  TEST: 500,
 };
 
 export function statusFor(error: BashirWebError): number {

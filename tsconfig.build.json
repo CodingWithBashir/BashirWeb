@@ -8,6 +8,7 @@
     { "path": "packages/browser" },
     { "path": "packages/search" },
     { "path": "packages/workflow" },
+    { "path": "packages/testing" },
     { "path": "packages/agent" },
     { "path": "packages/server" },
     { "path": "packages/bashirweb" }

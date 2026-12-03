@@ -30,6 +30,10 @@ Commands:
   workflow validate <file>               Validate a workflow JSON file
   workflow run <file|id> [--input k=v]...        Run a workflow
   workflow list | workflow history       List saved workflows / recent runs
+  test [files...] [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>]
+                                          Run tests (see @bashirweb/testing)
+                                          [--bail] [--list] [--timeout ms] [--retries n]
+                                          [--workers n] [--reporter r] [--browser e]
   server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
   server stop                            Stop a server started from this data directory
   mcp                                    Serve the agent tools over MCP (stdio)
@@ -64,6 +68,18 @@ const OPTIONS = {
   input: { type: 'string', multiple: true },
   host: { type: 'string' },
   port: { type: 'string' },
+  // test command
+  grep: { type: 'string' },
+  'grep-invert': { type: 'boolean' },
+  tags: { type: 'string' },
+  project: { type: 'string' },
+  bail: { type: 'boolean' },
+  list: { type: 'boolean' },
+  timeout: { type: 'string' },
+  retries: { type: 'string' },
+  workers: { type: 'string' },
+  reporter: { type: 'string' },
+  browser: { type: 'string' },
 } satisfies ParseArgsConfig['options'];
 
 type Values = Record<string, string | boolean | string[] | undefined>;
@@ -426,6 +442,29 @@ async function main(argv: string[]): Promise<number> {
         });
       }
       throw new Error('Usage: bashirweb server start | server stop');
+    }
+
+    case 'test': {
+      const { runTests } = await import('@bashirweb/testing');
+      const summary = await runTests({
+        ...(values['config'] ? { configFile: String(values['config']) } : {}),
+        files: rest.length ? rest : undefined,
+        grep: values['grep'] ? String(values['grep']) : undefined,
+        grepInvert: Boolean(values['grep-invert']),
+        tags: values['tags'] ? String(values['tags']).split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+        project: values['project'] ? String(values['project']) : undefined,
+        bail: Boolean(values['bail']),
+        list: Boolean(values['list']),
+        overrides: {
+          ...(values['timeout'] ? { timeout: int(values['timeout'], 'timeout')! } : {}),
+          ...(values['retries'] !== undefined ? { retries: int(values['retries'], 'retries')! } : {}),
+          ...(values['workers'] ? { workers: int(values['workers'], 'workers')! } : {}),
+          ...(values['reporter'] ? { reporter: String(values['reporter']) } : {}),
+          ...(values['browser'] ? { browsers: [String(values['browser']) as 'chromium' | 'firefox' | 'webkit'] } : {}),
+        },
+      });
+      if (values['json']) process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+      return summary.exitCode;
     }
 
     case 'mcp':

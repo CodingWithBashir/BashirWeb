@@ -19,7 +19,9 @@ export type ErrorCode =
   | 'CONFIGURATION'
   | 'RUNTIME'
   | 'CANCELLED'
-  | 'VALIDATION';
+  | 'VALIDATION'
+  | 'ASSERT'
+  | 'TEST';
 
 export interface ErrorOptions {
   /** Structured diagnostic details. Values are redacted before being exposed. */
@@ -162,6 +164,20 @@ export class CancelledError extends BashirWebError {
 export class ValidationError extends BashirWebError {
   constructor(message: string, options?: ErrorOptions) {
     super('VALIDATION', message, options);
+  }
+}
+
+/** Assertion failure from `expect()` and test matchers. */
+export class AssertionError extends BashirWebError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('ASSERT', message, options);
+  }
+}
+
+/** Failure originating from the test framework (runner, fixtures, hooks). */
+export class TestError extends BashirWebError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('TEST', message, options);
   }
 }
 

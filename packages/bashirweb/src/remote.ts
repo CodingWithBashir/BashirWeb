@@ -17,6 +17,8 @@ import {
   SessionError,
   TimeoutError,
   ValidationError,
+  AssertionError,
+  TestError,
   WorkflowError,
   sleep,
   type ErrorCode,
@@ -66,6 +68,8 @@ const ERRORS: Record<ErrorCode, new (message: string, options?: { details?: Reco
     RUNTIME: RuntimeError,
     CANCELLED: CancelledError,
     VALIDATION: ValidationError,
+    ASSERT: AssertionError,
+    TEST: TestError,
   };
 
 /** Rebuilds a typed BashirWeb error from its serialized form. */

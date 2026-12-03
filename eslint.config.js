@@ -30,7 +30,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/bashirweb/src/cli/**', 'scripts/**', 'benchmarks/**', 'examples/**', 'tests/**'],
+    files: ['packages/bashirweb/src/cli/**', 'scripts/**', 'benchmarks/**', 'examples/**', 'tests/**', 'packages/testing/src/reporters/**'],
     rules: { 'no-console': 'off', '@typescript-eslint/no-explicit-any': 'off' },
   },
   {

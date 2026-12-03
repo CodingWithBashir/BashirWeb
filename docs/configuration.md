@@ -166,6 +166,42 @@ A bearer token for OpenAI-compatible servers is read from `BASHIRWEB_AI_API_KEY`
 | `server.corsOrigins`         | `[]`                            | Origins allowed for browser clients (`["*"]` for any).                                   |
 | `server.dashboard`           | `true`                          | Serve a built dashboard at `/` when one is provided to `startServer({ dashboardDir })`.  |
 
+## `test`
+
+Options for the `bw test` command and the `@bashirweb/testing` runner.
+
+| Key                       | Default                          | Description                                                                          |
+| -------------------------- | -------------------------------- | ------------------------------------------------------------------------------------ |
+| `test.testDir`             | `"tests"`                        | Directory scanned for test files.                                                    |
+| `test.testMatch`           | `["**/*.test.ts", "**/*.spec.ts"]` | Glob patterns for test files.                                                        |
+| `test.testIgnore`          | `[]`                             | Glob patterns excluded from discovery.                                               |
+| `test.timeout`             | `30000`                          | Per-test timeout (ms).                                                               |
+| `test.expectTimeout`       | `5000`                           | Default `expect` web-matcher timeout (ms).                                           |
+| `test.retries`             | `0`                              | Retries for failed tests.                                                            |
+| `test.workers`             | `1`                              | Worker processes (reserved for future parallel execution).                           |
+| `test.fullyParallel`       | `false`                          | Run all tests in every file in parallel (reserved).                                  |
+| `test.forbidOnly`          | `false`                          | Fail the run when `test.only` is present.                                            |
+| `test.projects`            | `[]`                             | Named projects with their own `testDir`, `testMatch` and `use` overrides.            |
+| `test.browsers`            | `["chromium"]`                   | Engines available to the built-in browser fixtures.                                 |
+| `test.devices`             | `[]`                             | Emulated device names (from `browsers.devices()`) for the browser fixtures.          |
+| `test.outputDir`           | `"test-results"`                 | Directory for reports, traces, screenshots and attachments.                          |
+| `test.reporter`            | `"list"`                         | `"list"` or `"json"`.                                                                |
+| `test.tags`                | `[]`                             | Tags that filter the run when `--tags` is not given.                               |
+| `test.env`                 | `{}`                             | Extra environment variables exposed to tests.                                        |
+| `test.trace`               | `"off"`                          | `"off"`, `"on"` or `"retain-on-failure"`.                                            |
+| `test.screenshot`          | `"only-on-failure"`              | `"off"`, `"on"`, `"only-on-failure"`.                                                |
+| `test.video`               | `"off"`                          | `"off"`, `"on"`, `"retain-on-failure"`.                                              |
+| `test.use`                 | `{}`                             | Fixture overrides applied to every test (e.g. `{ browser: { headless: false } }`).  |
+| `test.baseURL`             | `undefined`                      | Base URL prepended to relative navigation URLs in tests.                           |
+| `test.globalSetup`         | `undefined`                      | Path to a module with a default export run once before the suite.                   |
+| `test.globalTeardown`      | `undefined`                      | Path to a module with a default export run once after the suite.                    |
+| `test.webServer.command`   | `undefined`                      | Command to start before the run (e.g. a dev server).                               |
+| `test.webServer.url`       | `undefined`                      | URL polled until the web server is reachable.                                       |
+| `test.webServer.timeout`   | `60000`                          | Startup timeout for `test.webServer` (ms).                                          |
+| `test.webServer.reuseExistingServer` | `false`                    | Reuse an already-running server instead of starting a new one.                      |
+| `test.webServer.cwd`       | `baseDir`                        | Working directory for `test.webServer.command`.                                      |
+| `test.storageState`        | `undefined`                      | Storage state (object or path) restored into every browser context.                 |
+
 ## Environment variables
 
 | Variable                          | Maps to                                                  |
