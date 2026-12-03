@@ -39,6 +39,10 @@ import type {
   VisibleElement,
   WaitOptions,
   ExtractPageOptions,
+  MediaEmulation,
+  PdfOptions,
+  QueryOptions,
+  Viewport,
 } from '@bashirweb/browser';
 import type { ExtractedDocument } from '@bashirweb/extraction';
 
@@ -193,6 +197,26 @@ export interface WebPage {
   extract(options?: ExtractPageOptions & { format?: 'json' | 'structured' }): Promise<ExtractedDocument>;
   screenshot(options?: { fullPage?: boolean; selector?: string; type?: 'png' | 'jpeg'; quality?: number }): Promise<ScreenshotResult>;
   inspect(options?: { limit?: number; includeHidden?: boolean }): Promise<PageInspection>;
+  /** YAML accessibility snapshot; `mode: "ai"` adds [ref=eN] markers usable as `aria-ref=eN` selectors. */
+  ariaSnapshot(options?: { mode?: 'default' | 'ai'; depth?: number; selector?: string; timeout?: number }): Promise<string>;
+  /** Chromium only. Remotely the PDF is returned inline (`path` is ignored). */
+  pdf(options?: PdfOptions): Promise<{ buffer: Buffer; bytes: number; url: string }>;
+  count(selector: string): Promise<number>;
+  isVisible(selector: string, options?: QueryOptions): Promise<boolean>;
+  isHidden(selector: string, options?: QueryOptions): Promise<boolean>;
+  isEnabled(selector: string, options?: QueryOptions): Promise<boolean>;
+  isDisabled(selector: string, options?: QueryOptions): Promise<boolean>;
+  isEditable(selector: string, options?: QueryOptions): Promise<boolean>;
+  isChecked(selector: string, options?: QueryOptions): Promise<boolean>;
+  inputValue(selector: string, options?: QueryOptions): Promise<string>;
+  innerText(selector: string, options?: QueryOptions): Promise<string>;
+  innerHTML(selector: string, options?: QueryOptions): Promise<string>;
+  getAttribute(selector: string, name: string, options?: QueryOptions): Promise<string | null>;
+  allTextContents(selector: string): Promise<string[]>;
+  clear(selector: string, options?: { timeout?: number }): Promise<ActionResult>;
+  setChecked(selector: string, checked: boolean, options?: { timeout?: number }): Promise<ActionResult>;
+  emulateMedia(options: MediaEmulation): Promise<void>;
+  setViewport(viewport: Viewport): Promise<void>;
   readonly smart: WebSmart;
   readonly visual: WebVisual;
   close(): Promise<void>;
@@ -316,6 +340,61 @@ export class RemotePage implements WebPage {
   }
   inspect(options: { limit?: number; includeHidden?: boolean } = {}): Promise<PageInspection> {
     return this.action('inspect', { options });
+  }
+  ariaSnapshot(options: { mode?: 'default' | 'ai'; depth?: number; selector?: string; timeout?: number } = {}): Promise<string> {
+    return this.action('ariaSnapshot', { options });
+  }
+  async pdf(options: PdfOptions = {}): Promise<{ buffer: Buffer; bytes: number; url: string }> {
+    const r = await this.action<{ bytes: number; url: string; data: string }>('pdf', { options });
+    return { buffer: Buffer.from(r.data, 'base64'), bytes: r.bytes, url: r.url };
+  }
+  count(selector: string): Promise<number> {
+    return this.action('count', { selector });
+  }
+  isVisible(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isVisible', { selector, ...options });
+  }
+  isHidden(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isHidden', { selector, ...options });
+  }
+  isEnabled(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isEnabled', { selector, ...options });
+  }
+  isDisabled(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isDisabled', { selector, ...options });
+  }
+  isEditable(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isEditable', { selector, ...options });
+  }
+  isChecked(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return this.action('isChecked', { selector, ...options });
+  }
+  inputValue(selector: string, options: QueryOptions = {}): Promise<string> {
+    return this.action('inputValue', { selector, ...options });
+  }
+  innerText(selector: string, options: QueryOptions = {}): Promise<string> {
+    return this.action('innerText', { selector, ...options });
+  }
+  innerHTML(selector: string, options: QueryOptions = {}): Promise<string> {
+    return this.action('innerHTML', { selector, ...options });
+  }
+  getAttribute(selector: string, name: string, options: QueryOptions = {}): Promise<string | null> {
+    return this.action('getAttribute', { selector, name, ...options });
+  }
+  allTextContents(selector: string): Promise<string[]> {
+    return this.action('allTextContents', { selector });
+  }
+  clear(selector: string, options: { timeout?: number } = {}): Promise<ActionResult> {
+    return this.action('clear', { selector, options });
+  }
+  setChecked(selector: string, checked: boolean, options: { timeout?: number } = {}): Promise<ActionResult> {
+    return this.action('setChecked', { selector, checked, options });
+  }
+  async emulateMedia(options: MediaEmulation): Promise<void> {
+    await this.action('emulateMedia', { options });
+  }
+  async setViewport(viewport: Viewport): Promise<void> {
+    await this.action('setViewport', { width: viewport.width, height: viewport.height });
   }
   async close(): Promise<void> {
     if (this.closed) return;

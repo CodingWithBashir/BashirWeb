@@ -4,8 +4,24 @@ import { dirname, join } from 'node:path';
 import { createId } from '@bashirweb/core';
 import * as pw from 'playwright-core';
 import type {
+  ApiRequestAdapter,
+  AriaSnapshotOptions,
   BoundingBox,
   BrowserAdapter,
+  ClockAdapter,
+  CoverageAdapter,
+  DeviceDescriptor,
+  FileChooserAdapter,
+  Geolocation,
+  HarReplayOptions,
+  HarStartOptions,
+  MediaEmulation,
+  MockWebSocketConnection,
+  PdfOptions,
+  ScreencastOptions,
+  TracingStartOptions,
+  VideoAdapter,
+  WebSocketAdapter,
   BrowserContextAdapter,
   BrowserEngineAdapter,
   ContextOptions,
@@ -56,6 +72,27 @@ function toRequestInfo(req: pw.Request): RequestInfo {
     redirectedFrom: req.redirectedFrom()?.url() ?? null,
     postDataSize: req.postDataBuffer()?.byteLength ?? 0,
   };
+}
+
+function toPwShot<T extends Omit<ScreenshotOptions, 'fullPage' | 'clip'>>(options: T | undefined): (Omit<T, 'mask'> & { mask?: pw.Locator[] }) | undefined {
+  if (!options) return undefined;
+  const { mask, ...rest } = options;
+  if (!mask?.length) return rest;
+  return {
+    ...rest,
+    mask: mask.map((m) => {
+      if (!(m instanceof PlaywrightLocator)) throw new TypeError('mask locators must come from the same adapter');
+      return m.raw;
+    }),
+  };
+}
+
+function postDataText(req: pw.Request): string | null {
+  try {
+    return req.postData();
+  } catch {
+    return null; // binary body
+  }
 }
 
 function toResponseInfo(res: pw.Response | null): ResponseInfo | null {
@@ -126,8 +163,12 @@ class PlaywrightLocator implements LocatorAdapter {
   boundingBox(options?: { timeout?: number }): Promise<BoundingBox | null> {
     return this.loc.boundingBox(options);
   }
-  screenshot(options?: { type?: 'png' | 'jpeg'; timeout?: number }): Promise<Buffer> {
-    return this.loc.screenshot(options);
+  /** The underlying Playwright locator (adapter-internal). */
+  get raw(): pw.Locator {
+    return this.loc;
+  }
+  screenshot(options?: Omit<ScreenshotOptions, 'fullPage' | 'clip'>): Promise<Buffer> {
+    return this.loc.screenshot(toPwShot(options));
   }
   textContent(options?: { timeout?: number }): Promise<string | null> {
     return this.loc.textContent(options);
@@ -154,6 +195,51 @@ class PlaywrightLocator implements LocatorAdapter {
   }
   evaluate<R, A>(fn: (element: Element, arg: A) => R | Promise<R>, arg: A): Promise<R> {
     return this.loc.evaluate(portableFunction(fn, ['element', 'arg']) as never, arg) as Promise<R>;
+  }
+  evaluateAll<R, A>(fn: (elements: Element[], arg: A) => R | Promise<R>, arg: A): Promise<R> {
+    return this.loc.evaluateAll(portableFunction(fn, ['elements', 'arg']) as never, arg) as Promise<R>;
+  }
+  locator(selector: string): LocatorAdapter {
+    return new PlaywrightLocator(this.loc.locator(selector), `${this.selector} >> ${selector}`);
+  }
+  clear(options?: { timeout?: number }): Promise<void> {
+    return this.loc.clear(options);
+  }
+  pressSequentially(text: string, options?: { delay?: number; timeout?: number }): Promise<void> {
+    return this.loc.pressSequentially(text, options);
+  }
+  selectText(options?: { timeout?: number }): Promise<void> {
+    return this.loc.selectText(options);
+  }
+  setChecked(checked: boolean, options?: { timeout?: number }): Promise<void> {
+    return this.loc.setChecked(checked, options);
+  }
+  blur(options?: { timeout?: number }): Promise<void> {
+    return this.loc.blur(options);
+  }
+  dispatchEvent(type: string, eventInit?: Record<string, unknown>, options?: { timeout?: number }): Promise<void> {
+    return this.loc.dispatchEvent(type, eventInit, options);
+  }
+  async highlight(): Promise<void> {
+    await this.loc.highlight();
+  }
+  innerHTML(options?: { timeout?: number }): Promise<string> {
+    return this.loc.innerHTML(options);
+  }
+  allInnerTexts(): Promise<string[]> {
+    return this.loc.allInnerTexts();
+  }
+  allTextContents(): Promise<string[]> {
+    return this.loc.allTextContents();
+  }
+  ariaSnapshot(options?: { timeout?: number }): Promise<string> {
+    return this.loc.ariaSnapshot(options);
+  }
+  async drop(payload: { files?: string[]; data?: Record<string, string> }, options?: { timeout?: number }): Promise<void> {
+    const p: Parameters<pw.Locator['drop']>[0] = {};
+    if (payload.files) p.files = payload.files;
+    if (payload.data) p.data = payload.data;
+    await this.loc.drop(p, options);
   }
 }
 
@@ -231,10 +317,51 @@ function wrapDialog(d: pw.Dialog): DialogAdapter {
 }
 
 async function applyRoute(route: pw.Route, handler: RouteHandler): Promise<void> {
-  const decision = await handler(toRequestInfo(route.request()));
-  if (decision.action === 'continue') await route.fallback();
-  else if (decision.action === 'abort') await route.abort(decision.errorCode ?? 'blockedbyclient');
-  else await route.fulfill({ status: decision.status, body: decision.body, contentType: decision.contentType ?? 'text/plain' });
+  const req = route.request();
+  const decision = await handler({ ...toRequestInfo(req), postData: postDataText(req) });
+  if (decision.action === 'continue') {
+    // Overrides can change headers, method and body, never the URL: the policy already approved it.
+    const o = decision.overrides;
+    if (o && (o.headers || o.method || o.postData !== undefined)) {
+      const fb: Parameters<pw.Route['fallback']>[0] = {};
+      if (o.headers) fb.headers = o.headers;
+      if (o.method) fb.method = o.method;
+      if (o.postData !== undefined) fb.postData = o.postData;
+      await route.fallback(fb);
+    } else await route.fallback();
+  } else if (decision.action === 'abort') await route.abort(decision.errorCode ?? 'blockedbyclient');
+  else {
+    const f: Parameters<pw.Route['fulfill']>[0] = { status: decision.status, body: decision.body, contentType: decision.contentType ?? 'text/plain' };
+    if (decision.headers) f.headers = decision.headers;
+    await route.fulfill(f);
+  }
+}
+
+function toMockConnection(ws: pw.WebSocketRoute): MockWebSocketConnection {
+  return {
+    url: ws.url(),
+    send: (message) => ws.send(message),
+    close: (options) => ws.close(options),
+    onMessage: (handler) => ws.onMessage(handler),
+    onClose: (handler) => ws.onClose(handler),
+  };
+}
+
+function wrapWebSocket(ws: pw.WebSocket): WebSocketAdapter {
+  return {
+    url: () => ws.url(),
+    isClosed: () => ws.isClosed(),
+    on: ((event: string, listener: (arg?: unknown) => void) => {
+      if (event === 'framesent') ws.on('framesent', (f) => listener({ payload: f.payload }));
+      else if (event === 'framereceived') ws.on('framereceived', (f) => listener({ payload: f.payload }));
+      else if (event === 'close') ws.on('close', () => listener());
+      else if (event === 'socketerror') ws.on('socketerror', (e: string) => listener(e));
+    }) as WebSocketAdapter['on'],
+  };
+}
+
+function wrapFileChooser(fc: pw.FileChooser): FileChooserAdapter {
+  return { isMultiple: () => fc.isMultiple(), setFiles: (files, options) => fc.setFiles(files, options) };
 }
 
 const pageWrappers = new WeakMap<pw.Page, PlaywrightPage>();
@@ -242,6 +369,10 @@ const pageWrappers = new WeakMap<pw.Page, PlaywrightPage>();
 class PlaywrightPage implements PageAdapter {
   readonly id = createId('pwpage', 5);
   private routeHandler: ((route: pw.Route) => Promise<void>) | undefined;
+  private wsRouted = false;
+  private wsPolicy: ((url: string) => Promise<boolean>) | null = null;
+  private readonly wsMocks: Array<{ match: (url: string) => boolean; handler: (ws: MockWebSocketConnection) => void }> = [];
+  private readonly locatorHandlers = new Map<string, pw.Locator>();
 
   static wrap(page: pw.Page): PlaywrightPage {
     let w = pageWrappers.get(page);
@@ -303,7 +434,7 @@ class PlaywrightPage implements PageAdapter {
     return new PlaywrightLocator(this.raw.locator(selector), selector);
   }
   screenshot(options?: ScreenshotOptions): Promise<Buffer> {
-    return this.raw.screenshot(options);
+    return this.raw.screenshot(toPwShot(options));
   }
   viewport(): Viewport | null {
     return this.raw.viewportSize();
@@ -319,6 +450,7 @@ class PlaywrightPage implements PageAdapter {
       down: (o) => m.down(o),
       up: (o) => m.up(o),
       wheel: (dx, dy) => m.wheel(dx, dy),
+      dblclick: (x, y, o) => m.dblclick(x, y, o),
     };
   }
   get keyboard(): PageAdapter['keyboard'] {
@@ -345,17 +477,135 @@ class PlaywrightPage implements PageAdapter {
       this.routeHandler = undefined;
     }
   }
-  async routeWebSockets(handler: (url: string) => Promise<boolean>): Promise<void> {
+  /** One catch-all WebSocket route per page: user mocks (newest first), then the policy, then the network. */
+  private async ensureWebSocketRoute(): Promise<void> {
+    if (this.wsRouted) return;
+    this.wsRouted = true;
     await this.raw.routeWebSocket(/.*/, async (ws) => {
-      let allowed = false;
-      try {
-        allowed = await handler(ws.url());
-      } catch {
-        allowed = false;
+      const url = ws.url();
+      for (let i = this.wsMocks.length - 1; i >= 0; i--) {
+        const m = this.wsMocks[i]!;
+        if (m.match(url)) {
+          m.handler(toMockConnection(ws));
+          return; // mocked: never reaches the network
+        }
+      }
+      let allowed = true;
+      if (this.wsPolicy) {
+        try {
+          allowed = await this.wsPolicy(url);
+        } catch {
+          allowed = false;
+        }
       }
       if (allowed) ws.connectToServer();
       else await ws.close({ code: 1008, reason: 'Blocked by network policy' }).catch(() => undefined);
     });
+  }
+  async routeWebSockets(handler: (url: string) => Promise<boolean>): Promise<void> {
+    this.wsPolicy = handler;
+    await this.ensureWebSocketRoute();
+  }
+  async mockWebSocket(match: (url: string) => boolean, handler: (ws: MockWebSocketConnection) => void): Promise<() => Promise<void>> {
+    const entry = { match, handler };
+    this.wsMocks.push(entry);
+    await this.ensureWebSocketRoute();
+    return async () => {
+      const i = this.wsMocks.indexOf(entry);
+      if (i >= 0) this.wsMocks.splice(i, 1);
+    };
+  }
+  pdf(options: PdfOptions = {}): Promise<Buffer> {
+    return this.raw.pdf(options as Parameters<pw.Page['pdf']>[0]);
+  }
+  emulateMedia(options: MediaEmulation): Promise<void> {
+    return this.raw.emulateMedia(options);
+  }
+  ariaSnapshot(options: AriaSnapshotOptions = {}): Promise<string> {
+    return this.raw.ariaSnapshot(options);
+  }
+  setExtraHTTPHeaders(headers: Record<string, string>): Promise<void> {
+    return this.raw.setExtraHTTPHeaders(headers);
+  }
+  async addInitScript(script: string): Promise<void> {
+    await this.raw.addInitScript(script);
+  }
+  async addScriptTag(options: { content?: string; url?: string; type?: string }): Promise<void> {
+    await this.raw.addScriptTag(options);
+  }
+  async addStyleTag(options: { content?: string; url?: string }): Promise<void> {
+    await this.raw.addStyleTag(options);
+  }
+  async exposeFunction(name: string, fn: (...args: unknown[]) => unknown): Promise<void> {
+    await this.raw.exposeFunction(name, fn);
+  }
+  get clock(): ClockAdapter {
+    const c = this.raw.clock;
+    return {
+      install: (o) => c.install(o),
+      fastForward: (t) => c.fastForward(t),
+      runFor: (t) => c.runFor(t),
+      pauseAt: (t) => c.pauseAt(t),
+      resume: () => c.resume(),
+      setFixedTime: (t) => c.setFixedTime(t),
+      setSystemTime: (t) => c.setSystemTime(t),
+    };
+  }
+  video(): VideoAdapter | null {
+    const v = this.raw.video();
+    return v ? { path: () => v.path(), saveAs: (p) => v.saveAs(p), delete: () => v.delete() } : null;
+  }
+  async startScreencast(options: ScreencastOptions): Promise<void> {
+    const o: Parameters<pw.Page['screencast']['start']>[0] = {};
+    if (options.path) o.path = options.path;
+    if (options.onFrame) o.onFrame = options.onFrame;
+    if (options.size) o.size = options.size;
+    if (options.quality !== undefined) o.quality = options.quality;
+    if (options.fps !== undefined) o.fps = options.fps;
+    await this.raw.screencast.start(o);
+  }
+  stopScreencast(): Promise<void> {
+    return this.raw.screencast.stop();
+  }
+  get coverage(): CoverageAdapter | null {
+    const cov = this.raw.coverage;
+    if (!cov) return null;
+    return {
+      startJSCoverage: (o) => cov.startJSCoverage(o),
+      stopJSCoverage: async () =>
+        (await cov.stopJSCoverage()).map((e) => ({
+          url: e.url,
+          scriptId: e.scriptId,
+          ...(e.source !== undefined ? { source: e.source } : {}),
+          functions: e.functions,
+        })),
+      startCSSCoverage: (o) => cov.startCSSCoverage(o),
+      stopCSSCoverage: async () =>
+        (await cov.stopCSSCoverage()).map((e) => ({ url: e.url, ...(e.text !== undefined ? { text: e.text } : {}), ranges: e.ranges })),
+    };
+  }
+  workers(): Array<{ url: string }> {
+    return this.raw.workers().map((w) => ({ url: w.url() }));
+  }
+  async addLocatorHandler(selector: string, handler: () => Promise<void>, options: { times?: number; noWaitAfter?: boolean } = {}): Promise<void> {
+    const loc = this.raw.locator(selector);
+    this.locatorHandlers.set(selector, loc);
+    await this.raw.addLocatorHandler(loc, () => handler(), options);
+  }
+  async removeLocatorHandler(selector: string): Promise<void> {
+    const loc = this.locatorHandlers.get(selector);
+    if (!loc) return;
+    this.locatorHandlers.delete(selector);
+    await this.raw.removeLocatorHandler(loc);
+  }
+  async routeFromHAR(path: string, options: HarReplayOptions = {}): Promise<void> {
+    await this.raw.routeFromHAR(path, harReplayOptions(options));
+  }
+  requestGC(): Promise<void> {
+    return this.raw.requestGC();
+  }
+  pause(): Promise<void> {
+    return this.raw.pause();
   }
   bringToFront(): Promise<void> {
     return this.raw.bringToFront();
@@ -390,6 +640,7 @@ class PlaywrightPage implements PageAdapter {
             fromServiceWorker: r.fromServiceWorker(),
             timing: { responseStart: t.responseStart, responseEnd: t.responseEnd },
             remoteAddress: null,
+            body: () => r.body(),
           });
         }) as never;
         break;
@@ -419,6 +670,15 @@ class PlaywrightPage implements PageAdapter {
         break;
       case 'pageerror':
         raw = ((e: Error) => emit({ message: e.message })) as never;
+        break;
+      case 'websocket':
+        raw = ((ws: pw.WebSocket) => emit(wrapWebSocket(ws))) as never;
+        break;
+      case 'filechooser':
+        raw = ((fc: pw.FileChooser) => emit(wrapFileChooser(fc))) as never;
+        break;
+      case 'worker':
+        raw = ((w: pw.Worker) => emit({ url: w.url() })) as never;
         break;
       default:
         name = event;
@@ -468,6 +728,48 @@ class PlaywrightContext implements BrowserContextAdapter {
   setOffline(offline: boolean): Promise<void> {
     return this.raw.setOffline(offline);
   }
+  clearPermissions(): Promise<void> {
+    return this.raw.clearPermissions();
+  }
+  setGeolocation(geolocation: Geolocation | null): Promise<void> {
+    return this.raw.setGeolocation(geolocation);
+  }
+  setExtraHTTPHeaders(headers: Record<string, string>): Promise<void> {
+    return this.raw.setExtraHTTPHeaders(headers);
+  }
+  setStorageState(state: StorageState): Promise<void> {
+    return this.raw.setStorageState(state as Parameters<pw.BrowserContext['setStorageState']>[0]);
+  }
+  async addInitScript(script: string): Promise<void> {
+    await this.raw.addInitScript(script);
+  }
+  async exposeFunction(name: string, fn: (...args: unknown[]) => unknown): Promise<void> {
+    await this.raw.exposeFunction(name, fn);
+  }
+  async routeFromHAR(path: string, options: HarReplayOptions = {}): Promise<void> {
+    await this.raw.routeFromHAR(path, harReplayOptions(options));
+  }
+  get tracing(): BrowserContextAdapter['tracing'] {
+    const t = this.raw.tracing;
+    return {
+      start: async (o?: TracingStartOptions) => {
+        await t.start(o);
+      },
+      startChunk: async (o) => {
+        await t.startChunk(o);
+      },
+      stopChunk: (path) => t.stopChunk(path ? { path } : undefined),
+      stop: (path) => t.stop(path ? { path } : undefined),
+      group: async (name) => {
+        await t.group(name);
+      },
+      groupEnd: () => t.groupEnd(),
+      startHar: async (path: string, o: HarStartOptions = {}) => {
+        await t.startHar(path, o);
+      },
+      stopHar: () => t.stopHar(),
+    };
+  }
   async route(handler: RouteHandler): Promise<void> {
     await this.raw.route('**/*', (route) => applyRoute(route, handler));
   }
@@ -481,6 +783,13 @@ class PlaywrightContext implements BrowserContextAdapter {
   }
 }
 
+function harReplayOptions(options: HarReplayOptions): Parameters<pw.Page['routeFromHAR']>[1] {
+  const o: NonNullable<Parameters<pw.Page['routeFromHAR']>[1]> = { notFound: options.notFound ?? 'abort' };
+  if (options.url !== undefined) o.url = options.url;
+  if (options.update) o.update = true;
+  return o;
+}
+
 class PlaywrightBrowser implements BrowserAdapter {
   readonly id = createId('pwbrowser', 5);
   constructor(
@@ -488,6 +797,13 @@ class PlaywrightBrowser implements BrowserAdapter {
     readonly engine: EngineName,
     private readonly processId: number | null,
   ) {}
+  get performanceTracing(): BrowserAdapter['performanceTracing'] {
+    if (this.engine !== 'chromium') return null;
+    return {
+      start: (page, options = {}) => this.raw.startTracing(page ? (page as PlaywrightPage).raw : undefined, options),
+      stop: () => this.raw.stopTracing(),
+    };
+  }
   version(): string {
     return this.raw.version();
   }
@@ -510,6 +826,50 @@ class PlaywrightBrowser implements BrowserAdapter {
   }
   pid(): number | null {
     return this.processId;
+  }
+}
+
+function screenOf(d: object): { screen?: { width: number; height: number } } {
+  const screen = (d as { screen?: { width: number; height: number } }).screen;
+  return screen ? { screen } : {};
+}
+
+/** A persistent-profile browser: exactly one context, owned by the profile directory. */
+class PersistentBrowser implements BrowserAdapter {
+  readonly id = createId('pwbrowser', 5);
+  private connected = true;
+  private readonly listeners = new Set<() => void>();
+  constructor(
+    private readonly ctx: pw.BrowserContext,
+    readonly engine: EngineName,
+  ) {
+    ctx.on('close', () => {
+      this.connected = false;
+      for (const l of this.listeners) l();
+    });
+  }
+  readonly performanceTracing = null;
+  version(): string {
+    return this.ctx.browser()?.version() ?? 'persistent';
+  }
+  isConnected(): boolean {
+    return this.connected;
+  }
+  newContext(): Promise<BrowserContextAdapter> {
+    return Promise.reject(new Error('A persistent-profile browser has a single context; open pages in it instead.'));
+  }
+  contexts(): BrowserContextAdapter[] {
+    return this.connected ? [PlaywrightContext.wrap(this.ctx)] : [];
+  }
+  onDisconnected(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  close(): Promise<void> {
+    return this.ctx.close();
+  }
+  pid(): number | null {
+    return null;
   }
 }
 
@@ -564,6 +924,14 @@ export class PlaywrightEngineAdapter implements BrowserEngineAdapter {
 
   async launch(options: LaunchOptions): Promise<BrowserAdapter> {
     const type = engineType(options.engine);
+    // Firefox bypasses proxies for localhost unless hijacking is allowed (set in launchOptions), and
+    // Chromium refuses to run its sandbox as root (common in containers).
+    const launchOptions = this.launchOptions(options);
+    const browser = await type.launch(launchOptions);
+    return new PlaywrightBrowser(browser, options.engine, null);
+  }
+
+  private launchOptions(options: LaunchOptions): pw.LaunchOptions {
     const launchOptions: pw.LaunchOptions = {
       headless: options.headless,
       args: options.args ?? [],
@@ -575,16 +943,59 @@ export class PlaywrightEngineAdapter implements BrowserEngineAdapter {
     if (options.proxy) launchOptions.proxy = options.proxy;
     if (options.env) launchOptions.env = options.env as Record<string, string>;
     if (options.downloadsPath) launchOptions.downloadsPath = options.downloadsPath;
-    if (options.engine === 'firefox' && options.proxy) {
-      // Firefox bypasses proxies for localhost unless hijacking is allowed; required for policy enforcement.
-      launchOptions.firefoxUserPrefs = { 'network.proxy.allow_hijacking_localhost': true };
-    }
-    if (options.engine === 'chromium' && process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
-      // Chromium refuses to run its sandbox as root (common in containers).
+    if (options.engine === 'firefox' && options.proxy) launchOptions.firefoxUserPrefs = { 'network.proxy.allow_hijacking_localhost': true };
+    if (options.engine === 'chromium' && process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0)
       launchOptions.chromiumSandbox = false;
-    }
-    const browser = await type.launch(launchOptions);
-    return new PlaywrightBrowser(browser, options.engine, null);
+    return launchOptions;
+  }
+
+  async launchPersistent(
+    options: LaunchOptions & { userDataDir: string; context: ContextOptions },
+  ): Promise<{ browser: BrowserAdapter; context: BrowserContextAdapter }> {
+    const ctx = await engineType(options.engine).launchPersistentContext(options.userDataDir, {
+      ...this.launchOptions(options),
+      ...(options.context as pw.BrowserContextOptions),
+    });
+    return { browser: new PersistentBrowser(ctx, options.engine), context: PlaywrightContext.wrap(ctx) };
+  }
+
+  devices(): DeviceDescriptor[] {
+    return Object.entries(pw.devices).map(([name, d]) => ({
+      name,
+      userAgent: d.userAgent,
+      viewport: d.viewport,
+      ...screenOf(d),
+      deviceScaleFactor: d.deviceScaleFactor,
+      isMobile: d.isMobile,
+      hasTouch: d.hasTouch,
+      defaultBrowserType: d.defaultBrowserType,
+    }));
+  }
+
+  async newApiRequest(options: Parameters<BrowserEngineAdapter['newApiRequest']>[0]): Promise<ApiRequestAdapter> {
+    const o: Parameters<typeof pw.request.newContext>[0] = {};
+    if (options.proxy) o.proxy = options.proxy;
+    if (options.storageState) o.storageState = options.storageState as never;
+    if (options.userAgent) o.userAgent = options.userAgent;
+    if (options.extraHTTPHeaders) o.extraHTTPHeaders = options.extraHTTPHeaders;
+    const api = await pw.request.newContext(o);
+    return {
+      fetch: async (url, f) => {
+        const req: Parameters<pw.APIRequestContext['fetch']>[1] = { method: f.method, maxRedirects: f.maxRedirects ?? 0, failOnStatusCode: false };
+        if (f.headers) req.headers = f.headers;
+        if (f.data !== undefined) req.data = f.data;
+        if (f.timeout !== undefined) req.timeout = f.timeout;
+        if (f.ignoreHTTPSErrors) req.ignoreHTTPSErrors = true;
+        const res = await api.fetch(url, req);
+        try {
+          return { url: res.url(), status: res.status(), statusText: res.statusText(), headers: res.headers(), body: await res.body() };
+        } finally {
+          await res.dispose();
+        }
+      },
+      storageState: async () => (await api.storageState()) as StorageState,
+      dispose: () => api.dispose(),
+    };
   }
 
   async connect(endpoint: string, options: { engine: EngineName; timeout?: number; headers?: Record<string, string> }): Promise<BrowserAdapter> {

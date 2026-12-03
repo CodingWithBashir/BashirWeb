@@ -2,8 +2,28 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PNG } from 'pngjs';
 import { ValidationError, redactUrl } from '@bashirweb/core';
-import type { BoundingBox, PageAdapter } from './adapter/types.js';
+import type { BoundingBox, PageAdapter, ScreenshotOptions } from './adapter/types.js';
 import { scanDocument } from './smart/dom-scan.js';
+
+export interface ScreenshotCaptureOptions {
+  fullPage?: boolean;
+  /** Capture only this element. */
+  selector?: string;
+  clip?: BoundingBox;
+  type?: 'png' | 'jpeg';
+  quality?: number;
+  path?: string;
+  /** Selectors of elements to paint over (e.g. timestamps, avatars) before capture. */
+  mask?: string[];
+  maskColor?: string;
+  caret?: 'hide' | 'initial';
+  /** `css` captures one pixel per CSS pixel regardless of the device scale factor. */
+  scale?: 'css' | 'device';
+  /** Extra CSS applied only while capturing. */
+  style?: string;
+  omitBackground?: boolean;
+  animations?: 'disabled' | 'allow';
+}
 
 export interface ScreenshotResult {
   buffer: Buffer;
@@ -249,11 +269,19 @@ export class VisualInspector {
   }
 
   /** Captures a screenshot with the geometry needed to map coordinates. */
-  async screenshot(
-    options: { fullPage?: boolean; selector?: string; clip?: BoundingBox; type?: 'png' | 'jpeg'; quality?: number; path?: string } = {},
-  ): Promise<ScreenshotResult> {
+  async screenshot(options: ScreenshotCaptureOptions = {}): Promise<ScreenshotResult> {
     const m = await this.metrics();
+    if (options.scale === 'css') m.dpr = 1;
     const type = options.type ?? 'png';
+    const extra: Omit<ScreenshotOptions, 'fullPage' | 'clip' | 'type'> = {};
+    if (options.mask?.length) extra.mask = options.mask.map((sel) => this.page.locator(sel));
+    if (options.maskColor) extra.maskColor = options.maskColor;
+    if (options.caret) extra.caret = options.caret;
+    if (options.scale) extra.scale = options.scale;
+    if (options.style) extra.style = options.style;
+    if (options.omitBackground) extra.omitBackground = true;
+    if (options.animations) extra.animations = options.animations;
+    if (type === 'jpeg' && options.quality) extra.quality = options.quality;
     let buffer: Buffer;
     let origin = { x: m.sx, y: m.sy };
     let cssWidth = m.vw;
@@ -262,15 +290,14 @@ export class VisualInspector {
       const loc = this.page.locator(options.selector);
       const box = await loc.boundingBox();
       if (!box) throw new ValidationError(`Element "${options.selector}" is not visible`);
-      buffer = await loc.screenshot({ type });
+      buffer = await loc.screenshot({ ...extra, type });
       const after = await this.metrics();
       origin = { x: box.x + after.sx, y: box.y + after.sy };
       cssWidth = box.width;
       cssHeight = box.height;
     } else {
-      const shotOpts: Parameters<PageAdapter['screenshot']>[0] = { type, fullPage: options.fullPage ?? false };
+      const shotOpts: ScreenshotOptions = { ...extra, type, fullPage: options.fullPage ?? false };
       if (options.clip) shotOpts.clip = options.clip;
-      if (type === 'jpeg' && options.quality) shotOpts.quality = options.quality;
       buffer = await this.page.screenshot(shotOpts);
       if (options.fullPage) {
         origin = { x: 0, y: 0 };

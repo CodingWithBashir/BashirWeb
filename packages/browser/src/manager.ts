@@ -1,8 +1,10 @@
 import { BrowserLaunchError, InflightDeduper, ValidationError } from '@bashirweb/core';
 import { EgressProxy } from '@bashirweb/security';
 import { PlaywrightEngineAdapter } from './adapter/playwright.js';
-import type { BrowserEngineAdapter, EngineName, LaunchOptions } from './adapter/types.js';
+import type { BrowserEngineAdapter, ContextOptions, DeviceDescriptor, EngineName, LaunchOptions, StorageState } from './adapter/types.js';
+import { ApiRequest } from './api-request.js';
 import { BashirBrowser } from './browser.js';
+import type { BashirContext } from './context.js';
 import type { BrowserServices } from './types.js';
 
 export interface LaunchConfig {
@@ -14,6 +16,19 @@ export interface LaunchConfig {
   slowMo?: number;
   /** Route traffic through the policy-enforcing egress proxy (default: true when a network policy is configured). */
   enforceNetworkPolicy?: boolean;
+}
+
+function launchError(error: unknown, options: LaunchOptions): BrowserLaunchError {
+  const engine = options.engine;
+  const message = (error as Error).message ?? String(error);
+  const missing = /Executable doesn't exist|executable.*not found|ENOENT|Failed to launch/i.test(message);
+  return new BrowserLaunchError(`Failed to launch ${engine}: ${message.split('\n')[0]}`, {
+    cause: error,
+    details: { engine, headless: options.headless },
+    hint: missing
+      ? `Install the browser with "npx playwright-core install ${engine}" (add --with-deps on Linux), or set browser.executablePath / BASHIRWEB_CHROMIUM_PATH to an existing Chromium.`
+      : 'Run "bashirweb doctor" for diagnostics.',
+  });
 }
 
 /**
@@ -66,6 +81,88 @@ export class BrowserManager {
 
   /** Launches a new dedicated browser process. */
   async launch(config: LaunchConfig = {}): Promise<BashirBrowser> {
+    const options = await this.buildLaunchOptions(config);
+    let adapter;
+    try {
+      adapter = await this.engineAdapter.launch(options);
+    } catch (error) {
+      throw launchError(error, options);
+    }
+    const browser = new BashirBrowser(adapter, this.services, (b) => this.forget(b), Boolean(options.proxy));
+    this.browsers.add(browser);
+    this.services.events.emit('browser:launched', { browserId: browser.id, engine: options.engine, version: adapter.version() });
+    return browser;
+  }
+
+  /**
+   * Launches a browser with a persistent profile directory (cookies, storage, extensions and cache
+   * survive restarts). The browser has exactly one context. Profiles hold credentials: keep the
+   * directory private. Use `storageState` for portable, scoped authentication instead when possible.
+   */
+  async launchPersistent(
+    userDataDir: string,
+    config: LaunchConfig & { context?: Omit<ContextOptions, 'storageState'> } = {},
+  ): Promise<{ browser: BashirBrowser; context: BashirContext }> {
+    if (typeof userDataDir !== 'string' || !userDataDir.trim()) throw new ValidationError('userDataDir must be a non-empty path');
+    const options = await this.buildLaunchOptions(config);
+    const cfg = this.services.config.browser;
+    const context: ContextOptions = {
+      viewport: cfg.viewport,
+      deviceScaleFactor: cfg.deviceScaleFactor,
+      acceptDownloads: this.services.config.security.downloads.enabled,
+      ...(config.context ?? {}),
+    };
+    if (cfg.userAgent && !context.userAgent) context.userAgent = cfg.userAgent;
+    if (cfg.locale && !context.locale) context.locale = cfg.locale;
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+    let launched;
+    try {
+      launched = await this.engineAdapter.launchPersistent({ ...options, userDataDir, context });
+    } catch (error) {
+      throw launchError(error, options);
+    }
+    const browser = new BashirBrowser(launched.browser, this.services, (b) => this.forget(b), Boolean(options.proxy));
+    this.browsers.add(browser);
+    this.services.events.emit('browser:launched', { browserId: browser.id, engine: options.engine, version: launched.browser.version() });
+    return { browser, context: browser.adoptContext(launched.context) };
+  }
+
+  /** Device descriptors for emulation (e.g. "iPhone 15", "Pixel 7"); pass `device` to `newContext`. */
+  devices(): DeviceDescriptor[] {
+    return this.engineAdapter.devices();
+  }
+
+  /** Looks up a device descriptor by exact name (case-insensitive). */
+  device(name: string): DeviceDescriptor {
+    const all = this.engineAdapter.devices();
+    const d = all.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
+    if (!d) {
+      const near = all.filter((x) => x.name.toLowerCase().includes(String(name).toLowerCase().split(' ')[0] ?? '')).slice(0, 5);
+      throw new ValidationError(`Unknown device "${name}"`, {
+        hint: near.length ? `Did you mean: ${near.map((x) => x.name).join(', ')}?` : 'See browsers.devices() for the list.',
+      });
+    }
+    return d;
+  }
+
+  /**
+   * A standalone HTTP client for API calls. Each request and redirect hop is checked against the
+   * network policy and sent through the egress proxy. Dispose it when done.
+   */
+  async newApiRequest(options: { storageState?: StorageState; userAgent?: string; extraHTTPHeaders?: Record<string, string> } = {}): Promise<ApiRequest> {
+    const proxy = await this.ensureProxy('chromium');
+    const o: Parameters<BrowserEngineAdapter['newApiRequest']>[0] = { ...options };
+    if (proxy) o.proxy = proxy.playwrightProxy;
+    if (!o.userAgent && this.services.config.browser.userAgent) o.userAgent = this.services.config.browser.userAgent;
+    const adapter = await this.engineAdapter.newApiRequest(o);
+    return new ApiRequest(adapter, this.services.policy, {
+      timeout: this.services.config.browser.navigationTimeout,
+      maxRedirects: this.services.config.network.maxRedirects,
+    });
+  }
+
+  private async buildLaunchOptions(config: LaunchConfig): Promise<LaunchOptions> {
     const cfg = this.services.config.browser;
     const engine = config.engine ?? cfg.engine;
     if (!this.engineAdapter.supportedEngines.includes(engine))
@@ -86,24 +183,7 @@ export class BrowserManager {
       const proxy = await this.ensureProxy(engine);
       if (proxy) options.proxy = proxy.playwrightProxy;
     }
-    let adapter;
-    try {
-      adapter = await this.engineAdapter.launch(options);
-    } catch (error) {
-      const message = (error as Error).message ?? String(error);
-      const missing = /Executable doesn't exist|executable.*not found|ENOENT|Failed to launch/i.test(message);
-      throw new BrowserLaunchError(`Failed to launch ${engine}: ${message.split('\n')[0]}`, {
-        cause: error,
-        details: { engine, headless: options.headless },
-        hint: missing
-          ? `Install the browser with "npx playwright-core install ${engine}" (add --with-deps on Linux), or set browser.executablePath / BASHIRWEB_CHROMIUM_PATH to an existing Chromium.`
-          : 'Run "bashirweb doctor" for diagnostics.',
-      });
-    }
-    const browser = new BashirBrowser(adapter, this.services, (b) => this.forget(b), Boolean(options.proxy));
-    this.browsers.add(browser);
-    this.services.events.emit('browser:launched', { browserId: browser.id, engine, version: adapter.version() });
-    return browser;
+    return options;
   }
 
   /** Connects to an already running browser (Playwright server or Chromium CDP endpoint). */

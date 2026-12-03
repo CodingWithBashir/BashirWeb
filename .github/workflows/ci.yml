@@ -38,7 +38,8 @@ jobs:
       - run: pnpm build
       - run: chmod +x packages/bashirweb/dist/cli/main.js
       # Playwright-managed Chromium matching the bundled playwright-core version (no system Chromium needed).
-      - run: node packages/bashirweb/dist/cli/main.js browser install chromium --with-deps
+      # ffmpeg is needed for video recording (recordVideo / startScreencast with a path).
+      - run: node packages/bashirweb/dist/cli/main.js browser install chromium ffmpeg --with-deps
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
@@ -86,7 +87,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: chmod +x packages/bashirweb/dist/cli/main.js
-      - run: node packages/bashirweb/dist/cli/main.js browser install ${{ matrix.engine }} --with-deps
+      - run: node packages/bashirweb/dist/cli/main.js browser install ${{ matrix.engine }} ffmpeg --with-deps
       - run: node packages/bashirweb/dist/cli/main.js doctor
       - run: pnpm exec vitest run --project integration --exclude tests/integration/connect.test.ts
 

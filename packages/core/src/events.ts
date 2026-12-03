@@ -15,6 +15,7 @@ export interface BashirWebEventMap {
   'network:request': { pageId: string; requestId: string; url: string; method: string; resourceType: string };
   'network:response': { pageId: string; requestId: string; url: string; status: number; duration: number };
   'network:blocked': { pageId: string; url: string; reason: string };
+  'network:websocket': { pageId: string; url: string };
   'download:started': { pageId: string; url: string; suggestedFilename: string };
   'download:completed': { pageId: string; url: string; path: string | null; size: number | null };
   'workflow:started': { workflowId: string; runId: string; name: string };

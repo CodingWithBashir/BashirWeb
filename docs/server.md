@@ -81,7 +81,7 @@ Every response carries an `x-request-id` header.
 
 Job statuses are `queued`, `running`, `completed`, `failed` and `cancelled`.
 
-Page actions: `goto`, `reload`, `back`, `forward`, `url`, `title`, `content`, `click`, `doubleClick`, `hover`, `focus`, `fill`, `type`, `select`, `check`, `uncheck`, `press`, `scroll`, `waitFor`, `extract`, `inspect`, `consoleMessages`, `screenshot` (base64 PNG), `smart.find`, `smart.findAll`, `smart.diagnose`, `smart.click`, `smart.hover`, `smart.fill`, `smart.type`, `smart.press`, `smart.select`, `smart.check`, `smart.uncheck`, `smart.inspect`, `smart.inspectForms`, `smart.inspectForm`, `smart.fillForm`, `visual.inspectLayout`, `visual.getVisibleElements`, `visual.getBoundingBox`, `network.summary` and `network.list`.
+Page actions: `goto`, `reload`, `back`, `forward`, `url`, `title`, `content`, `click`, `doubleClick`, `hover`, `focus`, `fill`, `type`, `select`, `check`, `uncheck`, `press`, `scroll`, `waitFor`, `extract`, `inspect`, `consoleMessages`, `screenshot` (base64 PNG), `smart.find`, `smart.findAll`, `smart.diagnose`, `smart.click`, `smart.hover`, `smart.fill`, `smart.type`, `smart.press`, `smart.select`, `smart.check`, `smart.uncheck`, `smart.inspect`, `smart.inspectForms`, `smart.inspectForm`, `smart.fillForm`, `visual.inspectLayout`, `visual.getVisibleElements`, `visual.getBoundingBox`, `network.summary`, `network.list`, `network.webSockets`, `ariaSnapshot`, `pdf` (base64, Chromium; `path` is ignored), `count`, `isVisible`, `isHidden`, `isEnabled`, `isDisabled`, `isEditable`, `isChecked`, `inputValue`, `innerText`, `innerHTML`, `getAttribute`, `allTextContents`, `clear`, `setChecked`, `emulateMedia` and `setViewport`. Selector arguments accept the `by.*` builder strings.
 
 ```bash
 TOKEN=...; API=http://127.0.0.1:7070
@@ -122,13 +122,14 @@ Errors thrown by the remote client are the same typed classes as locally (`Ambig
 
 These features need the local runtime and throw `ConfigurationError` in remote mode:
 
-- `bw.openPage()` (the full `BashirPage`, including `visual.screenshot` buffers, downloads, dialogs and `evaluate`), `bw.browser.launch/connect`
+- `bw.openPage()` (the full `BashirPage`, including `visual.screenshot` buffers, downloads, dialogs and `evaluate`), `bw.browser.*` (`launch`, `launchPersistent`, `connect`, `devices`, `newApiRequest`)
+- code execution and server-side files: `evaluate`, `waitForFunction`, `addInitScript`, `exposeFunction`, `addScriptTag`/`addStyleTag`, function-based `mock` handlers, locator handlers, HAR replay/recording, tracing, video, screencasts, coverage and file choosers
 - `bw.index.*` (manage the server's index through crawl jobs instead)
 - `bw.sessions.save/restore/listSaved`
 - workflow storage and history (`bw.workflows.save/get/list/versions/history/resume/...`). `bw.workflows.run` works remotely as a job
 - `bw.local`, `bw.ai` and `bw.mcp()`
 
-The remote `WebPage` covers navigation, the selector-based and smart actions, `extract`, `inspect`, `screenshot`, `waitFor` and the `visual` layout methods.
+The remote `WebPage` covers navigation, the selector-based and smart actions, `extract`, `inspect`, `screenshot`, `waitFor`, the `visual` layout methods, element state reads (`count`, `isVisible` … `getAttribute`), `clear`, `setChecked`, `ariaSnapshot`, `pdf`, `emulateMedia` and `setViewport`.
 
 ## Dashboard
 

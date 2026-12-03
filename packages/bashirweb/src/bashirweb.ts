@@ -12,7 +12,7 @@ import {
   type BashirWebUserConfig,
   type Logger,
 } from '@bashirweb/core';
-import type { BashirBrowser, BashirPage, BrowserSession, LaunchConfig, CreateSessionOptions } from '@bashirweb/browser';
+import type { BashirBrowser, BashirPage, BrowserManager, BrowserSession, DeviceDescriptor, LaunchConfig, CreateSessionOptions } from '@bashirweb/browser';
 import type { CrawlOptions, CrawlReport, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
 import type { ApprovalHandler } from '@bashirweb/security';
 import type { ExtractedDocument } from '@bashirweb/extraction';
@@ -249,12 +249,25 @@ export class BashirWeb {
   /** Browser management (local runtime only). */
   get browser(): {
     launch(config?: LaunchConfig): Promise<BashirBrowser>;
+    launchPersistent: BrowserManager['launchPersistent'];
     connect(endpoint: string): Promise<BashirBrowser>;
     list(): BashirBrowser[];
+    devices(): DeviceDescriptor[];
+    device(name: string): DeviceDescriptor;
+    newApiRequest: BrowserManager['newApiRequest'];
     closeAll(): Promise<void>;
   } {
     const m = this.local.browsers;
-    return { launch: (c) => m.launch(c), connect: (e) => m.connect(e), list: () => m.list(), closeAll: () => m.closeAll() };
+    return {
+      launch: (c) => m.launch(c),
+      launchPersistent: (dir, c) => m.launchPersistent(dir, c),
+      connect: (e) => m.connect(e),
+      list: () => m.list(),
+      devices: () => m.devices(),
+      device: (n) => m.device(n),
+      newApiRequest: (o) => m.newApiRequest(o),
+      closeAll: () => m.closeAll(),
+    };
   }
 
   /** Connects to an existing browser over CDP/WebSocket. Local runtime only. */

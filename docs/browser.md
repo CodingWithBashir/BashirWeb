@@ -47,18 +47,18 @@ interface ActionResult {
 
 Failures throw typed errors (`ElementNotFoundError`, `TimeoutError`, `NavigationError`, `SecurityError` …), so a returned result always has `success: true`.
 
-| Group                | Methods                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Navigation           | `goto(url, policy?)`, `reload()`, `back()`, `forward()`, `setContent(html)`, `url()`, `title()`, `content()`                                                                                           |
-| Selector interaction | `click`, `doubleClick`, `rightClick`, `hover`, `tap`, `focus`, `type`, `fill`, `select`, `check`, `uncheck`, `press(key, { selector? })`, `dragAndDrop(source, target)`, `uploadFile(selector, files)` |
-| Waiting              | `waitFor({ selector, state, text, url, networkIdle, loadState, time, timeout })` or `waitFor('css')`                                                                                                   |
-| Reading              | `textContent(selector)`, `extract({ format })`, `inspect()`, `screenshot()`, `consoleMessages()`, `evaluate(fn, arg)`                                                                                  |
-| Tabs and frames      | `waitForPopup(trigger)`, `context.pages()`, `bringToFront()`, `frames()`, `frame(nameOrUrlPart)` (iframes; shadow DOM is pierced by selectors and the smart engine)                                    |
-| Files                | `waitForDownload(trigger)`, `downloads.list()`, `uploadFile()` (only from `security.uploads.allowedDirs`)                                                                                              |
-| Dialogs              | `dialogs.history`, `dialogs.handleNext({ accept, promptText })`. Alerts are acknowledged; confirms and prompts are dismissed unless you say otherwise.                                                 |
-| Sub-systems          | `smart`, `visual`, `network`, `navigation`                                                                                                                                                             |
+| Group                | Methods                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Navigation           | `goto(url, policy?)`, `reload()`, `back()`, `forward()`, `setContent(html)`, `url()`, `title()`, `content()`                                                                                               |
+| Selector interaction | `click`, `doubleClick`, `rightClick`, `hover`, `tap`, `focus`, `type`, `fill`, `select`, `check`, `uncheck`, `press(key, { selector? })`, `dragAndDrop(source, target)`, `uploadFile(selector, files)`     |
+| Waiting              | `waitFor({ selector, state, text, url, networkIdle, loadState, time, timeout })` or `waitFor('css')`                                                                                                       |
+| Reading              | `textContent(selector)`, `extract({ format })`, `inspect()`, `screenshot()`, `consoleMessages()`, `evaluate(fn, arg)`, plus the state reads in [Playwright feature coverage](#playwright-feature-coverage) |
+| Tabs and frames      | `waitForPopup(trigger)`, `context.pages()`, `bringToFront()`, `frames()`, `frame(nameOrUrlPart)` (iframes; shadow DOM is pierced by selectors and the smart engine)                                        |
+| Files                | `waitForDownload(trigger)`, `downloads.list()`, `uploadFile()` (only from `security.uploads.allowedDirs`)                                                                                                  |
+| Dialogs              | `dialogs.history`, `dialogs.handleNext({ accept, promptText })`. Alerts are acknowledged; confirms and prompts are dismissed unless you say otherwise.                                                     |
+| Sub-systems          | `smart`, `visual`, `network`, `navigation`                                                                                                                                                                 |
 
-Selector methods accept CSS, Playwright selectors (`text=…`, `role=button[name="Save"]`) and XPath (strings starting with `//`).
+Selector methods accept CSS, Playwright selectors (`text=…`, `role=button[name="Save"]`, the `by.*` builders below) and XPath (strings starting with `//`).
 
 ### Navigation
 
@@ -73,6 +73,167 @@ await page.network.block({ resourceTypes: ['image', 'media'] });
 ```
 
 Recorded URLs and headers are redacted. Tokens in query strings, `Authorization` and `Cookie` headers never reach logs or results.
+
+## Playwright feature coverage
+
+BashirWeb exposes Playwright's feature set through its own API, so every feature keeps the network policy, redaction, upload limits and approval rules described above. The groups below cover what was added on top of the basic page API. Every example runs in the integration suite (`tests/integration/playwright-features.test.ts`) against the local fixture site, on all three engines.
+
+### Selector builder (`by`)
+
+`by.*` builds Playwright's user-facing locators (`getByRole`, `getByLabel` …) as selector strings. That means they work in **every** selector-taking method, locally and remotely.
+
+```ts fragment
+import { by } from 'bashirweb';
+
+await page.click(by.role('button', { name: 'Save', exact: true }));
+await page.fill(by.label('Email address'), 'ada@example.com');
+await page.check(by.role('checkbox', { name: /terms/i }));
+const price = await page.innerText(by.within('#cart', by.testId('total')));
+await page.click(by.filter('li', { hasText: 'Beta', has: 'button' }));
+await page.click(by.nth(by.role('link'), 2)); // also by.first / by.last / by.or / by.and
+```
+
+Available builders: `role` (with `name`, `exact`, `checked`, `disabled`, `expanded`, `includeHidden`, `level`, `pressed`, `selected`), `text`, `label`, `placeholder`, `altText`, `title`, `testId(id, attribute?)`, `ref`, `within`, `filter` (`hasText`, `hasNotText`, `has`, `hasNot`, `visible`), `or`, `and`, `nth`, `first` and `last`. Strings match case-insensitively as substrings unless `exact: true`; RegExps are supported too. The output is byte-for-byte what Playwright generates (pinned by `tests/unit/playwright-parity.test.ts`).
+
+### Accessibility snapshots and refs
+
+```ts fragment
+import { by } from 'bashirweb';
+
+const yaml = await page.ariaSnapshot(); // YAML tree of roles, names and states
+const ai = await page.ariaSnapshot({ mode: 'ai' }); // adds [ref=e12] markers to nodes
+const ref = /button "Checkout" \[ref=((?:f\d+)?e\d+)\]/.exec(ai)?.[1];
+if (ref) await page.click(by.ref(ref)); // selector "aria-ref=e12"
+const part = await page.ariaSnapshot({ selector: 'nav', depth: 3 });
+```
+
+Refs belong to the latest AI-mode snapshot of a page. Agents get the same thing through the `browser_snapshot` tool (see [agents.md](agents.md)).
+
+### Element state and extra actions
+
+State reads never wait: a missing element is "not visible" and throws `ElementNotFoundError` for the other checks. Several matches raise `AmbiguousElementError` unless you pass `{ index }`.
+
+| Group     | Methods                                                                                                                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State     | `count`, `isVisible`, `isHidden`, `isEnabled`, `isDisabled`, `isEditable`, `isChecked`, `inputValue`, `innerText`, `innerHTML`, `getAttribute`, `allTextContents`, `allInnerTexts`        |
+| Actions   | `clear`, `setChecked(selector, checked)`, `selectText`, `blur`, `dispatchEvent(selector, type, init?)`, `highlight` (debugging)                                                           |
+| Files     | `chooseFiles(trigger, files)` (native file chooser) and `dropFiles(selector, { files?, data? })` (drop zones). Both are limited to `security.uploads.allowedDirs`, like `uploadFile`      |
+| Overlays  | `addLocatorHandler(selector, handler, { times?, noWaitAfter? })` / `removeLocatorHandler`: your handler runs whenever the overlay (cookie banner, newsletter modal) would block an action |
+| Waiting   | `waitForFunction(fn, arg?, { timeout?, polling? })`, `waitForRequest(match)`, `waitForResponse(match, { status? })` (the response body can be read with `body()`, `text()` or `json()`)   |
+| Emulation | `emulateMedia({ media, colorScheme, reducedMotion, forcedColors, contrast })`, `setViewport`, `viewport()`, `setExtraHTTPHeaders`, `clock` (fake timers)                                  |
+| Scripts   | `addInitScript(fnOrSource, arg?)`, `exposeFunction(name, fn)`, `addScriptTag`, `addStyleTag`                                                                                              |
+| Output    | `pdf()` (Chromium), `screenshot({ mask, maskColor, caret, scale, style, omitBackground, animations })`, `video()`, `startScreencast` / `stopScreencast`, `coverage` (Chromium)            |
+| Misc      | `workers()`, `requestGC()`, `pause()` (opens the Playwright Inspector; headed mode only)                                                                                                  |
+
+```ts fragment
+import { by } from 'bashirweb';
+
+await page.addLocatorHandler(by.role('dialog', { name: 'Newsletter' }), async (p) => {
+  await p.click(by.role('button', { name: 'No thanks' }));
+});
+await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
+await page.clock.fastForward('05:00'); // timers due within five minutes fire
+await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+const [response] = await Promise.all([page.waitForResponse('**/api/cart'), page.click('#add')]);
+console.log(response.status, await response.json());
+await page.exposeFunction('sha1', async (text: string) => (await import('node:crypto')).createHash('sha1').update(text).digest('hex'));
+const pdf = await page.pdf({ path: 'out/page.pdf', format: 'A4', printBackground: true });
+console.log(pdf.bytes);
+```
+
+### Request mocking
+
+`page.mock(match, handlerOrResponse, { times? })` (also `page.network.mock`) answers matching requests without touching the network. `match` is a glob (`**/api/*`), an exact URL, a RegExp or a predicate. A handler returns `{ fulfill }`, `{ abort }`, `{ continue: { headers?, method?, postData? } }` or `undefined` to pass the request on to older mocks and then the network. Newer mocks take precedence. `continue` can never change the URL. The network policy and block rules run **before** mocks, so a mock can't make a blocked destination reachable. Mocked responses are marked `mocked: true` in `network.list()`.
+
+```ts fragment
+const unmock = await page.mock('**/api/items', { json: [{ id: 1, name: 'Fixture item' }] });
+await page.mock(/\/api\/slow$/, () => ({ abort: 'timedout' }), { times: 1 });
+await page.mock('**/api/**', (req) => (req.method === 'POST' ? { continue: { headers: { 'x-test': '1' } } } : undefined));
+await page.mockWebSocket('wss://live.example.com/feed', (ws) => ws.onMessage((m) => ws.send(`echo:${String(m)}`)));
+await unmock();
+console.log(page.network.webSockets()); // sockets opened by the page, frame counts and bytes (payloads are not stored)
+```
+
+### Contexts: permissions, geolocation, offline, storage, tracing and HAR
+
+```ts fragment
+const browser = await bw.browser.launch();
+const context = await browser.newContext({
+  device: bw.browser.device('iPhone 13'), // viewport, user agent, touch, scale factor
+  locale: 'rw-RW',
+  timezoneId: 'Africa/Kigali',
+  geolocation: { latitude: -2.6, longitude: 29.74 },
+  permissions: ['geolocation'],
+  colorScheme: 'dark',
+  recordVideo: { dir: 'out/videos' },
+});
+await context.setOffline(true);
+await context.setOffline(false);
+await context.setExtraHTTPHeaders({ 'x-run': 'nightly' });
+await context.setStorageState('auth/state.json'); // or a storage-state object
+await context.addInitScript(() => localStorage.setItem('tour-dismissed', '1'));
+
+await context.tracing.start({ title: 'checkout' }); // screenshots + DOM snapshots by default
+const harFile = await context.har.start({ urlFilter: '**/api/**' });
+const tab = await context.newPage();
+await tab.goto('https://shop.example.com');
+const traceFile = await context.tracing.stop(); // open with: npx playwright show-trace <file>
+await context.har.stop();
+console.log(traceFile, harFile);
+
+const offline = await browser.newContext();
+await offline.routeFromHAR(harFile, { url: '**/api/**' }); // misses are aborted unless notFound: 'fallback'
+```
+
+Other context options pass straight through: `reducedMotion`, `forcedColors`, `contrast`, `screen`, `httpCredentials` (set `origin` so credentials go to one site only), `serviceWorkers: 'block'`, `bypassCSP`, `offline`, `extraHTTPHeaders`, `javaScriptEnabled`, `hasTouch` and `isMobile`. Firefox doesn't support `isMobile`, so mobile device descriptors are rejected there. Traces, HAR files and videos default to `<dataDir>/artifacts/{traces,har,videos}`. They contain page content, headers and bodies, so treat them as secrets.
+
+### Browsers: persistent profiles, devices and performance traces
+
+```ts fragment
+const { browser, context } = await bw.browser.launchPersistent('profiles/research', { headless: true });
+const tab = await context.newPage(); // one context per persistent browser; storage survives restarts
+await tab.goto('https://example.com');
+await browser.close();
+
+console.log(
+  bw.browser
+    .devices()
+    .map((d) => d.name)
+    .slice(0, 5),
+);
+
+const chromium = await bw.browser.launch({ engine: 'chromium' });
+const traced = await chromium.newPage();
+await chromium.startPerformanceTrace({ page: traced, screenshots: true });
+await traced.goto('https://example.com');
+const perf = await chromium.stopPerformanceTrace(); // Chrome trace-event JSON for DevTools → Performance
+console.log(perf.path);
+```
+
+Persistent profiles go through the same egress proxy as normal launches. The profile directory is created with mode `0700`; prefer `storageState` for portable, scoped logins.
+
+### API requests
+
+`bw.browser.newApiRequest()` returns an HTTP client that shares nothing with pages. Use it for REST calls, file fetches or seeding test data. Every request **and every redirect hop** is checked against the network policy, including DNS resolution, and traffic goes through the egress proxy. Redirects are followed by BashirWeb itself (up to `network.maxRedirects`, or `maxRedirects` per call). `303` (and `301`/`302` after a POST) switch to `GET` and drop the body. `Authorization`, `Cookie` and `Proxy-Authorization` are removed when a redirect leaves the original origin. Responses are limited to 50 MB by default (`maxBytes`). Cookies set by responses are kept for the client's lifetime.
+
+```ts fragment
+const api = await bw.browser.newApiRequest({ extraHTTPHeaders: { accept: 'application/json' } });
+try {
+  const r = await api.get('https://api.example.com/items', { params: { page: 2 } });
+  if (r.ok) console.log(r.json<Array<{ id: number }>>().length, r.redirectChain);
+  await api.post('https://api.example.com/items', { json: { name: 'new' }, headers: { authorization: 'Bearer …' } });
+  await api.put('https://api.example.com/form', { form: { q: 'wind' } });
+} finally {
+  await api.dispose();
+}
+```
+
+### Not exposed
+
+- **Raw Playwright objects** (`Page`, `Locator`, `CDPSession`, `Route`): they would bypass policy enforcement and redaction. Engine-level access stays behind `BrowserEngineAdapter`, so a custom adapter can still use them.
+- **`page.route` with arbitrary URL rewriting:** mocks can change headers, method and body, but never the URL (the policy approved the original).
+- **Remote code execution:** `evaluate`, `addInitScript`, `exposeFunction`, `addScriptTag`/`addStyleTag`, function-based mocks, HAR/trace/video files and persistent profiles are **local API only**. The hosted server never runs caller-supplied code or touches caller-supplied paths. See [server.md](server.md#local-only-features).
+- **`selectors.register` (custom selector engines) and Android/Electron automation** are not implemented.
 
 ## Smart interaction
 

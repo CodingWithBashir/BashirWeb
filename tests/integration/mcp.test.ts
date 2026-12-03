@@ -33,6 +33,27 @@ describe('agent tools and MCP', () => {
     expect(shot.attachments?.[0]?.mimeType).toBe('image/png');
   });
 
+  it('acts on accessibility-snapshot refs and guards consequential selector clicks', async () => {
+    await env.bw.agent.call('browser_navigate', { url: `${fx.url}/forms.html` });
+    const snap = await env.bw.agent.call('browser_snapshot', {});
+    expect(snap.ok).toBe(true);
+    const yaml = (snap.data as { snapshot: string }).snapshot;
+    const counterRef = /button "Increment counter" \[ref=((?:f\d+)?e\d+)\]/.exec(yaml)?.[1];
+    expect(counterRef, yaml).toBeTruthy();
+    const click = await env.bw.agent.call('browser_click', { ref: counterRef });
+    expect(click.ok).toBe(true);
+    const badRef = await env.bw.agent.call('browser_click', { ref: 'button.del' });
+    expect(badRef.error?.code).toBe('VALIDATION');
+    // A raw selector does not bypass the approval gate that smart clicks enforce.
+    const deleteRef = /button "Delete" \[ref=((?:f\d+)?e\d+)\]/.exec(yaml)?.[1];
+    expect(deleteRef).toBeTruthy();
+    for (const args of [{ selector: 'button.del >> nth=0' }, { ref: deleteRef }]) {
+      const guarded = await env.bw.agent.call('browser_click', args);
+      expect(guarded.ok).toBe(false);
+      expect(guarded.error?.code).toBe('APPROVAL_REQUIRED');
+    }
+  });
+
   it('extracts over HTTP and crawls into the local index', async () => {
     const ex = await env.bw.agent.call('web_extract', { url: `${fx.url}/articles/wind.html`, format: 'markdown' });
     expect(ex.ok).toBe(true);
@@ -90,6 +111,7 @@ describe('agent tools and MCP', () => {
         'browser_inspect',
         'browser_extract',
         'browser_screenshot',
+        'browser_snapshot',
         'browser_download',
       ]),
     );

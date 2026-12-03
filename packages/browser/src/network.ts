@@ -1,6 +1,8 @@
 import type { NetworkPolicy, PolicyDecision } from '@bashirweb/security';
 import { redactHeaders, redactUrl, type EventBus } from '@bashirweb/core';
-import type { PageAdapter, RequestInfo, RouteDecision } from './adapter/types.js';
+import { readFileSync } from 'node:fs';
+import { TimeoutError } from '@bashirweb/core';
+import type { PageAdapter, RequestInfo, ResponseEvent, RouteDecision } from './adapter/types.js';
 
 export interface NetworkEntry {
   id: string;
@@ -22,6 +24,8 @@ export interface NetworkEntry {
   contentType: string | null;
   contentLength: number | null;
   fromServiceWorker: boolean;
+  /** True when the response came from `page.mock()` rather than the network. */
+  mocked?: boolean;
 }
 
 export interface NetworkSummary {
@@ -35,6 +39,114 @@ export interface NetworkSummary {
 }
 
 export type BlockRule = { resourceTypes?: string[]; urlPattern?: RegExp | string; reason?: string };
+
+/** A URL glob (`**` any characters, `*` any except `/`), an exact URL, a RegExp, or a predicate. */
+export type UrlMatch = string | RegExp | ((url: string) => boolean);
+
+/** A canned response for `page.mock()`. Exactly one of `body`, `json` or `path` (local file) may be set. */
+export interface MockResponse {
+  status?: number;
+  headers?: Record<string, string>;
+  contentType?: string;
+  body?: string | Buffer;
+  json?: unknown;
+  path?: string;
+}
+
+export interface MockedRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  resourceType: string;
+  isNavigation: boolean;
+  /** Request body as text (null when absent or binary). */
+  postData: string | null;
+}
+
+/**
+ * What to do with a mocked request. Returning `undefined` passes the request on to older mocks and
+ * then to the network. `continue` may change headers, method and body, never the URL.
+ */
+export type MockAction =
+  { fulfill: MockResponse } | { abort: true | string } | { continue: true | { headers?: Record<string, string>; method?: string; postData?: string } };
+
+export type MockHandler = (request: MockedRequest) => MockAction | undefined | Promise<MockAction | undefined>;
+
+export interface WebSocketEntry {
+  id: string;
+  url: string;
+  openedAt: number;
+  closedAt: number | null;
+  framesSent: number;
+  framesReceived: number;
+  bytesSent: number;
+  bytesReceived: number;
+  error: string | null;
+}
+
+export interface CapturedResponse {
+  requestId: string;
+  url: string;
+  status: number;
+  statusText: string;
+  /** Sensitive headers are redacted. */
+  headers: Record<string, string>;
+  fromServiceWorker: boolean;
+  /** Reads the response body. */
+  body(): Promise<Buffer>;
+  text(): Promise<string>;
+  json<T = unknown>(): Promise<T>;
+}
+
+/** Tests a URL against a {@link UrlMatch}. Strings without `*` must match the whole URL. */
+export function urlMatches(match: UrlMatch, url: string): boolean {
+  if (typeof match === 'function') return match(url);
+  if (match instanceof RegExp) {
+    match.lastIndex = 0;
+    return match.test(url);
+  }
+  return match.includes('*') ? patternMatches(match, url) : url === match;
+}
+
+function mockResponseDecision(r: MockResponse): RouteDecision {
+  const set = [r.body !== undefined, r.json !== undefined, r.path !== undefined].filter(Boolean).length;
+  if (set > 1) throw new TypeError('A mock response may set only one of body, json or path');
+  let body: string | Buffer = '';
+  let contentType = r.contentType;
+  if (r.json !== undefined) {
+    body = JSON.stringify(r.json);
+    contentType ??= 'application/json';
+  } else if (r.path !== undefined) {
+    body = readFileSync(r.path);
+    contentType ??= guessContentType(r.path);
+  } else if (r.body !== undefined) body = r.body;
+  const d: RouteDecision = { action: 'fulfill', status: r.status ?? 200, body, contentType: contentType ?? 'text/plain' };
+  if (r.headers) d.headers = r.headers;
+  return d;
+}
+
+function guessContentType(path: string): string {
+  const ext = path.toLowerCase().split('.').pop() ?? '';
+  const map: Record<string, string> = {
+    html: 'text/html',
+    htm: 'text/html',
+    json: 'application/json',
+    js: 'text/javascript',
+    mjs: 'text/javascript',
+    css: 'text/css',
+    txt: 'text/plain',
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    xml: 'application/xml',
+    csv: 'text/csv',
+    pdf: 'application/pdf',
+  };
+  return map[ext] ?? 'application/octet-stream';
+}
 
 function patternMatches(pattern: RegExp | string, url: string): boolean {
   if (pattern instanceof RegExp) return pattern.test(url);
@@ -59,6 +171,8 @@ export class NetworkMonitor {
   private readonly entries = new Map<string, NetworkEntry>();
   private readonly order: string[] = [];
   private readonly rules: BlockRule[] = [];
+  private readonly mocks: Array<{ match: UrlMatch; handler: MockHandler; remaining: number }> = [];
+  private readonly sockets = new Map<string, WebSocketEntry>();
   private readonly disposers: Array<() => void> = [];
   private routed = false;
   private policy: NetworkPolicy | null = null;
@@ -94,6 +208,38 @@ export class NetworkMonitor {
       page.on('requestfinished', (r) => {
         const e = this.entries.get(r.requestId);
         if (e && e.durationMs === null) e.durationMs = Date.now() - e.startedAt;
+      }),
+      page.on('websocket', (ws) => {
+        const id = `ws-${++this.wsCounter}`;
+        const entry: WebSocketEntry = {
+          id,
+          url: redactUrl(ws.url()),
+          openedAt: Date.now(),
+          closedAt: null,
+          framesSent: 0,
+          framesReceived: 0,
+          bytesSent: 0,
+          bytesReceived: 0,
+          error: null,
+        };
+        this.sockets.set(id, entry);
+        if (this.sockets.size > 200) this.sockets.delete(this.sockets.keys().next().value!);
+        const size = (p: string | Buffer) => (typeof p === 'string' ? Buffer.byteLength(p) : p.byteLength);
+        ws.on('framesent', (f) => {
+          entry.framesSent++;
+          entry.bytesSent += size(f.payload);
+        });
+        ws.on('framereceived', (f) => {
+          entry.framesReceived++;
+          entry.bytesReceived += size(f.payload);
+        });
+        ws.on('socketerror', (e) => {
+          entry.error = e;
+        });
+        ws.on('close', () => {
+          entry.closedAt = Date.now();
+        });
+        this.events.emit('network:websocket', { pageId: this.pageId, url: entry.url });
       }),
       page.on('requestfailed', (r) => {
         const e = this.entries.get(r.requestId);
@@ -150,13 +296,146 @@ export class NetworkMonitor {
     await this.ensureRouting();
   }
 
-  /** Removes all blocking rules. */
+  /** Removes all blocking rules. Policy enforcement and mocks stay active. */
   async clearBlocks(): Promise<void> {
     this.rules.length = 0;
-    if (this.routed) {
+    await this.releaseRoutingIfIdle();
+  }
+
+  /**
+   * Answers matching requests from `handler` (or a canned response) instead of the network.
+   * The network policy and block rules run first, so a mock never makes a blocked URL reachable.
+   * Newer mocks take precedence. Returns a function that removes the mock.
+   */
+  async mock(match: UrlMatch, handler: MockHandler | MockResponse, options: { times?: number } = {}): Promise<() => Promise<void>> {
+    const fn: MockHandler = typeof handler === 'function' ? handler : () => ({ fulfill: handler });
+    if (typeof handler !== 'function') mockResponseDecision(handler); // validate eagerly
+    const entry = { match, handler: fn, remaining: options.times ?? Infinity };
+    if (!(entry.remaining > 0)) throw new TypeError('times must be a positive number');
+    this.mocks.push(entry);
+    await this.ensureRouting();
+    return async () => {
+      const i = this.mocks.indexOf(entry);
+      if (i >= 0) this.mocks.splice(i, 1);
+      await this.releaseRoutingIfIdle();
+    };
+  }
+
+  /** Removes every mock registered with {@link mock}. */
+  async clearMocks(): Promise<void> {
+    this.mocks.length = 0;
+    await this.releaseRoutingIfIdle();
+  }
+
+  /** Number of active mocks. */
+  get mockCount(): number {
+    return this.mocks.length;
+  }
+
+  private async releaseRoutingIfIdle(): Promise<void> {
+    // Interception must stay while a policy is enforced through it (connected browsers).
+    if (this.routed && !this.policy && this.rules.length === 0 && this.mocks.length === 0) {
       await this.page.unroute();
       this.routed = false;
     }
+  }
+
+  private async applyMocks(req: RequestInfo): Promise<RouteDecision | null> {
+    for (let i = this.mocks.length - 1; i >= 0; i--) {
+      const m = this.mocks[i]!;
+      if (!urlMatches(m.match, req.url)) continue;
+      const action = await m.handler({
+        url: req.url,
+        method: req.method,
+        headers: { ...req.headers },
+        resourceType: req.resourceType,
+        isNavigation: req.isNavigation,
+        postData: req.postData ?? null,
+      });
+      if (action === undefined) continue;
+      if (--m.remaining <= 0) {
+        const at = this.mocks.indexOf(m);
+        if (at >= 0) this.mocks.splice(at, 1);
+      }
+      if ('fulfill' in action) {
+        const e = this.entries.get(req.id);
+        if (e) e.mocked = true;
+        return mockResponseDecision(action.fulfill);
+      }
+      if ('abort' in action) return { action: 'abort', errorCode: action.abort === true ? 'failed' : action.abort };
+      if (action.continue === true) return { action: 'continue' };
+      const o: NonNullable<Extract<RouteDecision, { action: 'continue' }>['overrides']> = {};
+      if (action.continue.headers) o.headers = action.continue.headers;
+      if (action.continue.method) o.method = action.continue.method;
+      if (action.continue.postData !== undefined) o.postData = action.continue.postData;
+      return { action: 'continue', overrides: o };
+    }
+    return null;
+  }
+
+  /** WebSockets opened by the page (URLs redacted; payloads are counted, not stored). */
+  webSockets(): WebSocketEntry[] {
+    return [...this.sockets.values()].map((e) => ({ ...e }));
+  }
+
+  /** Resolves with the next request whose URL matches. */
+  waitForRequest(match: UrlMatch, options: { timeout?: number; method?: string } = {}): Promise<RequestInfo> {
+    return this.waitForEvent(
+      'request',
+      (r) => urlMatches(match, r.url) && (!options.method || r.method === options.method.toUpperCase()),
+      options.timeout,
+    ).then((r) => ({ ...r, url: redactUrl(r.url), headers: redactHeaders(r.headers) }));
+  }
+
+  /** Resolves with the next response whose URL (and optionally status) matches. */
+  waitForResponse(match: UrlMatch, options: { timeout?: number; status?: number } = {}): Promise<CapturedResponse> {
+    return this.waitForEvent(
+      'response',
+      (r) => urlMatches(match, r.url) && (options.status === undefined || r.status === options.status),
+      options.timeout,
+    ).then((r: ResponseEvent) => {
+      const body = async () => {
+        if (!r.body) throw new Error('Response bodies are not available for this engine adapter');
+        return r.body();
+      };
+      return {
+        requestId: r.requestId,
+        url: redactUrl(r.url),
+        status: r.status,
+        statusText: r.statusText,
+        headers: redactHeaders(r.headers),
+        fromServiceWorker: r.fromServiceWorker,
+        body,
+        text: async () => (await body()).toString('utf8'),
+        json: async <T>() => JSON.parse((await body()).toString('utf8')) as T,
+      };
+    });
+  }
+
+  private waitForEvent<K extends 'request' | 'response'>(
+    event: K,
+    test: (payload: K extends 'request' ? RequestInfo : ResponseEvent) => boolean,
+    timeout = 30_000,
+  ): Promise<K extends 'request' ? RequestInfo : ResponseEvent> {
+    type P = K extends 'request' ? RequestInfo : ResponseEvent;
+    return new Promise<P>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new TimeoutError(`No matching ${event} within ${timeout}ms`, { details: { timeout } }));
+      }, timeout);
+      const off = this.page.on(event, ((payload: P) => {
+        let ok = false;
+        try {
+          ok = test(payload);
+        } catch {
+          ok = false;
+        }
+        if (!ok) return;
+        clearTimeout(timer);
+        off();
+        resolve(payload);
+      }) as never);
+    });
   }
 
   private async ensureRouting(): Promise<void> {
@@ -188,7 +467,7 @@ export class NetworkMonitor {
           return { action: 'abort', errorCode: 'blockedbyclient' };
         }
       }
-      return { action: 'continue' };
+      return (await this.applyMocks(req)) ?? { action: 'continue' };
     });
   }
 

@@ -86,7 +86,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, origin: string)
   const url = new URL(req.url ?? '/', origin);
   const path = url.pathname;
   if (path === '/redirect') {
-    res.writeHead(302, { location: url.searchParams.get('to') ?? '/' }).end();
+    const code = Number(url.searchParams.get('code') ?? 302);
+    res.writeHead([301, 302, 303, 307, 308].includes(code) ? code : 302, { location: url.searchParams.get('to') ?? '/' }).end();
+    return;
+  }
+  if (path === '/api/echo') {
+    // JSON echo for API-client tests: method, path, query, selected headers and body.
+    const body = (await readBody(req)).toString('utf8');
+    const pick = ['authorization', 'cookie', 'content-type', 'x-test', 'user-agent'];
+    const headers = Object.fromEntries(pick.filter((h) => req.headers[h] !== undefined).map((h) => [h, String(req.headers[h])]));
+    const extra: Record<string, string> = { 'content-type': TYPES['.json']! };
+    if (url.searchParams.get('setCookie')) extra['set-cookie'] = `fixture=${encodeURIComponent(url.searchParams.get('setCookie')!)}; Path=/`;
+    res.writeHead(200, extra).end(JSON.stringify({ method: req.method, path, query: Object.fromEntries(url.searchParams), headers, body }));
     return;
   }
   if (path === '/redirect-external') {

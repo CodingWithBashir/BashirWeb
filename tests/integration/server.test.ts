@@ -2,10 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AmbiguousElementError, BashirWeb, startServer, type BashirWebServer } from 'bashirweb';
+import { AmbiguousElementError, BashirWeb, ValidationError, by, startServer, type BashirWebServer } from 'bashirweb';
+
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.ts';
 
 const TOKEN_A = 'test-token-aaaaaaaaaaaaaaaa';
+// The server reads BASHIRWEB_BROWSER like any runtime (CI runs this suite per engine).
+const engine = process.env['BASHIRWEB_BROWSER'] ?? 'chromium';
 const TOKEN_B = 'test-token-bbbbbbbbbbbbbbbb';
 let fx: FixtureServer;
 let server: BashirWebServer;
@@ -72,6 +75,38 @@ describe('hosted server', () => {
     const md = await page.extract({ format: 'markdown' });
     expect(md).toContain('Account forms');
     expect(await page.url()).toBe(`${fx.url}/forms.html`);
+    await page.close();
+    await bw.shutdown();
+  });
+
+  it('exposes element state, accessibility snapshots, emulation and PDF remotely', async () => {
+    const bw = await client().initialize();
+    const page = await bw.open(`${fx.url}/features.html`);
+    expect(await page.count('.item')).toBe(3);
+    expect(await page.isVisible('#hidden-note')).toBe(false);
+    expect(await page.isDisabled('#locked')).toBe(true);
+    expect(await page.inputValue(by.label('Name'))).toBe('Ada');
+    expect(await page.innerText('.item', { index: 2 })).toBe('Gamma');
+    expect(await page.getAttribute('#locked', 'value')).toBe('fixed');
+    expect(await page.allTextContents('.item')).toEqual(['Alpha', 'Beta', 'Gamma']);
+    await expect(page.innerText('.item')).rejects.toBeInstanceOf(AmbiguousElementError);
+    expect((await page.setChecked('#agree', true)).success).toBe(true);
+    expect(await page.isChecked('#agree')).toBe(true);
+    expect((await page.clear('#name')).success).toBe(true);
+    expect(await page.inputValue('#name')).toBe('');
+    const snap = await page.ariaSnapshot({ mode: 'ai' });
+    const ref = /button "Count 0" \[ref=((?:f\d+)?e\d+)\]/.exec(snap)?.[1];
+    expect(ref).toBeTruthy();
+    await page.click(by.ref(ref!));
+    expect(await page.innerText('#counter')).toBe('Count 1');
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.isVisible('#screen-only')).toBe(false);
+    await page.setViewport({ width: 600, height: 500 });
+    if (engine === 'chromium') {
+      const pdf = await page.pdf({ format: 'A5' });
+      expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(pdf.bytes).toBe(pdf.buffer.length);
+    } else await expect(page.pdf()).rejects.toBeInstanceOf(ValidationError);
     await page.close();
     await bw.shutdown();
   });

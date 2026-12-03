@@ -1,5 +1,9 @@
 import { BrowserConnectionError, RuntimeError, createId } from '@bashirweb/core';
-import type { BrowserAdapter, ContextOptions, EngineName, StorageState } from './adapter/types.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { ValidationError } from '@bashirweb/core';
+import type { BrowserAdapter, BrowserContextAdapter, ContextOptions, DeviceDescriptor, EngineName, StorageState } from './adapter/types.js';
+import { artifactsDir } from './context.js';
 import { BashirContext } from './context.js';
 import type { BashirPage } from './page.js';
 import type { BrowserServices } from './types.js';
@@ -7,6 +11,11 @@ import type { BrowserServices } from './types.js';
 export interface NewContextOptions extends Omit<ContextOptions, 'storageState'> {
   /** Restore cookies/localStorage from a previous `storageState()` (or a file path). */
   storageState?: StorageState;
+  /**
+   * Emulate a device: a descriptor from `browsers.devices()` (or `device(name)`). Explicit options
+   * such as `viewport` override the descriptor's values.
+   */
+  device?: DeviceDescriptor;
 }
 
 /** A launched (or connected) browser process. */
@@ -50,18 +59,74 @@ export class BashirBrowser {
     const max = this.services.config.browser.maxContexts;
     if (this.contextSet.size >= max) throw new RuntimeError(`Context limit reached (${max}). Close unused contexts or raise browser.maxContexts.`);
     const cfg = this.services.config.browser;
+    const { device, ...rest } = options;
+    const fromDevice: ContextOptions = {};
+    if (device) {
+      fromDevice.viewport = device.viewport;
+      fromDevice.userAgent = device.userAgent;
+      fromDevice.deviceScaleFactor = device.deviceScaleFactor;
+      fromDevice.isMobile = device.isMobile;
+      fromDevice.hasTouch = device.hasTouch;
+      if (device.screen) fromDevice.screen = device.screen;
+      if (device.isMobile && this.engine === 'firefox') throw new ValidationError(`Device "${device.name}" uses isMobile, which Firefox does not support`);
+    }
     const opts: ContextOptions = {
       viewport: cfg.viewport,
       deviceScaleFactor: cfg.deviceScaleFactor,
       acceptDownloads: this.services.config.security.downloads.enabled,
-      ...options,
+      ...fromDevice,
+      ...rest,
     };
+    if (opts.recordVideo) mkdirSync(opts.recordVideo.dir, { recursive: true });
     if (cfg.userAgent && !opts.userAgent) opts.userAgent = cfg.userAgent;
     if (cfg.locale && !opts.locale) opts.locale = cfg.locale;
     const adapter = await this.adapter.newContext(opts);
     const ctx = new BashirContext(adapter, this, this.services);
     this.contextSet.add(ctx);
     return ctx;
+  }
+
+  /** @internal Wraps the single context of a persistent-profile browser. */
+  adoptContext(adapter: BrowserContextAdapter): BashirContext {
+    const ctx = new BashirContext(adapter, this, this.services);
+    this.contextSet.add(ctx);
+    this.defaultContext = ctx;
+    for (const p of adapter.pages()) ctx.wrapExistingPage(p);
+    return ctx;
+  }
+
+  /** True when Chromium performance tracing (`startPerformanceTrace`) is available. */
+  get supportsPerformanceTracing(): boolean {
+    return this.adapter.performanceTracing !== null;
+  }
+
+  private perfTraceActive = false;
+
+  /**
+   * Starts Chromium performance tracing (Chrome DevTools "Performance" format), optionally focused
+   * on one page. Open the output in chrome://tracing or the DevTools Performance panel.
+   */
+  async startPerformanceTrace(options: { page?: BashirPage; screenshots?: boolean; categories?: string[] } = {}): Promise<void> {
+    const t = this.adapter.performanceTracing;
+    if (!t) throw new ValidationError('Performance tracing is only available in Chromium');
+    if (this.perfTraceActive) throw new ValidationError('A performance trace is already running');
+    const o: { screenshots?: boolean; categories?: string[] } = {};
+    if (options.screenshots !== undefined) o.screenshots = options.screenshots;
+    if (options.categories) o.categories = options.categories;
+    await t.start(options.page?.adapter ?? null, o);
+    this.perfTraceActive = true;
+  }
+
+  /** Stops the performance trace and writes the JSON (default: under `<dataDir>/artifacts/traces`). */
+  async stopPerformanceTrace(options: { path?: string } = {}): Promise<{ path: string; bytes: number }> {
+    const t = this.adapter.performanceTracing;
+    if (!t || !this.perfTraceActive) throw new ValidationError('No performance trace is running');
+    this.perfTraceActive = false;
+    const data = await t.stop();
+    const out = options.path ?? join(artifactsDir(this.services, 'traces'), `${createId('perf')}.json`);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, data);
+    return { path: out, bytes: data.byteLength };
   }
 
   /** Opens a new tab in the browser's default context (tabs share cookies, like a normal browser window). */

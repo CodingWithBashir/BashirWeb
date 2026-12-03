@@ -24,6 +24,13 @@ function opts(args: Args): Args {
   return o;
 }
 
+function query(args: Args): { index?: number } {
+  const i = args['index'];
+  if (i === undefined) return {};
+  if (typeof i !== 'number' || !Number.isInteger(i) || i < 0) throw new ValidationError('"index" must be a non-negative integer');
+  return { index: i };
+}
+
 function values(args: Args): string | string[] {
   const v = args['value'] ?? args['values'];
   if (typeof v === 'string' || (Array.isArray(v) && v.every((x) => typeof x === 'string'))) return v as string | string[];
@@ -63,6 +70,37 @@ export const PAGE_ACTIONS: Record<string, (page: BashirPage, args: Args) => Prom
     const { buffer, ...meta } = shot;
     return { ...meta, data: buffer.toString('base64') };
   },
+  pdf: async (p, a) => {
+    // Paths refer to the server's filesystem: never honoured remotely; the PDF is returned inline.
+    const { path: _ignored, ...o } = opts(a);
+    const r = await p.pdf(o);
+    return { bytes: r.bytes, url: r.url, data: r.buffer.toString('base64') };
+  },
+  ariaSnapshot: (p, a) => p.ariaSnapshot(opts(a)),
+  count: (p, a) => p.count(s(a, 'selector')),
+  isVisible: (p, a) => p.isVisible(s(a, 'selector'), query(a)),
+  isHidden: (p, a) => p.isHidden(s(a, 'selector'), query(a)),
+  isEnabled: (p, a) => p.isEnabled(s(a, 'selector'), query(a)),
+  isDisabled: (p, a) => p.isDisabled(s(a, 'selector'), query(a)),
+  isEditable: (p, a) => p.isEditable(s(a, 'selector'), query(a)),
+  isChecked: (p, a) => p.isChecked(s(a, 'selector'), query(a)),
+  inputValue: (p, a) => p.inputValue(s(a, 'selector'), query(a)),
+  innerText: (p, a) => p.innerText(s(a, 'selector'), query(a)),
+  innerHTML: (p, a) => p.innerHTML(s(a, 'selector'), query(a)),
+  getAttribute: (p, a) => p.getAttribute(s(a, 'selector'), s(a, 'name'), query(a)),
+  allTextContents: (p, a) => p.allTextContents(s(a, 'selector')),
+  clear: (p, a) => p.clear(s(a, 'selector'), opts(a)),
+  setChecked: (p, a) => {
+    if (typeof a['checked'] !== 'boolean') throw new ValidationError('"checked" must be a boolean');
+    return p.setChecked(s(a, 'selector'), a['checked'], opts(a));
+  },
+  emulateMedia: (p, a) => p.emulateMedia(opts(a)),
+  setViewport: (p, a) => {
+    const w = a['width'];
+    const h = a['height'];
+    if (typeof w !== 'number' || typeof h !== 'number') throw new ValidationError('"width" and "height" must be numbers');
+    return p.setViewport({ width: w, height: h });
+  },
   'smart.find': (p, a) => p.smart.find(target(a), opts(a)),
   'smart.findAll': (p, a) => p.smart.findAll(target(a), opts(a)),
   'smart.diagnose': (p, a) => p.smart.diagnose(target(a)),
@@ -86,6 +124,7 @@ export const PAGE_ACTIONS: Record<string, (page: BashirPage, args: Args) => Prom
   'visual.getBoundingBox': (p, a) => p.visual.getBoundingBox(s(a, 'selector')),
   'network.summary': async (p) => p.network.summary(),
   'network.list': async (p, a) => p.network.list(opts(a)),
+  'network.webSockets': async (p) => p.network.webSockets(),
 };
 
 export const PAGE_ACTION_NAMES = Object.keys(PAGE_ACTIONS);

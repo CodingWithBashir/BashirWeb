@@ -34,6 +34,29 @@ export interface LaunchOptions {
   downloadsPath?: string;
 }
 
+export interface Geolocation {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+}
+
+export interface HttpCredentials {
+  username: string;
+  password: string;
+  /** Only send the credentials to this origin (recommended). */
+  origin?: string;
+  /** 'always' sends them preemptively; 'unauthorized' (default) only after a 401 challenge. */
+  send?: 'always' | 'unauthorized';
+}
+
+export interface MediaEmulation {
+  media?: 'screen' | 'print' | null;
+  colorScheme?: 'light' | 'dark' | 'no-preference' | null;
+  reducedMotion?: 'reduce' | 'no-preference' | null;
+  forcedColors?: 'active' | 'none' | null;
+  contrast?: 'more' | 'no-preference' | null;
+}
+
 export interface ContextOptions {
   viewport?: Viewport | null;
   deviceScaleFactor?: number;
@@ -49,6 +72,168 @@ export interface ContextOptions {
   permissions?: string[];
   extraHTTPHeaders?: Record<string, string>;
   colorScheme?: 'light' | 'dark' | 'no-preference';
+  reducedMotion?: 'reduce' | 'no-preference';
+  forcedColors?: 'active' | 'none';
+  contrast?: 'more' | 'no-preference';
+  screen?: Viewport;
+  geolocation?: Geolocation;
+  offline?: boolean;
+  httpCredentials?: HttpCredentials;
+  /** Absolute directory for page videos (WebM). */
+  recordVideo?: { dir: string; size?: Viewport };
+  serviceWorkers?: 'allow' | 'block';
+  bypassCSP?: boolean;
+}
+
+/** A device descriptor (viewport, user agent, scale, touch) as shipped by the engine. */
+export interface DeviceDescriptor {
+  name: string;
+  userAgent: string;
+  viewport: Viewport;
+  screen?: Viewport;
+  deviceScaleFactor: number;
+  isMobile: boolean;
+  hasTouch: boolean;
+  defaultBrowserType: EngineName;
+}
+
+export interface PdfOptions {
+  format?: string;
+  width?: string | number;
+  height?: string | number;
+  landscape?: boolean;
+  scale?: number;
+  printBackground?: boolean;
+  pageRanges?: string;
+  margin?: { top?: string | number; right?: string | number; bottom?: string | number; left?: string | number };
+  displayHeaderFooter?: boolean;
+  headerTemplate?: string;
+  footerTemplate?: string;
+  preferCSSPageSize?: boolean;
+  outline?: boolean;
+  tagged?: boolean;
+}
+
+export interface AriaSnapshotOptions {
+  /** 'ai' adds [ref=eN] markers that can be targeted with the selector `aria-ref=eN`. */
+  mode?: 'default' | 'ai';
+  depth?: number;
+  timeout?: number;
+}
+
+export interface ClockAdapter {
+  install(options?: { time?: number | string | Date }): Promise<void>;
+  fastForward(ticks: number | string): Promise<void>;
+  runFor(ticks: number | string): Promise<void>;
+  pauseAt(time: number | string | Date): Promise<void>;
+  resume(): Promise<void>;
+  setFixedTime(time: number | string | Date): Promise<void>;
+  setSystemTime(time: number | string | Date): Promise<void>;
+}
+
+export interface VideoAdapter {
+  path(): Promise<string>;
+  saveAs(path: string): Promise<void>;
+  delete(): Promise<void>;
+}
+
+export interface ScreencastFrame {
+  data: Buffer;
+  timestamp: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+export interface ScreencastOptions {
+  /** Write a WebM recording to this absolute path. */
+  path?: string;
+  onFrame?: (frame: ScreencastFrame) => void | Promise<void>;
+  size?: Viewport;
+  quality?: number;
+  fps?: number;
+}
+
+export interface JSCoverageEntry {
+  url: string;
+  scriptId: string;
+  source?: string;
+  functions: Array<{ functionName: string; isBlockCoverage: boolean; ranges: Array<{ startOffset: number; endOffset: number; count: number }> }>;
+}
+
+export interface CSSCoverageEntry {
+  url: string;
+  text?: string;
+  ranges: Array<{ start: number; end: number }>;
+}
+
+export interface CoverageAdapter {
+  startJSCoverage(options?: { resetOnNavigation?: boolean; reportAnonymousScripts?: boolean }): Promise<void>;
+  stopJSCoverage(): Promise<JSCoverageEntry[]>;
+  startCSSCoverage(options?: { resetOnNavigation?: boolean }): Promise<void>;
+  stopCSSCoverage(): Promise<CSSCoverageEntry[]>;
+}
+
+export interface FileChooserAdapter {
+  isMultiple(): boolean;
+  setFiles(files: string[], options?: { timeout?: number }): Promise<void>;
+}
+
+/** A WebSocket opened by the page (observation only). */
+export interface WebSocketAdapter {
+  url(): string;
+  isClosed(): boolean;
+  on(event: 'framesent' | 'framereceived', listener: (frame: { payload: string | Buffer }) => void): void;
+  on(event: 'close', listener: () => void): void;
+  on(event: 'socketerror', listener: (error: string) => void): void;
+}
+
+/** A mocked WebSocket connection: the page talks to this handler instead of a server. */
+export interface MockWebSocketConnection {
+  readonly url: string;
+  send(message: string | Buffer): void;
+  close(options?: { code?: number; reason?: string }): Promise<void>;
+  onMessage(handler: (message: string | Buffer) => void): void;
+  onClose(handler: (code: number | undefined, reason: string | undefined) => void): void;
+}
+
+export interface TracingStartOptions {
+  name?: string;
+  title?: string;
+  screenshots?: boolean;
+  snapshots?: boolean;
+  sources?: boolean;
+}
+
+export interface HarStartOptions {
+  content?: 'omit' | 'embed' | 'attach';
+  mode?: 'full' | 'minimal';
+  urlFilter?: string | RegExp;
+}
+
+export interface HarReplayOptions {
+  /** Only serve requests matching this glob or RegExp from the HAR. */
+  url?: string | RegExp;
+  /** 'abort' (default) fails requests missing from the HAR; 'fallback' sends them to the network. */
+  notFound?: 'abort' | 'fallback';
+  /** Record missing requests into the HAR instead of serving from it. */
+  update?: boolean;
+}
+
+/** HTTP client sharing nothing with the page; used for policy-enforced API requests. */
+export interface ApiRequestAdapter {
+  fetch(
+    url: string,
+    options: {
+      method: string;
+      headers?: Record<string, string>;
+      data?: string | Buffer;
+      timeout?: number;
+      maxRedirects?: number;
+      ignoreHTTPSErrors?: boolean;
+    },
+  ): Promise<{ url: string; status: number; statusText: string; headers: Record<string, string>; body: Buffer }>;
+  storageState(): Promise<StorageState>;
+  dispose(): Promise<void>;
 }
 
 export interface Cookie {
@@ -75,6 +260,14 @@ export interface ScreenshotOptions {
   omitBackground?: boolean;
   animations?: 'disabled' | 'allow';
   timeout?: number;
+  /** Elements painted over with `maskColor` (default pink) before capture. */
+  mask?: LocatorAdapter[];
+  maskColor?: string;
+  caret?: 'hide' | 'initial';
+  /** `css` captures one pixel per CSS pixel regardless of device scale factor. */
+  scale?: 'css' | 'device';
+  /** Extra CSS applied only while capturing. */
+  style?: string;
 }
 
 export interface ResponseInfo {
@@ -88,6 +281,8 @@ export interface ResponseInfo {
 
 export interface RequestInfo {
   id: string;
+  /** Request body as text (null when there is none or it is binary). Only populated for intercepted requests. */
+  postData?: string | null;
   url: string;
   method: string;
   resourceType: string;
@@ -108,6 +303,8 @@ export interface ResponseEvent {
   /** Timing in ms relative to request start; -1 when unavailable. */
   timing: { responseStart: number; responseEnd: number };
   remoteAddress: string | null;
+  /** Reads the response body (fails for redirects and for bodies that are no longer available). */
+  body?: () => Promise<Buffer>;
 }
 
 export interface RequestFailedEvent {
@@ -140,7 +337,9 @@ export interface DownloadAdapter {
 }
 
 export type RouteDecision =
-  { action: 'continue' } | { action: 'abort'; errorCode?: string } | { action: 'fulfill'; status: number; body: string; contentType?: string };
+  | { action: 'continue'; overrides?: { headers?: Record<string, string>; method?: string; postData?: string | Buffer } }
+  | { action: 'abort'; errorCode?: string }
+  | { action: 'fulfill'; status: number; body: string | Buffer; contentType?: string; headers?: Record<string, string> };
 export type RouteHandler = (request: RequestInfo) => RouteDecision | Promise<RouteDecision>;
 
 export interface ElementState {
@@ -178,7 +377,7 @@ export interface LocatorAdapter {
   dragTo(target: LocatorAdapter, options?: { timeout?: number }): Promise<void>;
   scrollIntoView(options?: { timeout?: number }): Promise<void>;
   boundingBox(options?: { timeout?: number }): Promise<BoundingBox | null>;
-  screenshot(options?: { type?: 'png' | 'jpeg'; timeout?: number }): Promise<Buffer>;
+  screenshot(options?: Omit<ScreenshotOptions, 'fullPage' | 'clip'>): Promise<Buffer>;
   textContent(options?: { timeout?: number }): Promise<string | null>;
   innerText(options?: { timeout?: number }): Promise<string>;
   inputValue(options?: { timeout?: number }): Promise<string>;
@@ -186,6 +385,22 @@ export interface LocatorAdapter {
   state(): Promise<ElementState>;
   waitFor(options?: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number }): Promise<void>;
   evaluate<R, A>(fn: (element: Element, arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  evaluateAll<R, A>(fn: (elements: Element[], arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  /** Sub-locator: `selector` is resolved inside the matched element(s). */
+  locator(selector: string): LocatorAdapter;
+  clear(options?: { timeout?: number }): Promise<void>;
+  pressSequentially(text: string, options?: { delay?: number; timeout?: number }): Promise<void>;
+  selectText(options?: { timeout?: number }): Promise<void>;
+  setChecked(checked: boolean, options?: { timeout?: number }): Promise<void>;
+  blur(options?: { timeout?: number }): Promise<void>;
+  dispatchEvent(type: string, eventInit?: Record<string, unknown>, options?: { timeout?: number }): Promise<void>;
+  highlight(): Promise<void>;
+  innerHTML(options?: { timeout?: number }): Promise<string>;
+  allInnerTexts(): Promise<string[]>;
+  allTextContents(): Promise<string[]>;
+  ariaSnapshot(options?: { timeout?: number }): Promise<string>;
+  /** Simulates dropping files and/or data (by MIME type) onto the element. */
+  drop(payload: { files?: string[]; data?: Record<string, string> }, options?: { timeout?: number }): Promise<void>;
 }
 
 /** A document context (main frame or iframe). */
@@ -213,6 +428,9 @@ export interface PageAdapterEvents {
   popup: PageAdapter;
   console: ConsoleMessage;
   pageerror: { message: string };
+  websocket: WebSocketAdapter;
+  filechooser: FileChooserAdapter;
+  worker: { url: string };
   load: Record<string, never>;
   domcontentloaded: Record<string, never>;
   close: Record<string, never>;
@@ -246,6 +464,7 @@ export interface PageAdapter {
     down(options?: { button?: 'left' | 'right' | 'middle' }): Promise<void>;
     up(options?: { button?: 'left' | 'right' | 'middle' }): Promise<void>;
     wheel(deltaX: number, deltaY: number): Promise<void>;
+    dblclick(x: number, y: number, options?: { button?: 'left' | 'right' | 'middle' }): Promise<void>;
   };
   keyboard: {
     press(key: string, options?: { delay?: number }): Promise<void>;
@@ -263,6 +482,31 @@ export interface PageAdapter {
    */
   routeWebSockets?(handler: (url: string) => Promise<boolean>): Promise<void>;
   bringToFront(): Promise<void>;
+  pdf(options?: PdfOptions): Promise<Buffer>;
+  emulateMedia(options: MediaEmulation): Promise<void>;
+  ariaSnapshot(options?: AriaSnapshotOptions): Promise<string>;
+  setExtraHTTPHeaders(headers: Record<string, string>): Promise<void>;
+  addInitScript(script: string): Promise<void>;
+  addScriptTag(options: { content?: string; url?: string; type?: string }): Promise<void>;
+  addStyleTag(options: { content?: string; url?: string }): Promise<void>;
+  exposeFunction(name: string, fn: (...args: unknown[]) => unknown): Promise<void>;
+  readonly clock: ClockAdapter;
+  /** Null unless the context records video. */
+  video(): VideoAdapter | null;
+  startScreencast(options: ScreencastOptions): Promise<void>;
+  stopScreencast(): Promise<void>;
+  /** Chromium only; null on other engines. */
+  readonly coverage: CoverageAdapter | null;
+  workers(): Array<{ url: string }>;
+  /** Runs `handler` whenever an element matching `selector` (e.g. a cookie banner) blocks an action. */
+  addLocatorHandler(selector: string, handler: () => Promise<void>, options?: { times?: number; noWaitAfter?: boolean }): Promise<void>;
+  removeLocatorHandler(selector: string): Promise<void>;
+  routeFromHAR(path: string, options?: HarReplayOptions): Promise<void>;
+  /** Mocks WebSockets whose URL matches; the handler replaces the server. Returns an unroute function. */
+  mockWebSocket(match: (url: string) => boolean, handler: (ws: MockWebSocketConnection) => void): Promise<() => Promise<void>>;
+  requestGC(): Promise<void>;
+  /** Opens the Playwright Inspector and pauses (headed mode only). */
+  pause(): Promise<void>;
   setDefaultTimeout(ms: number): void;
   close(): Promise<void>;
   isClosed(): boolean;
@@ -279,7 +523,24 @@ export interface BrowserContextAdapter {
   clearCookies(): Promise<void>;
   storageState(): Promise<StorageState>;
   grantPermissions(permissions: string[], origin?: string): Promise<void>;
+  clearPermissions(): Promise<void>;
   setOffline(offline: boolean): Promise<void>;
+  setGeolocation(geolocation: Geolocation | null): Promise<void>;
+  setExtraHTTPHeaders(headers: Record<string, string>): Promise<void>;
+  setStorageState(state: StorageState): Promise<void>;
+  addInitScript(script: string): Promise<void>;
+  exposeFunction(name: string, fn: (...args: unknown[]) => unknown): Promise<void>;
+  routeFromHAR(path: string, options?: HarReplayOptions): Promise<void>;
+  tracing: {
+    start(options?: TracingStartOptions): Promise<void>;
+    startChunk(options?: { name?: string; title?: string }): Promise<void>;
+    stopChunk(path?: string): Promise<void>;
+    stop(path?: string): Promise<void>;
+    group(name: string): Promise<void>;
+    groupEnd(): Promise<void>;
+    startHar(path: string, options?: HarStartOptions): Promise<void>;
+    stopHar(): Promise<void>;
+  };
   route(handler: RouteHandler): Promise<void>;
   onPage(listener: (page: PageAdapter) => void): () => void;
   close(): Promise<void>;
@@ -296,6 +557,11 @@ export interface BrowserAdapter {
   close(): Promise<void>;
   /** OS process id when known (local launches). */
   pid(): number | null;
+  /** Chromium performance tracing (Chrome trace-event JSON). Null on other engines. */
+  readonly performanceTracing: {
+    start(page: PageAdapter | null, options?: { screenshots?: boolean; categories?: string[] }): Promise<void>;
+    stop(): Promise<Buffer>;
+  } | null;
 }
 
 /** Factory responsible for launching or connecting browsers for an engine implementation. */
@@ -306,4 +572,20 @@ export interface BrowserEngineAdapter {
   connect(endpoint: string, options: { engine: EngineName; timeout?: number; headers?: Record<string, string> }): Promise<BrowserAdapter>;
   /** Returns the default executable path for an engine, if the engine is installed. */
   executablePath(engine: EngineName): string | null;
+  /**
+   * Launches a browser with a persistent profile directory. The returned browser has exactly one
+   * context (the profile); `newContext` is not available on it.
+   */
+  launchPersistent(
+    options: LaunchOptions & { userDataDir: string; context: ContextOptions },
+  ): Promise<{ browser: BrowserAdapter; context: BrowserContextAdapter }>;
+  /** Device descriptors known to the engine (e.g. "iPhone 13", "Pixel 7"). */
+  devices(): DeviceDescriptor[];
+  /** A standalone HTTP client routed through `proxy` (the egress proxy). */
+  newApiRequest(options: {
+    proxy?: LaunchOptions['proxy'];
+    storageState?: StorageState;
+    userAgent?: string;
+    extraHTTPHeaders?: Record<string, string>;
+  }): Promise<ApiRequestAdapter>;
 }

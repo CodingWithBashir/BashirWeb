@@ -23,7 +23,7 @@ Commands:
   extract <url> [--format markdown|text|html|json] [--render]
   browser list                           List detected browser engines
   browser launch [url] [--engine e] [--headed]   Launch a browser and keep it open until Ctrl+C
-  browser install [engine...] [--with-deps]      Download browsers for the bundled Playwright version
+  browser install [engine...] [--with-deps]      Download browsers (and ffmpeg, for video) for the bundled Playwright
   workflow validate <file>               Validate a workflow JSON file
   workflow run <file|id> [--input k=v]...        Run a workflow
   workflow list | workflow history       List saved workflows / recent runs
@@ -284,8 +284,8 @@ async function main(argv: string[]): Promise<number> {
         const { playwrightCliPath } = await import('@bashirweb/browser');
         const { spawnSync } = await import('node:child_process');
         const engines = rest.length ? rest : ['chromium'];
-        const bad = engines.filter((e) => !['chromium', 'firefox', 'webkit'].includes(e));
-        if (bad.length) throw new Error(`Unknown engine(s): ${bad.join(', ')} (expected chromium, firefox or webkit)`);
+        const bad = engines.filter((e) => !['chromium', 'firefox', 'webkit', 'ffmpeg'].includes(e));
+        if (bad.length) throw new Error(`Unknown engine(s): ${bad.join(', ')} (expected chromium, firefox, webkit or ffmpeg)`);
         const r = spawnSync(process.execPath, [playwrightCliPath(), 'install', ...(values['with-deps'] ? ['--with-deps'] : []), ...engines], {
           stdio: 'inherit',
         });

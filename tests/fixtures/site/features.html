@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Feature Playground</title>
+    <style>
+      #hidden-note { display: none; }
+      @media print { .screen-only { display: none; } }
+      @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } }
+      #overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; }
+      #overlay[hidden] { display: none; }
+      #drop-zone { width: 200px; height: 80px; border: 2px dashed #888; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Feature Playground</h1>
+      <p class="screen-only" id="screen-only">Visible on screen only</p>
+      <p id="hidden-note">Hidden note</p>
+      <label>Name <input id="name" name="name" value="Ada" /></label>
+      <label>Locked <input id="locked" value="fixed" disabled /></label>
+      <label>Readonly <input id="readonly" value="ro" readonly /></label>
+      <label><input type="checkbox" id="agree" /> I agree</label>
+      <ul id="items">
+        <li class="item">Alpha</li>
+        <li class="item">Beta</li>
+        <li class="item">Gamma</li>
+      </ul>
+      <button type="button" id="choose">Choose files</button>
+      <input type="file" id="picker" multiple hidden />
+      <p id="chosen">none</p>
+      <div id="drop-zone" aria-label="Drop zone">Drop here</div>
+      <p id="dropped">none</p>
+      <button type="button" id="load-data">Load data</button>
+      <p id="data-status">idle</p>
+      <button type="button" id="open-overlay">Open overlay</button>
+      <button type="button" id="counter">Count 0</button>
+      <p id="clock-out">-</p>
+      <p id="geo-out">-</p>
+      <p id="ws-out">-</p>
+      <p id="events-out">-</p>
+    </main>
+    <div id="overlay" hidden role="dialog" aria-label="Newsletter">
+      <div><p>Subscribe to our newsletter?</p><button type="button" id="close-overlay">No thanks</button></div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      $('choose').addEventListener('click', () => $('picker').click());
+      $('picker').addEventListener('change', (e) => {
+        $('chosen').textContent = [...e.target.files].map((f) => f.name).join(',');
+      });
+      $('drop-zone').addEventListener('dragover', (e) => e.preventDefault());
+      $('drop-zone').addEventListener('drop', (e) => {
+        e.preventDefault();
+        const files = [...e.dataTransfer.files].map((f) => f.name);
+        $('dropped').textContent = files.length ? files.join(',') : e.dataTransfer.getData('text/plain');
+      });
+      $('load-data').addEventListener('click', async () => {
+        $('data-status').textContent = 'loading';
+        try {
+          const r = await fetch('/api/data.json');
+          const j = await r.json();
+          $('data-status').textContent = 'loaded:' + j.message;
+        } catch (err) {
+          $('data-status').textContent = 'failed';
+        }
+      });
+      $('open-overlay').addEventListener('click', () => {
+        $('overlay').hidden = false;
+      });
+      $('close-overlay').addEventListener('click', () => {
+        $('overlay').hidden = true;
+      });
+      let n = 0;
+      $('counter').addEventListener('click', () => {
+        n += 1;
+        $('counter').textContent = 'Count ' + n;
+      });
+      $('counter').addEventListener('custom-ping', (e) => {
+        $('events-out').textContent = 'ping:' + (e.detail ?? '');
+      });
+      window.startTimer = () => {
+        $('clock-out').textContent = 'waiting';
+        setTimeout(() => {
+          $('clock-out').textContent = 'fired at ' + new Date().toISOString();
+        }, 60000);
+      };
+      window.readGeo = () =>
+        new Promise((resolve) =>
+          navigator.geolocation.getCurrentPosition(
+            (p) => {
+              $('geo-out').textContent = p.coords.latitude + ',' + p.coords.longitude;
+              resolve(true);
+            },
+            (err) => {
+              $('geo-out').textContent = 'error:' + err.code;
+              resolve(false);
+            },
+          ),
+        );
+      window.openSocket = (url) => {
+        const ws = new WebSocket(url);
+        ws.onopen = () => ws.send('hello');
+        ws.onmessage = (e) => {
+          $('ws-out').textContent = 'got:' + e.data;
+        };
+        ws.onerror = () => {
+          $('ws-out').textContent = 'error';
+        };
+      };
+    </script>
+  </body>
+</html>

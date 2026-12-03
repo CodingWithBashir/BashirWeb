@@ -23,6 +23,14 @@ const TARGET: JsonSchema = {
   description: 'Element description, e.g. "Sign in button", "Email field", or { text, role, within, index }.',
 };
 
+const REF: JsonSchema = { type: 'string', pattern: '^(?:f[0-9]+)?e[0-9]+$', description: 'Element ref from browser_snapshot, e.g. "e12" or "f1e12".' };
+
+/** Selector for a snapshot ref, or the raw selector. */
+function selectorOf(args: { ref?: string; selector?: string }): string | undefined {
+  if (args.ref) return `aria-ref=${args.ref}`;
+  return args.selector;
+}
+
 /** Per-owner browser state for agent tools: one isolated session and an active tab. */
 class AgentBrowserState {
   private readonly states = new Map<string, { session: BrowserSession; active: BashirPage | null }>();
@@ -112,24 +120,46 @@ export function createAgentTools(runtime: LocalRuntime): ToolRegistry {
         return { data: { ...nav, title: await p.title() } };
       },
     }),
-    defineTool<{ target?: Target; selector?: string }>({
-      name: 'browser_click',
+    defineTool<{ mode?: 'ai' | 'default'; selector?: string; depth?: number }>({
+      name: 'browser_snapshot',
       description:
-        'Click an element identified by description (smart, deterministic) or CSS selector. Ambiguous descriptions return an error listing candidates; consequential actions require approval.',
-      inputSchema: { type: 'object', properties: { target: TARGET, selector: { type: 'string', minLength: 1 } }, additionalProperties: false },
+        'Accessibility snapshot of the current page as YAML (roles, names, states). In the default "ai" mode interactive nodes carry [ref=eN] markers usable as `ref` in browser_click, browser_fill and browser_select.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: ['ai', 'default'] },
+          selector: { type: 'string', minLength: 1 },
+          depth: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true },
       async handler(args, ctx) {
         const p = await page(ctx);
-        const r = args.target !== undefined ? await p.smart.click(args.target) : args.selector ? await p.click(args.selector) : null;
-        if (!r) throw new ValidationError('Provide target or selector');
+        const mode = args.mode ?? 'ai';
+        const snapshot = await p.ariaSnapshot({ mode, ...(args.selector ? { selector: args.selector } : {}), ...(args.depth ? { depth: args.depth } : {}) });
+        return { data: { url: p.url(), title: await p.title(), snapshot }, meta: { mode } };
+      },
+    }),
+    defineTool<{ target?: Target; selector?: string; ref?: string }>({
+      name: 'browser_click',
+      description:
+        'Click an element identified by description (smart, deterministic), snapshot ref or CSS selector. Ambiguous descriptions return an error listing candidates; consequential actions require approval.',
+      inputSchema: { type: 'object', properties: { target: TARGET, selector: { type: 'string', minLength: 1 }, ref: REF }, additionalProperties: false },
+      async handler(args, ctx) {
+        const p = await page(ctx);
+        const sel = selectorOf(args);
+        const r = args.target !== undefined ? await p.smart.click(args.target) : sel ? await p.click(sel, { guardConsequential: true }) : null;
+        if (!r) throw new ValidationError('Provide target, ref or selector');
         return { data: r };
       },
     }),
-    defineTool<{ target?: Target; selector?: string; value: string; sensitive?: boolean }>({
+    defineTool<{ target?: Target; selector?: string; ref?: string; value: string; sensitive?: boolean }>({
       name: 'browser_fill',
-      description: 'Fill a text input/textarea identified by description (label, placeholder, name) or CSS selector.',
+      description: 'Fill a text input/textarea identified by description (label, placeholder, name), snapshot ref or CSS selector.',
       inputSchema: {
         type: 'object',
-        properties: { target: TARGET, selector: { type: 'string', minLength: 1 }, value: { type: 'string' }, sensitive: { type: 'boolean' } },
+        properties: { target: TARGET, selector: { type: 'string', minLength: 1 }, ref: REF, value: { type: 'string' }, sensitive: { type: 'boolean' } },
         required: ['value'],
         additionalProperties: false,
       },
@@ -138,21 +168,22 @@ export function createAgentTools(runtime: LocalRuntime): ToolRegistry {
         const r =
           args.target !== undefined
             ? await p.smart.fill(args.target, args.value, args.sensitive ? { sensitive: true } : {})
-            : args.selector
-              ? await p.fill(args.selector, args.value)
+            : selectorOf(args)
+              ? await p.fill(selectorOf(args)!, args.value)
               : null;
-        if (!r) throw new ValidationError('Provide target or selector');
+        if (!r) throw new ValidationError('Provide target, ref or selector');
         return { data: r };
       },
     }),
-    defineTool<{ target?: Target; selector?: string; value: string | string[] }>({
+    defineTool<{ target?: Target; selector?: string; ref?: string; value: string | string[] }>({
       name: 'browser_select',
-      description: 'Choose option(s) in a select/listbox by visible label or value.',
+      description: 'Choose option(s) in a select/listbox (by description, snapshot ref or selector) by visible label or value.',
       inputSchema: {
         type: 'object',
         properties: {
           target: TARGET,
           selector: { type: 'string', minLength: 1 },
+          ref: REF,
           value: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
         },
         required: ['value'],
@@ -160,8 +191,9 @@ export function createAgentTools(runtime: LocalRuntime): ToolRegistry {
       },
       async handler(args, ctx) {
         const p = await page(ctx);
-        const r = args.target !== undefined ? await p.smart.select(args.target, args.value) : args.selector ? await p.select(args.selector, args.value) : null;
-        if (!r) throw new ValidationError('Provide target or selector');
+        const sel = selectorOf(args);
+        const r = args.target !== undefined ? await p.smart.select(args.target, args.value) : sel ? await p.select(sel, args.value) : null;
+        if (!r) throw new ValidationError('Provide target, ref or selector');
         return { data: r };
       },
     }),

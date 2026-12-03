@@ -47,9 +47,10 @@ Tool calls never throw for tool-level failures. Invalid arguments fail with `VAL
 | `web_extract`        | `url`, `format`, `maxLength`                                          | Plain HTTP fetch and extraction, robots.txt respected                |
 | `crawl`              | `seeds`, `maxDepth`, `maxPages`, `sameSite`, `respectRobots`, `index` | Crawls into the local index                                          |
 | `browser_navigate`   | `url`, `waitUntil`, `newTab`                                          | Opens the agent's browser session on first use                       |
-| `browser_click`      | `target` or `selector`                                                | Smart targeting, with approval for consequential actions             |
-| `browser_fill`       | `target` or `selector`, `value`, `sensitive`                          |                                                                      |
-| `browser_select`     | `target` or `selector`, `value`                                       |                                                                      |
+| `browser_snapshot`   | `mode` (`ai` default, or `default`), `selector`, `depth`              | Accessibility tree as YAML; `ai` mode adds `[ref=eN]` markers        |
+| `browser_click`      | `target`, `ref` or `selector`                                         | Approval for consequential actions, also for `ref` and `selector`    |
+| `browser_fill`       | `target`, `ref` or `selector`, `value`, `sensitive`                   |                                                                      |
+| `browser_select`     | `target`, `ref` or `selector`, `value`                                |                                                                      |
 | `browser_press`      | `key`, `target`                                                       | Enter inside a form counts as a submit and requires approval         |
 | `browser_inspect`    | `limit`, `forms`                                                      | Interactive elements with roles, names and states                    |
 | `browser_fill_form`  | `data`, `form`, `submit`                                              | Maps labels to fields. `submit: true` requires approval              |
@@ -59,11 +60,13 @@ Tool calls never throw for tool-level failures. Invalid arguments fail with `VAL
 | `browser_tabs`       | `action: list \| switch \| close`, `index`                            |                                                                      |
 | `browser_close`      | none                                                                  | Destroys the agent's browser session                                 |
 
+`browser_snapshot` followed by a `ref` click is the most precise way for a model to act: the ref names exactly one node of the tree it just read. Refs look like `e12`, or `f1e12` inside frames, and are only valid for the latest snapshot of the tab.
+
 Run `bw.agent.listTools()` or `bashirweb mcp` (`tools/list`) for the full schemas. Each caller (`owner`) gets its own isolated browser session. On a hosted server, the owner is the authenticated token.
 
 ### Approval
 
-Clicks and key presses whose target looks consequential (purchase, payment, delete, send, submit, publish and so on; see [security](security.md#approval)) are routed to the approval manager. In the default `deny` mode the tool returns `ok: false` with `APPROVAL_REQUIRED`, and nothing happens on the page. Grant approval explicitly:
+Clicks and key presses (by description, `ref` or `selector`) whose target looks consequential (purchase, payment, delete, send, submit, publish and so on; see [security](security.md#approval)) are routed to the approval manager. In the default `deny` mode the tool returns `ok: false` with `APPROVAL_REQUIRED`, and nothing happens on the page. Grant approval explicitly:
 
 ```ts fragment
 bw.local.approvals.grant('purchase', 1); // allow one purchase-category action

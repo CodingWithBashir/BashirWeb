@@ -13,6 +13,8 @@ export interface JsonSchema {
   maximum?: number;
   minLength?: number;
   maxLength?: number;
+  /** ECMAScript regular expression the whole string must match (anchor it with ^…$). */
+  pattern?: string;
   minItems?: number;
   maxItems?: number;
   default?: unknown;
@@ -89,6 +91,7 @@ export function validateJsonSchema(schema: JsonSchema, value: unknown, path = ''
     case 'string':
       if (typeof value !== 'string') return [`${at}: must be a string`];
       if (schema.minLength !== undefined && value.length < schema.minLength) issues.push(`${at}: must be at least ${schema.minLength} characters`);
+      if (schema.pattern !== undefined && !new RegExp(schema.pattern, 'u').test(value)) issues.push(`${at}: must match ${schema.pattern}`);
       if (schema.maxLength !== undefined && value.length > schema.maxLength) issues.push(`${at}: must be at most ${schema.maxLength} characters`);
       break;
     case 'number':

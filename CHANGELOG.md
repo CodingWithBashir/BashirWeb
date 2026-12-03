@@ -16,7 +16,7 @@ First pre-release of the library. It has not been published to npm.
 - **Workflows**: JSON workflows with validation, variables, control flow, retries, timeouts, cancellation, checkpoints and resume, history, versions, import and export, permissions, and approval gates.
 - **Sessions**: isolated sessions, storage-state persistence, TTL and idle expiry.
 - **Security**: SSRF network policy with connection-time checks (egress proxy), metadata-endpoint blocking, consequential-action approval, redaction, safe file handling.
-- **Agents**: tool registry with structured results, 15 tools, MCP stdio server, optional local-model client (disabled by default).
+- **Agents**: tool registry with structured results, 16 tools, MCP stdio server, optional local-model client (disabled by default).
 - **Hosted mode**: HTTP API with token auth, isolation, rate limits, quotas and a job queue; unified remote SDK; Dockerfile and Compose file.
 - **CLI** `bashirweb`, and configuration via files, environment and code with validation.
 - `bw.extract(url, { render })`, which works in both local and remote runtimes.
@@ -29,6 +29,18 @@ First pre-release of the library. It has not been published to npm.
 - **Dashboard** (`apps/dashboard`, Vue 3 + Vite + Tailwind), built into the `bashirweb` package and served by `bashirweb server start` at `/` with a strict Content-Security-Policy. It shows live data only: health, index stats, search, jobs, extraction, sessions and tools.
 - `GET /v1/index/stats` server route.
 - Docker Compose `postgres` profile; the image bundles `pg` and the dashboard.
+- **Playwright feature coverage** (docs/browser.md#playwright-feature-coverage):
+  - the `by.*` selector builder (`role`, `text`, `label`, `placeholder`, `altText`, `title`, `testId`, `ref`, `within`, `filter`, `or`, `and`, `nth`, `first`, `last`; strings or RegExps), producing Playwright's exact selector strings;
+  - `page.ariaSnapshot()` (YAML; `mode: 'ai'` adds refs that `by.ref()` targets) and the `browser_snapshot` agent tool, with `ref` inputs on `browser_click`, `browser_fill` and `browser_select`;
+  - element state reads (`count`, `isVisible`, `isHidden`, `isEnabled`, `isDisabled`, `isEditable`, `isChecked`, `inputValue`, `innerText`, `innerHTML`, `getAttribute`, `allTextContents`, `allInnerTexts`) and actions (`clear`, `setChecked`, `selectText`, `blur`, `dispatchEvent`, `highlight`, `chooseFiles`, `dropFiles`);
+  - request mocking (`page.mock` / `network.mock`: fulfill, abort, continue with header/method/body overrides, `times`), `mockWebSocket`, WebSocket monitoring, `waitForRequest` and `waitForResponse` (with body access);
+  - `addLocatorHandler` for blocking overlays, `waitForFunction`, `addInitScript`, `exposeFunction`, `addScriptTag`, `addStyleTag`, the fake `clock`, `emulateMedia`, `setViewport`, `setExtraHTTPHeaders`, `workers`, `requestGC` and `pause` (headed);
+  - output: `pdf()` (Chromium), screenshot `mask`/`maskColor`/`caret`/`scale`/`style`/`omitBackground`/`animations`, video recording (`recordVideo`, `page.video()`), screencasts, JS/CSS coverage and Chromium performance traces;
+  - contexts: `grantPermissions`/`clearPermissions`, `setGeolocation`, `setOffline`, `setExtraHTTPHeaders`, `setStorageState`, `addInitScript`, `exposeFunction`, `routeFromHAR`, `tracing` (start/stop/chunks/groups) and `har` recording; new context options (`device`, `geolocation`, `offline`, `httpCredentials`, `recordVideo`, `reducedMotion`, `forcedColors`, `contrast`, `screen`, `serviceWorkers`, `bypassCSP`);
+  - `bw.browser.launchPersistent`, `devices()` / `device(name)` and `newApiRequest()`, an HTTP client that checks every request and redirect hop against the network policy and drops credentials on cross-origin redirects;
+  - remote parity for the data-only additions (state reads, `clear`, `setChecked`, `ariaSnapshot`, `pdf`, `emulateMedia`, `setViewport`, `network.webSockets`). Code execution and server-side file paths stay local-only.
+- `guardConsequential` interaction option. Agent tools use it so that selector- and ref-based clicks get the same approval check as smart actions.
+- `pattern` keyword in agent tool schemas; `bashirweb browser install ffmpeg` (needed for video).
 - CI jobs for Firefox and WebKit (integration suites), a real PostgreSQL service, and a Docker build with an end-to-end smoke test (`scripts/docker-smoke.mjs`).
 
 ### Changed

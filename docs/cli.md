@@ -64,7 +64,7 @@ Fetches a page and prints the extracted content. Plain HTTP by default, with the
 
 - `list` shows which engines (chromium, firefox, webkit) are available and where they come from.
 - `launch` starts a browser, optionally opening a URL, and keeps it running until Ctrl+C. `--headed` shows the window.
-- `install` downloads browsers matching the bundled Playwright version (default: chromium). `--with-deps` also installs system libraries, which needs root on Debian/Ubuntu.
+- `install` downloads browsers matching the bundled Playwright version (default: chromium). Add `ffmpeg` to the list for video recording (`recordVideo`, screencasts written to a file). `--with-deps` also installs system libraries, which needs root on Debian/Ubuntu.
 
 ### `workflow validate <file>`, `workflow run <file|id> [--input k=v]...`, `workflow list`, `workflow history`
 

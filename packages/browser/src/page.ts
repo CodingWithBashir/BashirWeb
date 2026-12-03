@@ -1,5 +1,5 @@
-import { mkdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   AmbiguousElementError,
   ElementNotFoundError,
@@ -12,11 +12,28 @@ import {
   toBashirWebError,
 } from '@bashirweb/core';
 import { extractDocument, type ExtractedDocument, type ExtractOptions } from '@bashirweb/extraction';
-import { checkDownload, sanitizeFilename, validateUploadPath } from '@bashirweb/security';
-import type { ConsoleMessage, DialogAdapter, DownloadAdapter, FrameAdapter, LocatorAdapter, PageAdapter } from './adapter/types.js';
-import type { BashirContext } from './context.js';
+import { checkDownload, classifyAction, sanitizeFilename, validateUploadPath } from '@bashirweb/security';
+import type {
+  AriaSnapshotOptions,
+  ClockAdapter,
+  ConsoleMessage,
+  CoverageAdapter,
+  DialogAdapter,
+  DownloadAdapter,
+  FileChooserAdapter,
+  FrameAdapter,
+  HarReplayOptions,
+  LocatorAdapter,
+  MediaEmulation,
+  MockWebSocketConnection,
+  PageAdapter,
+  PdfOptions,
+  ScreencastFrame,
+  Viewport,
+} from './adapter/types.js';
+import { scriptSource, type BashirContext } from './context.js';
 import { NavigationManager, type NavigationPolicy, type NavigationResult } from './navigation.js';
-import { NetworkMonitor } from './network.js';
+import { NetworkMonitor, urlMatches, type CapturedResponse, type UrlMatch } from './network.js';
 import { scanDocument } from './smart/dom-scan.js';
 import { fingerprintOf } from './smart/recovery.js';
 import { SmartInteraction, type PageInspection } from './smart/smart.js';
@@ -30,7 +47,15 @@ export interface InteractionOptions {
   /** Attempt fingerprint-based recovery when the selector no longer matches (default: config.recovery.enabled). */
   recover?: boolean;
   force?: boolean;
+  /**
+   * Classify the resolved element (accessible name, text, submit value) and require approval when the
+   * action looks consequential (purchase, deletion, publishing, ...), as smart actions always do.
+   * Agent tools set this for selector- and ref-based actions.
+   */
+  guardConsequential?: boolean;
 }
+
+const GUARDED_ACTIONS = new Set(['click', 'doubleClick', 'rightClick', 'tap', 'press', 'check', 'uncheck', 'dispatchEvent']);
 
 export interface DialogRecord {
   type: DialogAdapter['type'];
@@ -48,6 +73,18 @@ export interface DownloadRecord {
   status: 'completed' | 'blocked' | 'failed';
   reason: string | null;
   time: string;
+}
+
+export interface PdfResult {
+  buffer: Buffer;
+  path: string | null;
+  bytes: number;
+  url: string;
+}
+
+/** Element state read without waiting (strict: several matches need `index`). */
+export interface QueryOptions {
+  index?: number;
 }
 
 export interface ScrollOptions {
@@ -472,6 +509,34 @@ export class BashirPage {
     }
   }
 
+  private async guardElement(action: string, selector: string, locator: LocatorAdapter): Promise<void> {
+    const d = await locator.evaluate((el: Element) => {
+      const h = el as HTMLElement & { value?: string; type?: string; labels?: NodeListOf<HTMLLabelElement> | null };
+      const labelled = el.getAttribute('aria-labelledby');
+      const byId = labelled
+        ? labelled
+            .split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent ?? '')
+            .join(' ')
+        : '';
+      const labels = h.labels ? [...h.labels].map((l) => l.textContent ?? '').join(' ') : '';
+      return {
+        name: [el.getAttribute('aria-label'), byId, labels, el.getAttribute('title'), el.getAttribute('alt')].filter(Boolean).join(' '),
+        text: (h.innerText || el.textContent || '').slice(0, 300),
+        value: h.type === 'submit' || h.type === 'button' ? (h.value ?? '') : '',
+      };
+    }, null);
+    const cls = classifyAction(d.name, d.text, d.value);
+    if (!cls.consequential) return;
+    await this.services.approvals.require({
+      action,
+      target: (d.name || d.text || selector).slice(0, 200),
+      url: redactUrl(this.adapter.url()),
+      categories: cls.categories,
+      reasons: cls.reasons,
+    });
+  }
+
   private async act(
     action: string,
     selector: string,
@@ -482,6 +547,7 @@ export class BashirPage {
     const timeout = options.timeout ?? this.services.config.browser.timeout;
     try {
       const { locator, recovered, confidence } = await this.resolve(selector, action, options);
+      if (options.guardConsequential && GUARDED_ACTIONS.has(action)) await this.guardElement(action, selector, locator);
       const details = (await run(locator, timeout)) ?? {};
       const result: ActionResult = {
         success: true,
@@ -723,6 +789,397 @@ export class BashirPage {
     const page = this.context.wrapExistingPage(adapter);
     await adapter.waitForLoadState('domcontentloaded', { timeout }).catch(() => undefined);
     return page;
+  }
+
+  // ---------------------------------------------------------------- element state (no waiting)
+
+  /** Counts elements matching `selector` without waiting. */
+  async count(selector: string): Promise<number> {
+    this.assertUsable();
+    return this.adapter.locator(normalizeSelector(selector)).count();
+  }
+
+  private async single(selector: string, options: QueryOptions, need: boolean): Promise<LocatorAdapter | null> {
+    this.assertUsable();
+    const loc = this.adapter.locator(normalizeSelector(selector));
+    const n = await loc.count();
+    if (n === 0) {
+      if (!need) return null;
+      throw new ElementNotFoundError(`No element matches selector "${selector}"`, { details: { selector } });
+    }
+    if (options.index !== undefined) {
+      if (!Number.isInteger(options.index) || options.index < 0 || options.index >= n)
+        throw new ValidationError(`index ${options.index} is out of range (${n} matches)`);
+      return loc.nth(options.index);
+    }
+    if (n > 1)
+      throw new AmbiguousElementError(`Selector "${selector}" matches ${n} elements`, {
+        details: { selector, count: n },
+        hint: 'Pass { index } or refine the selector.',
+      });
+    return loc;
+  }
+
+  /** True when an element matches and is visible. Missing elements are not visible. */
+  async isVisible(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    const loc = await this.single(selector, options, false);
+    return loc ? (await loc.state()).visible : false;
+  }
+
+  async isHidden(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return !(await this.isVisible(selector, options));
+  }
+
+  async isEnabled(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return (await (await this.single(selector, options, true))!.state()).enabled;
+  }
+
+  async isDisabled(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return !(await this.isEnabled(selector, options));
+  }
+
+  async isEditable(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    return (await (await this.single(selector, options, true))!.state()).editable;
+  }
+
+  /** Checked state of a checkbox/radio (or ARIA checked); throws for other elements. */
+  async isChecked(selector: string, options: QueryOptions = {}): Promise<boolean> {
+    const checked = (await (await this.single(selector, options, true))!.state()).checked;
+    if (checked === null) throw new ValidationError(`Element "${selector}" is not a checkbox or radio`);
+    return checked;
+  }
+
+  /** Current value of an input, textarea or select. */
+  async inputValue(selector: string, options: QueryOptions = {}): Promise<string> {
+    return (await this.single(selector, options, true))!.inputValue({ timeout: this.services.config.browser.timeout });
+  }
+
+  /** Rendered text of an element (respects CSS, unlike textContent). */
+  async innerText(selector: string, options: QueryOptions = {}): Promise<string> {
+    return (await this.single(selector, options, true))!.innerText({ timeout: this.services.config.browser.timeout });
+  }
+
+  async innerHTML(selector: string, options: QueryOptions = {}): Promise<string> {
+    return (await this.single(selector, options, true))!.innerHTML({ timeout: this.services.config.browser.timeout });
+  }
+
+  /** Attribute value, or null when the element lacks it. */
+  async getAttribute(selector: string, name: string, options: QueryOptions = {}): Promise<string | null> {
+    return (await this.single(selector, options, true))!.getAttribute(name, { timeout: this.services.config.browser.timeout });
+  }
+
+  /** Text content of every element matching `selector`. */
+  async allTextContents(selector: string): Promise<string[]> {
+    this.assertUsable();
+    return this.adapter.locator(normalizeSelector(selector)).allTextContents();
+  }
+
+  /** Rendered text of every element matching `selector`. */
+  async allInnerTexts(selector: string): Promise<string[]> {
+    this.assertUsable();
+    return this.adapter.locator(normalizeSelector(selector)).allInnerTexts();
+  }
+
+  // ---------------------------------------------------------------- more element actions
+
+  /** Clears an input or textarea. */
+  clear(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+    return this.act('clear', selector, options, (loc, timeout) => loc.clear({ timeout }));
+  }
+
+  /** Sets a checkbox/radio to the given state (no-op when it already matches). */
+  setChecked(selector: string, checked: boolean, options: InteractionOptions = {}): Promise<ActionResult> {
+    return this.act(checked ? 'check' : 'uncheck', selector, options, (loc, timeout) => loc.setChecked(checked, { timeout }));
+  }
+
+  /** Selects all text of an input or element. */
+  selectText(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+    return this.act('selectText', selector, options, (loc, timeout) => loc.selectText({ timeout }));
+  }
+
+  /** Removes focus from an element. */
+  blur(selector: string, options: InteractionOptions = {}): Promise<ActionResult> {
+    return this.act('blur', selector, options, (loc, timeout) => loc.blur({ timeout }));
+  }
+
+  /** Dispatches a DOM event (e.g. "click", "dragstart") on an element regardless of visibility. */
+  dispatchEvent(selector: string, type: string, eventInit: Record<string, unknown> = {}, options: InteractionOptions = {}): Promise<ActionResult> {
+    if (typeof type !== 'string' || !type) return Promise.reject(new ValidationError('Event type must be a non-empty string'));
+    return this.act('dispatchEvent', selector, options, (loc, timeout) => loc.dispatchEvent(type, eventInit, { timeout }));
+  }
+
+  /**
+   * Drops files or data onto an element (drag-and-drop upload zones). Files must be inside
+   * `security.uploads.allowedDirs`, as with `uploadFile`.
+   */
+  dropFiles(selector: string, payload: { files?: string | string[]; data?: Record<string, string> }, options: InteractionOptions = {}): Promise<ActionResult> {
+    let files: string[];
+    try {
+      files = payload.files === undefined ? [] : (Array.isArray(payload.files) ? payload.files : [payload.files]).map((f) => this.checkUpload(f));
+      if (!files.length && !payload.data) throw new ValidationError('dropFiles needs files or data');
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return this.act('drop', selector, options, async (loc, timeout) => {
+      const p: { files?: string[]; data?: Record<string, string> } = {};
+      if (files.length) p.files = files;
+      if (payload.data) p.data = payload.data;
+      await loc.drop(p, { timeout });
+      return { files: files.length };
+    });
+  }
+
+  /**
+   * Handles a native file chooser opened by `trigger` (e.g. clicking a styled "Upload" button) and
+   * selects `files`, which must be inside `security.uploads.allowedDirs`.
+   */
+  async chooseFiles(trigger: () => Promise<unknown>, files: string | string[], timeout = this.services.config.browser.timeout): Promise<ActionResult> {
+    this.assertUsable();
+    const started = Date.now();
+    const paths = (Array.isArray(files) ? files : [files]).map((f) => this.checkUpload(f));
+    const chooser = new Promise<FileChooserAdapter>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new TimeoutError(`No file chooser opened within ${timeout}ms`, { details: { timeout } }));
+      }, timeout);
+      const off = this.adapter.on('filechooser', (fc) => {
+        clearTimeout(timer);
+        off();
+        resolve(fc);
+      });
+    });
+    await trigger();
+    const fc = await chooser;
+    if (paths.length > 1 && !fc.isMultiple()) throw new ValidationError('The file chooser accepts a single file');
+    await fc.setFiles(paths, { timeout });
+    return {
+      success: true,
+      action: 'chooseFiles',
+      target: 'filechooser',
+      url: redactUrl(this.adapter.url()),
+      duration: Date.now() - started,
+      error: null,
+      details: { files: paths.length },
+    };
+  }
+
+  private checkUpload(file: string): string {
+    return validateUploadPath(file, this.services.config.security.uploads.allowedDirs);
+  }
+
+  /** Outlines matching elements in the page for debugging (headed mode). */
+  async highlight(selector: string): Promise<void> {
+    this.assertUsable();
+    await this.adapter.locator(normalizeSelector(selector)).highlight();
+  }
+
+  // ---------------------------------------------------------------- accessibility snapshot
+
+  /**
+   * YAML accessibility snapshot of the page (or of `selector`). In `ai` mode every interactive node
+   * carries a `[ref=eN]` marker that `by.ref("eN")` (selector `aria-ref=eN`) resolves to.
+   */
+  async ariaSnapshot(options: AriaSnapshotOptions & { selector?: string } = {}): Promise<string> {
+    this.assertUsable();
+    const { selector, ...rest } = options;
+    if (selector) return (await this.single(selector, {}, true))!.ariaSnapshot(rest.timeout === undefined ? {} : { timeout: rest.timeout });
+    return this.adapter.ariaSnapshot(rest);
+  }
+
+  // ---------------------------------------------------------------- output: PDF, video, screencast
+
+  /** Prints the page to PDF (Chromium only). Emulates print media unless `emulateMedia` set otherwise. */
+  async pdf(options: PdfOptions & { path?: string } = {}): Promise<PdfResult> {
+    this.assertUsable();
+    if (this.context.browser.engine !== 'chromium') throw new ValidationError('PDF generation is only supported in Chromium');
+    const { path, ...rest } = options;
+    const buffer = await this.adapter.pdf(rest);
+    if (path) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, buffer);
+    }
+    return { buffer, path: path ?? null, bytes: buffer.byteLength, url: redactUrl(this.adapter.url()) };
+  }
+
+  /**
+   * The page's video when its context records video (`newContext({ recordVideo: { dir } })`).
+   * The file is complete after the page or context closes.
+   */
+  video(): { path(): Promise<string>; saveAs(path: string): Promise<void>; delete(): Promise<void> } | null {
+    return this.adapter.video();
+  }
+
+  /** Streams JPEG frames of the page (and/or writes a video to `path`) until `stopScreencast()`. */
+  async startScreencast(
+    options: { path?: string; onFrame?: (frame: ScreencastFrame) => void | Promise<void>; size?: Viewport; quality?: number } = {},
+  ): Promise<void> {
+    this.assertUsable();
+    if (!options.path && !options.onFrame) throw new ValidationError('startScreencast needs a path or an onFrame callback');
+    if (options.quality !== undefined && !(options.quality >= 0 && options.quality <= 100)) throw new ValidationError('quality must be within [0, 100]');
+    if (options.path) mkdirSync(dirname(options.path), { recursive: true });
+    await this.adapter.startScreencast(options);
+  }
+
+  stopScreencast(): Promise<void> {
+    return this.adapter.stopScreencast();
+  }
+
+  // ---------------------------------------------------------------- emulation
+
+  /** Emulates media type and user preferences (`null` resets an item). */
+  async emulateMedia(options: MediaEmulation): Promise<void> {
+    this.assertUsable();
+    await this.adapter.emulateMedia(options);
+  }
+
+  /** Resizes the viewport. */
+  async setViewport(viewport: Viewport): Promise<void> {
+    this.assertUsable();
+    if (!(viewport.width > 0 && viewport.height > 0)) throw new ValidationError('Viewport width and height must be positive');
+    await this.adapter.setViewport({ width: Math.round(viewport.width), height: Math.round(viewport.height) });
+  }
+
+  viewport(): Viewport | null {
+    return this.adapter.viewport();
+  }
+
+  /** Headers added to every request from this page. */
+  async setExtraHTTPHeaders(headers: Record<string, string>): Promise<void> {
+    this.assertUsable();
+    for (const [k, v] of Object.entries(headers))
+      if (typeof v !== 'string' || /[\r\n]/.test(k + v)) throw new ValidationError(`Invalid header ${JSON.stringify(k)}`);
+    await this.adapter.setExtraHTTPHeaders(headers);
+  }
+
+  /**
+   * Fake timers: `page.clock.install({ time })`, then `fastForward`, `runFor`, `pauseAt`, `resume`,
+   * `setFixedTime` or `setSystemTime` control Date, setTimeout, setInterval and requestAnimationFrame.
+   */
+  get clock(): ClockAdapter {
+    return this.adapter.clock;
+  }
+
+  /** JS/CSS coverage (Chromium only; null on other engines). */
+  get coverage(): CoverageAdapter | null {
+    return this.adapter.coverage;
+  }
+
+  // ---------------------------------------------------------------- scripts (local API only)
+
+  /** Runs a script in the page and its frames before any page script, on every navigation. */
+  async addInitScript<A>(script: string | ((arg: A) => unknown), arg?: A): Promise<void> {
+    this.assertUsable();
+    await this.adapter.addInitScript(scriptSource(script as (arg: never) => unknown, arg));
+  }
+
+  /** Injects a `<script>` (inline `content` or `url`, loaded under the network policy). */
+  async addScriptTag(options: { content?: string; url?: string; type?: string }): Promise<void> {
+    this.assertUsable();
+    if (!options.content && !options.url) throw new ValidationError('addScriptTag needs content or url');
+    await this.adapter.addScriptTag(options);
+  }
+
+  /** Injects a `<style>` (inline `content`) or stylesheet link (`url`). */
+  async addStyleTag(options: { content?: string; url?: string }): Promise<void> {
+    this.assertUsable();
+    if (!options.content && !options.url) throw new ValidationError('addStyleTag needs content or url');
+    await this.adapter.addStyleTag(options);
+  }
+
+  /** Exposes a Node.js function to the page as `window[name]` (returns a promise in the page). */
+  async exposeFunction(name: string, fn: (...args: never[]) => unknown): Promise<void> {
+    this.assertUsable();
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new ValidationError('Function name must be a valid JavaScript identifier');
+    await this.adapter.exposeFunction(name, fn as (...args: unknown[]) => unknown);
+  }
+
+  /** Waits until `fn` returns a truthy value in the page. */
+  async waitForFunction<A>(fn: (arg: A) => unknown, arg?: A, options: { timeout?: number; polling?: number } = {}): Promise<void> {
+    this.assertUsable();
+    const timeout = options.timeout ?? this.services.config.browser.timeout;
+    try {
+      await this.adapter.waitForFunction(fn, arg as A, { ...options, timeout });
+    } catch (error) {
+      if (/timeout/i.test((error as Error).message))
+        throw new TimeoutError(`waitForFunction timed out after ${timeout}ms`, { cause: error, details: { timeout } });
+      throw toBashirWebError(error, 'RUNTIME');
+    }
+  }
+
+  // ---------------------------------------------------------------- overlays, mocking, network waits
+
+  /**
+   * Registers a handler for an overlay that can block actions (cookie banner, newsletter modal).
+   * Whenever an element matching `selector` is visible before an action, the handler runs first.
+   * The handler is your code: it decides what to click (a "Reject all" button, for instance).
+   */
+  async addLocatorHandler(
+    selector: string,
+    handler: (page: BashirPage) => Promise<void>,
+    options: { times?: number; noWaitAfter?: boolean } = {},
+  ): Promise<void> {
+    this.assertUsable();
+    await this.adapter.addLocatorHandler(normalizeSelector(selector), () => handler(this), options);
+  }
+
+  async removeLocatorHandler(selector: string): Promise<void> {
+    await this.adapter.removeLocatorHandler(normalizeSelector(selector));
+  }
+
+  /**
+   * Serves matching requests from a HAR file. Missing entries are aborted by default; with
+   * `notFound: "fallback"` they go to the network under the normal network policy.
+   */
+  async routeFromHAR(path: string, options: HarReplayOptions = {}): Promise<void> {
+    this.assertUsable();
+    const { existsSync } = await import('node:fs');
+    if (!options.update && !existsSync(path)) throw new ValidationError(`HAR file not found: ${path}`);
+    await this.adapter.routeFromHAR(path, options);
+  }
+
+  /** Answers matching requests from a handler or canned response (see `NetworkMonitor.mock`). */
+  async mock(...args: Parameters<NetworkMonitor['mock']>): ReturnType<NetworkMonitor['mock']> {
+    this.assertUsable();
+    return this.network.mock(...args);
+  }
+
+  /**
+   * Replaces the server for WebSockets whose URL matches: the handler receives a connection to the
+   * page and can send messages, react to them and close. No network connection is made.
+   */
+  async mockWebSocket(match: UrlMatch, handler: (ws: MockWebSocketConnection) => void): Promise<() => Promise<void>> {
+    this.assertUsable();
+    return this.adapter.mockWebSocket((url) => urlMatches(match, url), handler);
+  }
+
+  /** Resolves with the next matching request (URL and headers redacted). */
+  async waitForRequest(...args: Parameters<NetworkMonitor['waitForRequest']>): ReturnType<NetworkMonitor['waitForRequest']> {
+    this.assertUsable();
+    return this.network.waitForRequest(...args);
+  }
+
+  /** Resolves with the next matching response; its body can be read once. */
+  async waitForResponse(match: UrlMatch, options: { timeout?: number; status?: number } = {}): Promise<CapturedResponse> {
+    this.assertUsable();
+    return this.network.waitForResponse(match, { timeout: this.services.config.browser.timeout, ...options });
+  }
+
+  /** Web workers currently running in the page. */
+  workers(): Array<{ url: string }> {
+    return this.adapter.workers().map((w) => ({ url: redactUrl(w.url) }));
+  }
+
+  /** Asks the engine to run garbage collection (useful for leak checks). */
+  async requestGC(): Promise<void> {
+    this.assertUsable();
+    await this.adapter.requestGC();
+  }
+
+  /** Opens the Playwright Inspector and pauses the script. Only available in headed mode. */
+  async pause(): Promise<void> {
+    this.assertUsable();
+    if (this.services.config.browser.headless) throw new ValidationError('page.pause() needs a headed browser (browser.headless: false)');
+    await this.adapter.pause();
   }
 
   /** Remove listeners and close the page (alias of close used by owners). */

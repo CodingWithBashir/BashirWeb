@@ -2,7 +2,9 @@ export * from './adapter/types.js';
 export { PlaywrightEngineAdapter, portableFunction, playwrightCliPath } from './adapter/playwright.js';
 export * from './types.js';
 export { BashirBrowser, type NewContextOptions } from './browser.js';
-export { BashirContext } from './context.js';
+export { BashirContext, ContextTracing, ContextHar, type TracingOptions } from './context.js';
+export { ApiRequest, type ApiRequestOptions, type ApiResponse } from './api-request.js';
+export * from './selectors.js';
 export {
   BashirPage,
   BashirFrame,
@@ -12,11 +14,26 @@ export {
   type ScrollOptions,
   type WaitOptions,
   type ExtractPageOptions,
+  type PdfResult,
+  type QueryOptions,
 } from './page.js';
 export { BrowserManager, type LaunchConfig } from './manager.js';
 export { SessionManager, BrowserSession, type SessionInfo, type SessionStatus, type CreateSessionOptions } from './sessions.js';
 export { NavigationManager, type NavigationPolicy, type NavigationResult, type HistoryEntry } from './navigation.js';
-export { NetworkMonitor, type NetworkEntry, type NetworkSummary, type BlockRule } from './network.js';
+export {
+  NetworkMonitor,
+  urlMatches,
+  type NetworkEntry,
+  type NetworkSummary,
+  type BlockRule,
+  type UrlMatch,
+  type MockResponse,
+  type MockedRequest,
+  type MockAction,
+  type MockHandler,
+  type WebSocketEntry,
+  type CapturedResponse,
+} from './network.js';
 export {
   VisualInspector,
   compareScreenshots,
@@ -25,6 +42,7 @@ export {
   encodePng,
   type DecodedImage,
   type ScreenshotResult,
+  type ScreenshotCaptureOptions,
   type VisibleElement,
   type LayoutInspection,
   type LayoutRegion,
