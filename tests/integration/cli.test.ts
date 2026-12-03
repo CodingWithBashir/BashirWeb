@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +39,22 @@ describe.skipIf(!existsSync(CLI))('CLI (requires `pnpm build`)', () => {
     expect(search.results[0].title).toBe('How Solar Panels Convert Sunlight');
     const cfg = JSON.parse((await cli('config')).stdout);
     expect(cfg.crawler.maxDepth).toBe(2);
+  });
+
+  it('lists, summarizes, prunes and deletes artifacts', async () => {
+    const dataDir = JSON.parse((await cli('config')).stdout).runtime.dataDir as string;
+    const base = resolve(cwd, dataDir);
+    mkdirSync(join(base, 'artifacts', 'traces'), { recursive: true });
+    writeFileSync(join(base, 'artifacts', 'traces', 'run.zip'), 'trace');
+    const list = JSON.parse((await cli('artifacts', 'list', 'traces', '--json')).stdout) as Array<{ id: string; bytes: number }>;
+    expect(list).toEqual([expect.objectContaining({ id: 'traces/run.zip', bytes: 5 })]);
+    expect((await cli('artifacts', 'stats')).stdout).toMatch(/traces\s+1 files, 5 bytes/);
+    // No limits configured: prune keeps everything.
+    expect(JSON.parse((await cli('artifacts', 'prune', '--json')).stdout).deleted).toEqual([]);
+    expect((await cli('artifacts', 'delete', 'traces/run.zip')).stdout).toContain('Deleted.');
+    await expect(cli('artifacts', 'delete', 'traces/run.zip')).rejects.toMatchObject({ code: 1 });
+    await expect(cli('artifacts', 'delete', 'traces/../../../etc/passwd')).rejects.toMatchObject({ code: 1 });
+    expect(existsSync(join(base, 'artifacts', 'traces', 'run.zip'))).toBe(false);
   });
 
   it('reports errors with a non-zero exit code', async () => {

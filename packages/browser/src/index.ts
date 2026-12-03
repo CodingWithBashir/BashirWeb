@@ -2,7 +2,9 @@ export * from './adapter/types.js';
 export { PlaywrightEngineAdapter, portableFunction, playwrightCliPath } from './adapter/playwright.js';
 export * from './types.js';
 export { BashirBrowser, type NewContextOptions } from './browser.js';
-export { BashirContext, ContextTracing, ContextHar, type TracingOptions } from './context.js';
+export { BashirContext, ContextTracing, ContextHar, type TracingOptions, type ContextEvents } from './context.js';
+export { ArtifactManager, ARTIFACT_KINDS, confineOutput, type ArtifactKind, type ArtifactInfo, type ArtifactStats, type PruneResult } from './artifacts.js';
+export { assertCodeExecution } from './code-execution.js';
 export { ApiRequest, parseSetCookie, type ApiRequestOptions, type ApiResponse, type ApiCookieJar, type ParsedSetCookie } from './api-request.js';
 export {
   BashirLocator,

@@ -10,7 +10,9 @@
     "CN": "tests/integration/connect.test.ts",
     "PU": "tests/unit/playwright-parity.test.ts",
     "E2E": "tests/e2e/package.test.ts",
-    "LE": "tests/integration/locators-events.test.ts"
+    "LE": "tests/integration/locators-events.test.ts",
+    "AB": "tests/integration/advanced-browser.test.ts",
+    "AU": "tests/unit/artifacts.test.ts"
   },
   "classes": {
     "Browser": {
@@ -56,7 +58,7 @@
         "clock": ["P", "page.clock (per page)", "N", "context-level clock not exposed", "PF"],
         "close": ["V", "context.close()", "Y", "", "BR"],
         "cookies": ["V", "context.cookies(urls?)", "N", "", "PF,BR"],
-        "credentials": ["M", "", "-", "WebAuthn virtual authenticator (Phase 2)", ""],
+        "credentials": ["V", "context.credentials (install/create/get/delete)", "N", "virtual WebAuthn; credentials include private keys (local only)", "AB"],
         "debugger": ["M", "", "-", "1.65 JS debugger API", ""],
         "exposeBinding": ["M", "", "-", "local-only when added", ""],
         "exposeFunction": ["V", "context.exposeFunction()", "N", "local only", "PF"],
@@ -76,7 +78,14 @@
         "route": ["V", "context.mock(match, handler)", "N", "page mocks take precedence; policy and blocks run first; URL never rewritten", "LE"],
         "routeFromHAR": ["V", "context.routeFromHAR()", "N", "replay sits behind the policy route", "PF"],
         "routeWebSocket": ["P", "page.mockWebSocket()", "N", "per page only", "PF"],
-        "serviceWorkers": ["M", "", "-", "serviceWorkers: 'block' option exists; no worker inspection (Phase 2)", ""],
+        "serviceWorkers": [
+          "V",
+          "context.serviceWorkers() (URLs only, redacted)",
+          "N",
+          "Chromium only; no Worker handle (no evaluate); blocked on connect()ed browsers",
+          "AB,CN",
+          "C"
+        ],
         "setDefaultNavigationTimeout": ["P", "config browser.navigationTimeout / per-call timeout", "Y", "", ""],
         "setDefaultTimeout": ["P", "config browser.timeout / per-call timeout", "Y", "", ""],
         "setExtraHTTPHeaders": ["V", "context.setExtraHTTPHeaders()", "N", "", "PF"],
@@ -84,7 +93,13 @@
         "setHTTPCredentials": ["V", "context.setHTTPCredentials(creds | null)", "N", "origin must be a bare origin", "LE"],
         "setOffline": ["V", "context.setOffline()", "N", "", "PF"],
         "setStorageState": ["V", "context.setStorageState()", "N", "", "PF"],
-        "storageState": ["V", "context.storageState() / saveStorageState()", "Y", "sessions save/restore", "BR,PF"],
+        "storageState": [
+          "V",
+          "context.storageState({ indexedDB }) / saveStorageState(path, { indexedDB })",
+          "Y",
+          "sessions save/restore; path confined by security.outputs.allowedDirs",
+          "BR,PF,AB"
+        ],
         "tracing": ["V", "context.tracing / context.har", "N", "files under the data directory", "PF"],
         "unroute": ["V", "context.unmock(match, handler?)", "N", "", "LE"],
         "unrouteAll": ["V", "context.clearMocks()", "N", "", "LE"],
@@ -107,7 +122,7 @@
         "requestfailed": ["V", "page.network.failures()", "Y", "", "BR"],
         "requestfinished": ["P", "page.network.list() entries", "Y", "", "BR"],
         "response": ["V", "event bus 'network:response'", "Y", "", "BR,PF"],
-        "serviceworker": ["M", "", "-", "Phase 2", ""],
+        "serviceworker": ["V", "context.on('serviceworker') / waitForEvent('serviceworker')", "N", "Chromium only; payload { url }", "AB", "C"],
         "weberror": ["P", "page.consoleMessages() type 'pageerror'", "Y", "", ""]
       }
     },
@@ -179,7 +194,7 @@
         "isHidden": ["V", "page.isHidden()", "Y", "", "PF"],
         "isVisible": ["V", "page.isVisible()", "Y", "", "PF,SV"],
         "keyboard": ["V", "page.keyboard (press/type/down/up/insertText)", "N", "raw input; not approval-guarded", "LE"],
-        "localStorage": ["M", "", "-", "storageState covers persistence; no live WebStorage API", ""],
+        "localStorage": ["V", "page.localStorage", "N", "current origin; works with codeExecution off", "AB"],
         "locator": [
           "V",
           "page.locator(selector, { hasText, hasNotText, has, hasNot, visible }) \u2192 BashirLocator",
@@ -207,7 +222,7 @@
         "screencast": ["P", "page.startScreencast()/stopScreencast()", "N", "frames and file output only; no overlays/chapters", "PF"],
         "screenshot": ["V", "page.screenshot({ fullPage, clip, mask, caret, ... })", "Y", "", "BR,PF,SV"],
         "selectOption": ["V", "page.select(selector, values)", "Y", "", "BR,SV"],
-        "sessionStorage": ["M", "", "-", "", ""],
+        "sessionStorage": ["V", "page.sessionStorage", "N", "current origin", "AB"],
         "setChecked": ["V", "page.setChecked()", "Y", "remote: approval-guarded", "PF,SV"],
         "setContent": ["U", "page.setContent()", "N", "", ""],
         "setDefaultNavigationTimeout": ["P", "config / per-call timeout", "Y", "", ""],
@@ -594,7 +609,7 @@
       "default": ["P", "page.consoleMessages() type 'pageerror'", "Y", "", ""]
     },
     "WebStorage": {
-      "default": ["M", "", "-", "1.65 live storage API; storageState covers persistence", ""]
+      "default": ["V", "page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items", "N", "", "AB"]
     },
     "Selectors": {
       "members": {
@@ -603,7 +618,7 @@
       }
     },
     "Credentials": {
-      "default": ["M", "", "-", "WebAuthn virtual authenticators (Phase 2)", ""]
+      "default": ["V", "context.credentials: install, create, get, delete", "N", "private keys are secrets", "AB"]
     },
     "Debugger": {
       "default": ["M", "", "-", "1.65 JS debugger", ""]

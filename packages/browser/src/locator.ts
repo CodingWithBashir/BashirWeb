@@ -22,6 +22,8 @@ export interface LocatorHost {
   /** Validates upload paths against the allowed directories. */
   validateUploads(files: string[]): string[];
   testIdAttribute(): string;
+  /** Throws when `security.codeExecution` is false (evaluate/evaluateAll). */
+  assertCodeExecution?(api: string): void;
 }
 
 export interface LocatorFilterOptions {
@@ -70,6 +72,14 @@ export function toLocatorError(error: unknown, action: string, selector: string)
  * It also implements the engine-neutral `LocatorAdapter` interface, so existing code that used
  * `page.locator()` results keeps working.
  */
+/** Engine locators behind BashirLocators; module-private so callers can't bypass guards and gates. */
+const RAW = new WeakMap<object, LocatorAdapter>();
+
+/** @internal Returns the engine-level locator for a BashirLocator (or the adapter itself). */
+export function unwrapLocator(locator: LocatorAdapter): LocatorAdapter {
+  return RAW.get(locator) ?? locator;
+}
+
 export class BashirLocator implements LocatorAdapter {
   private readonly rawLocator: LocatorAdapter;
 
@@ -80,11 +90,7 @@ export class BashirLocator implements LocatorAdapter {
   ) {
     if (typeof selector !== 'string' || !selector.trim()) throw new ValidationError('Selector must be a non-empty string');
     this.rawLocator = scope.locator(selector);
-  }
-
-  /** @internal The engine-level locator. */
-  get raw(): LocatorAdapter {
-    return this.rawLocator;
+    RAW.set(this, this.rawLocator);
   }
 
   private derive(selector: string): BashirLocator {
@@ -281,7 +287,7 @@ export class BashirLocator implements LocatorAdapter {
   }
   /** Drags this element onto `target` (mouse down, move, up). */
   async dragTo(target: BashirLocator | LocatorAdapter, options: LocatorActionOptions = {}): Promise<void> {
-    const t = target instanceof BashirLocator ? target.raw : target;
+    const t = unwrapLocator(target);
     return this.run('dragTo', options, (timeout) => this.rawLocator.dragTo(t, { timeout }));
   }
   async dispatchEvent(type: string, eventInit: Record<string, unknown> = {}, options: LocatorActionOptions = {}): Promise<void> {
@@ -342,7 +348,8 @@ export class BashirLocator implements LocatorAdapter {
     return this.run('boundingBox', options, (timeout) => this.rawLocator.boundingBox({ timeout }));
   }
   async screenshot(options: Omit<ScreenshotOptions, 'fullPage' | 'clip'> = {}): Promise<Buffer> {
-    return this.run('screenshot', options, (timeout) => this.rawLocator.screenshot({ ...options, timeout }));
+    const opts = options.mask ? { ...options, mask: options.mask.map((m) => unwrapLocator(m)) } : options;
+    return this.run('screenshot', options, (timeout) => this.rawLocator.screenshot({ ...opts, timeout }));
   }
   async ariaSnapshot(options: { timeout?: number } = {}): Promise<string> {
     return this.run('ariaSnapshot', options, (timeout) => this.rawLocator.ariaSnapshot({ timeout }));
@@ -375,10 +382,12 @@ export class BashirLocator implements LocatorAdapter {
   }
   /** Runs `fn` with the matched element in the page (local only: executes code). */
   async evaluate<R, A>(fn: (element: Element, arg: A) => R | Promise<R>, arg: A): Promise<R> {
+    this.host.assertCodeExecution?.('locator.evaluate');
     return this.rawLocator.evaluate(fn, arg);
   }
   /** Runs `fn` with all matched elements (local only). */
   async evaluateAll<R, A>(fn: (elements: Element[], arg: A) => R | Promise<R>, arg: A): Promise<R> {
+    this.host.assertCodeExecution?.('locator.evaluateAll');
     return this.rawLocator.evaluateAll(fn, arg);
   }
 

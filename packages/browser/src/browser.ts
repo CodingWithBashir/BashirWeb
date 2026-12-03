@@ -1,9 +1,10 @@
 import { BrowserConnectionError, RuntimeError, createId } from '@bashirweb/core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ValidationError } from '@bashirweb/core';
+import { SecurityError, ValidationError } from '@bashirweb/core';
 import type { BrowserAdapter, BrowserContextAdapter, ContextOptions, DeviceDescriptor, EngineName, StorageState } from './adapter/types.js';
 import { artifactsDir } from './context.js';
+import { confineOutput, noteArtifact } from './artifacts.js';
 import { BashirContext } from './context.js';
 import type { BashirPage } from './page.js';
 import type { BrowserServices } from './types.js';
@@ -83,7 +84,17 @@ export class BashirBrowser {
       ...fromDevice,
       ...rest,
     };
-    if (opts.recordVideo) mkdirSync(opts.recordVideo.dir, { recursive: true });
+    if (!this.proxied && this.services.policy) {
+      // Requests a service worker serves bypass request interception, the only policy enforcement a
+      // connected (non-proxied) browser has: service workers stay blocked there.
+      if (opts.serviceWorkers === 'allow')
+        throw new SecurityError('Service workers cannot be allowed on a connected browser: their requests would bypass the network policy');
+      opts.serviceWorkers = 'block';
+    }
+    if (opts.recordVideo) {
+      opts.recordVideo = { ...opts.recordVideo, dir: confineOutput(this.services, opts.recordVideo.dir) };
+      mkdirSync(opts.recordVideo.dir, { recursive: true });
+    }
     if (cfg.userAgent && !opts.userAgent) opts.userAgent = cfg.userAgent;
     if (cfg.locale && !opts.locale) opts.locale = cfg.locale;
     const adapter = await this.adapter.newContext(opts);
@@ -135,9 +146,10 @@ export class BashirBrowser {
     if (!t || !this.perfTraceActive) throw new ValidationError('No performance trace is running');
     this.perfTraceActive = false;
     const data = await t.stop();
-    const out = options.path ?? join(artifactsDir(this.services, 'traces'), `${createId('perf')}.json`);
+    const out = options.path ? confineOutput(this.services, options.path) : join(artifactsDir(this.services, 'traces'), `${createId('perf')}.json`);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, data);
+    noteArtifact(this.services, 'traces', out);
     return { path: out, bytes: data.byteLength };
   }
 

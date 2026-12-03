@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { NetworkPolicy, PlaywrightEngineAdapter, SessionError } from 'bashirweb';
+import { NetworkPolicy, PlaywrightEngineAdapter, SecurityError, SessionError } from 'bashirweb';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.ts';
 import { createTestBw } from '../helpers/bw.ts';
 
@@ -105,6 +105,14 @@ describe('connecting to an existing browser', () => {
     // Allowed traffic still flows after the policy change.
     await page.goto(`${fx.url}/table.html`);
     expect(await page.title()).toBe('Table fixture');
+
+    // Requests served by a service worker skip interception, so service workers stay blocked here.
+    await expect(browser.newContext({ serviceWorkers: 'allow' })).rejects.toBeInstanceOf(SecurityError);
+    await page.goto(`${fx.url.replace('127.0.0.1', 'localhost')}/sw.html`);
+    await new Promise((r) => setTimeout(r, 300));
+    // Playwright stubs register() in block mode: nothing is fetched and no worker runs.
+    expect(page.network.list({ urlIncludes: '/sw.js' })).toEqual([]);
+    expect(ctx.serviceWorkers()).toEqual([]);
     await ctx.close();
     await browser.close();
   });

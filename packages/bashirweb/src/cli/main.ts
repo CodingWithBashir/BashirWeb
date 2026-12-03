@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { VERSION, BashirWebError, CONFIG_FILE_NAMES, serializeError, type BashirWebUserConfig } from '@bashirweb/core';
 import { hasFts5, openDatabase } from '@bashirweb/storage';
+import type { ArtifactKind } from '@bashirweb/browser';
 import { BashirWeb } from '../bashirweb.js';
 import { startServer } from '../serve.js';
 
@@ -24,6 +25,8 @@ Commands:
   browser list                           List detected browser engines
   browser launch [url] [--engine e] [--headed]   Launch a browser and keep it open until Ctrl+C
   browser install [engine...] [--with-deps]      Download browsers (and ffmpeg, for video) for the bundled Playwright
+  artifacts list [kind] | artifacts stats       Files under the data directory (screenshots, traces, HAR ...)
+  artifacts prune | artifacts delete <id>       Apply the artifacts.* limits now / delete one artifact by id
   workflow validate <file>               Validate a workflow JSON file
   workflow run <file|id> [--input k=v]...        Run a workflow
   workflow list | workflow history       List saved workflows / recent runs
@@ -317,6 +320,32 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         throw new Error('Usage: bashirweb browser list | browser launch [url] | browser install [engine...] [--with-deps]');
+      });
+
+    case 'artifacts':
+      return withBw(values, async (bw) => {
+        const a = bw.artifacts;
+        if (!sub || sub === 'list') {
+          const list = a.list(rest[0] ? { kind: rest[0] as ArtifactKind } : {});
+          out(values, list, () => {
+            if (!list.length) process.stdout.write('No artifacts.\n');
+            for (const x of list) process.stdout.write(`${x.modifiedAt}  ${String(x.bytes).padStart(10)}  ${x.id}\n`);
+          });
+        } else if (sub === 'stats') {
+          const st = a.stats();
+          out(values, st, () => {
+            process.stdout.write(`${st.files} files, ${st.bytes} bytes\n`);
+            for (const [k, v] of Object.entries(st.byKind)) if (v.files) process.stdout.write(`  ${k.padEnd(12)} ${v.files} files, ${v.bytes} bytes\n`);
+          });
+        } else if (sub === 'prune') {
+          const r = await a.prune();
+          out(values, r, () => process.stdout.write(`Deleted ${r.deleted.length} files (${r.freedBytes} bytes).\n`));
+        } else if (sub === 'delete' && rest[0]) {
+          const ok = a.delete(rest[0]);
+          out(values, { deleted: ok }, () => process.stdout.write(ok ? 'Deleted.\n' : 'Not found.\n'));
+          return ok ? 0 : 1;
+        } else throw new Error('Usage: bashirweb artifacts list [kind] | stats | prune | delete <id>');
+        return 0;
       });
 
     case 'workflow':

@@ -22,6 +22,7 @@ import type {
   DownloadAdapter,
   FileChooserAdapter,
   FrameAdapter,
+  WebStorageAdapter,
   HarReplayOptions,
   LocatorAdapter,
   MediaEmulation,
@@ -32,6 +33,8 @@ import type {
   Viewport,
 } from './adapter/types.js';
 import type { ApiRequest } from './api-request.js';
+import { confineOutput, noteArtifact } from './artifacts.js';
+import { assertCodeExecution } from './code-execution.js';
 import { scriptSource, type BashirContext } from './context.js';
 import { NavigationManager, type NavigationPolicy, type NavigationResult } from './navigation.js';
 import { NetworkMonitor, urlMatches, type CapturedResponse, type UrlMatch } from './network.js';
@@ -319,6 +322,7 @@ export class BashirFrame {
   }
   /** Runs a function in the frame (local only, like `page.evaluate`). */
   async evaluate<R, A = undefined>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+    this.host.assertCodeExecution?.('frame.evaluate');
     return this.frame.evaluate(fn, arg as A);
   }
   async extract(options: ExtractPageOptions = {}): Promise<ExtractedDocument> {
@@ -388,6 +392,7 @@ export class BashirPage {
       emit: (event, target) => this.services.events.emit(event, { pageId: this.id, target }),
       emitFailure: (action, target, error) => this.services.events.emit('interaction:failed', { pageId: this.id, action, target, error }),
       validateUploads: (files) => files.map((f) => validateUploadPath(f, this.services.config.security.uploads.allowedDirs)),
+      assertCodeExecution: (api) => assertCodeExecution(this.services, api),
       // An explicit config value wins; otherwise follow the process-wide selectors.setTestIdAttribute().
       testIdAttribute: () =>
         this.services.config.browser.testIdAttribute !== 'data-testid' ? this.services.config.browser.testIdAttribute : getTestIdAttribute(),
@@ -397,7 +402,10 @@ export class BashirPage {
       (event, error) => this.services.logger.warn('page event listener failed', { event: String(event), error: (error as Error)?.message }),
     );
     this.smart = new SmartInteraction(this);
-    this.visual = new VisualInspector(adapter);
+    this.visual = new VisualInspector(adapter, {
+      confine: (path) => confineOutput(services, path),
+      note: (path) => noteArtifact(services, 'screenshots', path),
+    });
     this.network = new NetworkMonitor(adapter, this.id, services.events);
     this.navigation = new NavigationManager(
       adapter,
@@ -424,9 +432,10 @@ export class BashirPage {
       saveAs: async (id, path) => {
         const { path: source } = findDownload(id);
         if (typeof path !== 'string' || !path) throw new ValidationError('saveAs needs a destination path');
-        mkdirSync(dirname(path), { recursive: true });
-        copyFileSync(source, path);
-        return path;
+        const out = confineOutput(this.services, path);
+        mkdirSync(dirname(out), { recursive: true });
+        copyFileSync(source, out);
+        return out;
       },
       delete: async (id) => {
         const { rec, path } = findDownload(id);
@@ -538,6 +547,7 @@ export class BashirPage {
         } else {
           record.path = path;
           record.size = size;
+          noteArtifact(this.services, 'downloads', path);
         }
       } catch (error) {
         record.status = 'failed';
@@ -704,6 +714,7 @@ export class BashirPage {
   /** Evaluates a function in the page. */
   async evaluate<R, A = undefined>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
     this.assertUsable();
+    assertCodeExecution(this.services, 'page.evaluate');
     return this.adapter.evaluate(fn, arg as A);
   }
 
@@ -1164,6 +1175,38 @@ export class BashirPage {
     return { success: true, action: 'wait', target, url: redactUrl(this.adapter.url()), duration: Date.now() - started, error: null };
   }
 
+  /** The page's `localStorage` for its current origin (Playwright's `page.localStorage`). */
+  get localStorage(): WebStorageAdapter {
+    return this.webStorage('local');
+  }
+
+  /** The page's `sessionStorage` for its current origin. */
+  get sessionStorage(): WebStorageAdapter {
+    return this.webStorage('session');
+  }
+
+  private webStorage(kind: 'local' | 'session'): WebStorageAdapter {
+    const run = async <T>(fn: (s: WebStorageAdapter) => Promise<T>): Promise<T> => {
+      this.assertUsable();
+      try {
+        return await fn(this.adapter.webStorage(kind));
+      } catch (error) {
+        throw toBashirWebError(error, 'RUNTIME');
+      }
+    };
+    const str = (what: string, v: unknown): string => {
+      if (typeof v !== 'string') throw new ValidationError(`${what} must be a string`);
+      return v;
+    };
+    return {
+      getItem: async (name) => run((s) => s.getItem(str('name', name))),
+      setItem: async (name, value) => run((s) => s.setItem(str('name', name), str('value', value))),
+      removeItem: async (name) => run((s) => s.removeItem(str('name', name))),
+      clear: async () => run((s) => s.clear()),
+      items: async () => run((s) => s.items()),
+    };
+  }
+
   /** Mouse, keyboard and touch primitives (coordinates are viewport CSS pixels). */
   get mouse(): PageAdapter['mouse'] {
     return this.adapter.mouse;
@@ -1417,11 +1460,13 @@ export class BashirPage {
   async pdf(options: PdfOptions & { path?: string } = {}): Promise<PdfResult> {
     this.assertUsable();
     if (this.context.browser.engine !== 'chromium') throw new ValidationError('PDF generation is only supported in Chromium');
-    const { path, ...rest } = options;
+    const { path: requested, ...rest } = options;
+    const path = requested ? confineOutput(this.services, requested) : undefined;
     const buffer = await this.adapter.pdf(rest);
     if (path) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, buffer);
+      noteArtifact(this.services, 'pdf', path);
     }
     return { buffer, path: path ?? null, bytes: buffer.byteLength, url: redactUrl(this.adapter.url()) };
   }
@@ -1431,7 +1476,17 @@ export class BashirPage {
    * The file is complete after the page or context closes.
    */
   video(): { path(): Promise<string>; saveAs(path: string): Promise<void>; delete(): Promise<void> } | null {
-    return this.adapter.video();
+    const v = this.adapter.video();
+    if (!v) return null;
+    return {
+      path: () => v.path(),
+      saveAs: async (path) => {
+        const out = confineOutput(this.services, path);
+        await v.saveAs(out);
+        noteArtifact(this.services, 'videos', out);
+      },
+      delete: () => v.delete(),
+    };
   }
 
   /** Streams JPEG frames of the page (and/or writes a video to `path`) until `stopScreencast()`. */
@@ -1441,8 +1496,9 @@ export class BashirPage {
     this.assertUsable();
     if (!options.path && !options.onFrame) throw new ValidationError('startScreencast needs a path or an onFrame callback');
     if (options.quality !== undefined && !(options.quality >= 0 && options.quality <= 100)) throw new ValidationError('quality must be within [0, 100]');
-    if (options.path) mkdirSync(dirname(options.path), { recursive: true });
-    await this.adapter.startScreencast(options);
+    const opts = options.path ? { ...options, path: confineOutput(this.services, options.path) } : options;
+    if (opts.path) mkdirSync(dirname(opts.path), { recursive: true });
+    await this.adapter.startScreencast(opts);
   }
 
   async stopScreencast(): Promise<void> {
@@ -1494,12 +1550,14 @@ export class BashirPage {
   /** Runs a script in the page and its frames before any page script, on every navigation. */
   async addInitScript<A>(script: string | ((arg: A) => unknown), arg?: A): Promise<void> {
     this.assertUsable();
+    assertCodeExecution(this.services, 'page.addInitScript');
     await this.adapter.addInitScript(scriptSource(script as (arg: never) => unknown, arg));
   }
 
   /** Injects a `<script>` (inline `content` or `url`, loaded under the network policy). */
   async addScriptTag(options: { content?: string; url?: string; type?: string }): Promise<void> {
     this.assertUsable();
+    assertCodeExecution(this.services, 'page.addScriptTag');
     if (!options.content && !options.url) throw new ValidationError('addScriptTag needs content or url');
     await this.adapter.addScriptTag(options);
   }
@@ -1514,6 +1572,7 @@ export class BashirPage {
   /** Exposes a Node.js function to the page as `window[name]` (returns a promise in the page). */
   async exposeFunction(name: string, fn: (...args: never[]) => unknown): Promise<void> {
     this.assertUsable();
+    assertCodeExecution(this.services, 'page.exposeFunction');
     if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new ValidationError('Function name must be a valid JavaScript identifier');
     await this.adapter.exposeFunction(name, fn as (...args: unknown[]) => unknown);
   }
@@ -1521,6 +1580,7 @@ export class BashirPage {
   /** Waits until `fn` returns a truthy value in the page. */
   async waitForFunction<A>(fn: (arg: A) => unknown, arg?: A, options: { timeout?: number; polling?: number } = {}): Promise<void> {
     this.assertUsable();
+    assertCodeExecution(this.services, 'page.waitForFunction');
     const timeout = options.timeout ?? this.services.config.browser.timeout;
     try {
       await this.adapter.waitForFunction(fn, arg as A, { ...options, timeout });
@@ -1559,7 +1619,7 @@ export class BashirPage {
     this.assertUsable();
     const { existsSync } = await import('node:fs');
     if (!options.update && !existsSync(path)) throw new ValidationError(`HAR file not found: ${path}`);
-    await this.adapter.routeFromHAR(path, options);
+    await this.adapter.routeFromHAR(options.update ? confineOutput(this.services, path) : path, options);
   }
 
   /** Answers matching requests from a handler or canned response (see `NetworkMonitor.mock`). */

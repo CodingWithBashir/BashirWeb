@@ -251,7 +251,11 @@ interface Metrics {
 export class VisualInspector {
   vision: VisionAdapter | null = null;
 
-  constructor(private readonly page: PageAdapter) {}
+  constructor(
+    private readonly page: PageAdapter,
+    /** Validates and records screenshot output paths (artifact confinement). */
+    private readonly outputs?: { confine(path: string): string; note(path: string): void },
+  ) {}
 
   private metrics(): Promise<Metrics> {
     return this.page.evaluate(
@@ -332,9 +336,11 @@ export class VisualInspector {
       capturedAt: new Date().toISOString(),
     };
     if (options.path) {
-      mkdirSync(dirname(options.path), { recursive: true });
-      writeFileSync(options.path, buffer);
-      result.path = options.path;
+      const out = this.outputs ? this.outputs.confine(options.path) : options.path;
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, buffer);
+      result.path = out;
+      this.outputs?.note(out);
     }
     return result;
   }

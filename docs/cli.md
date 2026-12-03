@@ -66,6 +66,16 @@ Fetches a page and prints the extracted content. Plain HTTP by default, with the
 - `launch` starts a browser, optionally opening a URL, and keeps it running until Ctrl+C. `--headed` shows the window.
 - `install` downloads browsers matching the bundled Playwright version (default: chromium). Add `ffmpeg` to the list for video recording (`recordVideo`, screencasts written to a file). `--with-deps` also installs system libraries, which needs root on Debian/Ubuntu.
 
+### `artifacts list [kind] [--json]`, `artifacts stats`, `artifacts prune`, `artifacts delete <id>`
+
+Manage the files BashirWeb wrote under the data directory: downloads, screenshots, traces, HAR, videos, PDFs, coverage and storage-state files. `list` prints them newest first (optionally one kind), `stats` sums files and bytes per kind, `prune` applies `artifacts.maxAgeHours`, `artifacts.maxTotalBytes` and `artifacts.maxFiles` now (no limits configured means nothing is deleted), and `delete` removes one artifact by the id `list` printed. Ids are relative to the data directory and cannot escape it; files you saved elsewhere are never listed or deleted.
+
+```bash
+bashirweb artifacts list traces
+bashirweb artifacts stats --json
+bashirweb artifacts delete screenshots/home.png
+```
+
 ### `workflow validate <file>`, `workflow run <file|id> [--input k=v]...`, `workflow list`, `workflow history`
 
 Validates a workflow JSON file and prints any issues with their paths, or runs a workflow from a file or by saved id. Inputs are given as `--input key=value` and coerced to the declared types. `run` prints each step's outcome and exits with `1` unless the run completes, so it can gate CI jobs. `list` and `history` show saved workflows and recent runs. `run` works with `--remote`. See [workflows](workflows.md).

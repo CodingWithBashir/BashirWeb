@@ -111,9 +111,9 @@ The full per-member matrix is in section 8.
 | R1 | `page.locator()` and `frame.click()` expose the raw adapter, so actions skip approval, recovery and events. | Local developers can act on consequential controls without approval. This is intended for explicit local use but easy to misuse in agents built on the library. | Phase 1: introduce `BashirLocator`, which wraps the adapter with strictness, auto-wait, events and an opt-in or config-wide guard (`security.approval.guardSelectors`). Agent, remote and workflow paths always guard. |
 | R2 | `page.ts` (≈1,250 lines) and `adapter/playwright.ts` (≈1,030 lines) keep growing. | Harder reviews, higher regression risk as parity grows. | Phase 1: move the locator facade, frames and input devices into separate modules behind the same public exports. Breaking changes are not allowed. |
 | R3 | The adapter interface mirrors Playwright closely. | Swapping engines (e.g. WebDriver BiDi) means implementing about 150 methods. | Accepted. The adapter stays engine-neutral in its types and Playwright types never leak into the public API. |
-| R4 | User-supplied artifact paths (`pdf`, `trace.stop`, `har.stop`, `video.saveAs`, screencast, performance trace, screenshot `path`) are not confined to the data directory in the local library. | A local script could write anywhere. Remote callers cannot reach these paths (local-only), so this does not escalate privileges. | Phase 2 artifact manager: `resolveSafePath`/`sanitizeFilename` confinement, retention and quotas. An opt-out applies only to local code. |
+| R4 | User-supplied artifact paths (`pdf`, `trace.stop`, `har.stop`, `video.saveAs`, screencast, performance trace, screenshot `path`) are not confined to the data directory in the local library. | A local script could write anywhere. Remote callers cannot reach these paths (local-only), so this does not escalate privileges. | **Addressed in Phase 2.** Every artifact writer goes through `validateOutputPath` (symlink-aware) against `security.outputs.allowedDirs`; the data directory is always allowed; the hosted runtime is always confined to the data directory; the engine adapter drops `path` so Playwright never writes caller paths itself. Retention and quotas via `artifacts.*`. |
 | R5 | `BashirContext.group/groupEnd/addCookies/clearCookies/clearPermissions` can throw synchronously instead of rejecting. | Unhandled synchronous throws in promise chains. | Phase 1: make them `async`. |
-| R6 | Code-execution APIs (`evaluate`, init scripts, `exposeFunction`, function mocks) have no config gate in the local library. | Acceptable locally. They are already excluded from the hosted API and agent tools. | Phase 6 policy engine: `security.codeExecution` switch and audit log entries. |
+| R6 | Code-execution APIs (`evaluate`, init scripts, `exposeFunction`, function mocks) have no config gate in the local library. | Acceptable locally. They are already excluded from the hosted API and agent tools. | **Addressed in Phase 2.** `security.codeExecution: false` refuses every caller-code API locally; the hosted runtime refuses them regardless of config. Audit-log entries remain Phase 6. |
 | R7 | Firefox and WebKit are only exercised in CI. The sandbox has no local Firefox/WebKit, and the Playwright CDN is blocked. | Engine-specific regressions are found late. | Keep the CI engines matrix mandatory and add the cross-engine `playwright-compat` scenario suite (Phase 1+). |
 | R8 | Approval classification is keyword-based (English). | False negatives on non-English or icon-only controls; false positives such as "Send" in harmless contexts. | Phase 9 policy engine: per-site rules, explicit `data-bw-consequential` hints, localisation tables and tests. |
 | R9 | The hosted server is single-process with in-memory sessions. | No horizontal scale; sessions are lost on restart (except saved storage state). | Phase 7: session manager with persistence and an optional distributed coordinator. |
@@ -128,16 +128,18 @@ The full per-member matrix is in section 8.
 | Network policy (SSRF, private ranges, egress proxy, per-hop redirects) | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, CN, PF |
 | Approval gate | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, WF, SV, MCP (keyword-based, see R8) |
 | Storage state, cookies, sessions save/restore, TTL | IMPLEMENTED_AND_VERIFIED | BR, CN, PF |
-| IndexedDB in storage state | MISSING | Phase 2 (`storageState({ indexedDB })`) |
-| Service worker inspection | MISSING | Phase 2. The `serviceWorkers: 'block'` option exists. |
-| WebAuthn virtual authenticators | MISSING | Phase 2 (`Credentials`) |
+| IndexedDB in storage state | IMPLEMENTED_AND_VERIFIED | Phase 2: `storageState({ indexedDB })`, restored by `newContext({ storageState })` (AB) |
+| Service worker inspection | IMPLEMENTED_AND_VERIFIED | Phase 2: `context.serviceWorkers()`, `serviceworker` event (Chromium only, AB). Always blocked on `connect()`ed browsers (CN). |
+| WebAuthn virtual authenticators | IMPLEMENTED_AND_VERIFIED | Phase 2: `context.credentials` (AB) |
+| Live WebStorage (`page.localStorage` / `sessionStorage`) | IMPLEMENTED_AND_VERIFIED | Phase 2 (AB) |
+| Code-execution gate (`security.codeExecution`, hosted refusal) | IMPLEMENTED_AND_VERIFIED | Phase 2 (AB, AU), see R6 |
 | Emulation (media, viewport, geolocation, locale, timezone, offline, devices) | IMPLEMENTED_AND_VERIFIED | PF |
 | Screenshots (full page, element, mask, caret, compare, annotate) | IMPLEMENTED_AND_VERIFIED | BR, PF, `tests/unit/browser-units.test.ts` |
 | PDF | IMPLEMENTED_AND_VERIFIED | Chromium only; refused elsewhere (PF) |
 | Video, screencast | IMPLEMENTED_AND_VERIFIED | PF. Needs ffmpeg; no overlays. |
 | Tracing, HAR record and replay | IMPLEMENTED_AND_VERIFIED | PF |
 | Performance traces, JS/CSS coverage | IMPLEMENTED_AND_VERIFIED | Chromium only (PF) |
-| Artifact manager (retention, quotas, confinement) | MISSING | Phase 2 (see R4) |
+| Artifact manager (retention, quotas, confinement) | IMPLEMENTED_AND_VERIFIED | Phase 2: `bw.artifacts`, `security.outputs.allowedDirs`, `artifacts.*`, `bashirweb artifacts` (AB, AU, `tests/integration/cli.test.ts`), see R4 |
 | Test framework (`bashirweb-test`: test API, expect, fixtures, runner, reporters, config, `bw test`) | MISSING | Phase 3. Nothing exists yet. |
 | Codegen | MISSING | Phase 4 |
 | Trace viewer (offline) | PARTIALLY_IMPLEMENTED | Traces are recorded. Viewing relies on `npx playwright show-trace`; there is no BashirWeb viewer. |
@@ -191,6 +193,17 @@ The full per-member matrix is in section 8.
 8. Make the R5 synchronous throws async.
 9. Write the migration guide `docs/migrating-from-playwright.md` and extend the `playwright-compat` behavioural suite.
 
+## 6b. Phase 2 (advanced browser) status
+
+Implemented and tested in `tests/integration/advanced-browser.test.ts`, `tests/unit/artifacts.test.ts`, `tests/integration/connect.test.ts` and `tests/integration/cli.test.ts`:
+
+- Artifact manager: inventory, retention (`maxAgeHours`), quotas (`maxTotalBytes`, `maxFiles`), startup and post-write pruning, `artifact:created`/`artifact:deleted` events, CLI `artifacts` command.
+- Output confinement for screenshots (including `page.visual.screenshot`), PDF, video `saveAs`, screencast, tracing, HAR (`har.stop`, `routeFromHAR({ update })`), storage-state files, performance traces, coverage and downloads (R4).
+- Code-execution gate (R6).
+- `page.localStorage`/`sessionStorage`, `storageState({ indexedDB })`, `context.credentials`, `context.serviceWorkers()` and the `serviceworker` event.
+
+Remaining in this area: `Request.serviceWorker()` and a `Worker` handle for service workers (no `evaluate` on workers by design while code execution is gated), screencast overlays, hosted HTTP routes for listing/downloading artifacts.
+
 ## 7. Verification for this phase
 
 - `pnpm -s build` passes.
@@ -208,17 +221,17 @@ declarations of playwright-core 1.65.2 (647 public members and events).
 
 | Status | Count |
 | --- | ---: |
-| IMPLEMENTED_AND_VERIFIED | 292 |
+| IMPLEMENTED_AND_VERIFIED | 306 |
 | IMPLEMENTED_BUT_INCOMPLETE | 0 |
 | IMPLEMENTED_BUT_UNTESTED | 67 |
 | PARTIALLY_IMPLEMENTED | 62 |
-| MISSING | 94 |
+| MISSING | 80 |
 | UNSUPPORTED_BY_DESIGN | 62 |
 | NOT_APPLICABLE | 70 |
 
 Browsers: C = Chromium, F = Firefox, W = WebKit (all three run in CI). Local: available in the in-process
 library. Remote: Y = hosted API and `RemotePage`, N = local only (usually by design: code execution or
-server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF = `tests/integration/playwright-features.test.ts`, SV = `tests/integration/server.test.ts`, MCP = `tests/integration/mcp.test.ts`, WF = `tests/integration/workflow.test.ts`, CN = `tests/integration/connect.test.ts`, PU = `tests/unit/playwright-parity.test.ts`, E2E = `tests/e2e/package.test.ts`, LE = `tests/integration/locators-events.test.ts`.
+server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF = `tests/integration/playwright-features.test.ts`, SV = `tests/integration/server.test.ts`, MCP = `tests/integration/mcp.test.ts`, WF = `tests/integration/workflow.test.ts`, CN = `tests/integration/connect.test.ts`, PU = `tests/unit/playwright-parity.test.ts`, E2E = `tests/e2e/package.test.ts`, LE = `tests/integration/locators-events.test.ts`, AB = `tests/integration/advanced-browser.test.ts`, AU = `tests/unit/artifacts.test.ts`.
 
 
 #### Page
@@ -285,7 +298,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `isHidden()` | page.isHidden() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF |
 | `isVisible()` | page.isVisible() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | PF, SV |
 | `keyboard()` | page.keyboard (press/type/down/up/insertText) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | raw input; not approval-guarded | LE |
-| `localStorage()` | — | MISSING | — | no | — | storageState covers persistence; no live WebStorage API | — |
+| `localStorage()` | page.localStorage | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | current origin; works with codeExecution off | AB |
 | `locator()` | page.locator(selector, { hasText, hasNotText, has, hasNot, visible }) → BashirLocator | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | strict; local actions opt-in approval-guarded (guardConsequential / security.approval.guardSelectors) | LE, BR |
 | `mainFrame()` | page.mainFrame() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | LE |
 | `mouse()` | page.mouse (move/click/dblclick/down/up/wheel) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | raw input; not approval-guarded | LE |
@@ -307,7 +320,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `screencast()` | page.startScreencast()/stopScreencast() | PARTIALLY_IMPLEMENTED | CFW | yes | no | frames and file output only; no overlays/chapters | PF |
 | `screenshot()` | page.screenshot({ fullPage, clip, mask, caret, ... }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF, SV |
 | `selectOption()` | page.select(selector, values) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, SV |
-| `sessionStorage()` | — | MISSING | — | no | — | — | — |
+| `sessionStorage()` | page.sessionStorage | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | current origin | AB |
 | `setChecked()` | page.setChecked() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | remote: approval-guarded | PF, SV |
 | `setContent()` | page.setContent() | IMPLEMENTED_BUT_UNTESTED | CFW | yes | no | — | — |
 | `setDefaultNavigationTimeout()` | config / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
@@ -437,7 +450,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `clock()` | page.clock (per page) | PARTIALLY_IMPLEMENTED | CFW | yes | no | context-level clock not exposed | PF |
 | `close()` | context.close() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
 | `cookies()` | context.cookies(urls?) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF, BR |
-| `credentials()` | — | MISSING | — | no | — | WebAuthn virtual authenticator (Phase 2) | — |
+| `credentials()` | context.credentials (install/create/get/delete) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | virtual WebAuthn; credentials include private keys (local only) | AB |
 | `debugger()` | — | MISSING | — | no | — | 1.65 JS debugger API | — |
 | `exposeBinding()` | — | MISSING | — | no | — | local-only when added | — |
 | `exposeFunction()` | context.exposeFunction() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | local only | PF |
@@ -451,7 +464,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `route()` | context.mock(match, handler) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | page mocks take precedence; policy and blocks run first; URL never rewritten | LE |
 | `routeFromHAR()` | context.routeFromHAR() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | replay sits behind the policy route | PF |
 | `routeWebSocket()` | page.mockWebSocket() | PARTIALLY_IMPLEMENTED | CFW | yes | no | per page only | PF |
-| `serviceWorkers()` | — | MISSING | — | no | — | serviceWorkers: 'block' option exists; no worker inspection (Phase 2) | — |
+| `serviceWorkers()` | context.serviceWorkers() (URLs only, redacted) | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only; no Worker handle (no evaluate); blocked on connect()ed browsers | AB, CN |
 | `setDefaultNavigationTimeout()` | config browser.navigationTimeout / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
 | `setDefaultTimeout()` | config browser.timeout / per-call timeout | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
 | `setExtraHTTPHeaders()` | context.setExtraHTTPHeaders() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
@@ -459,7 +472,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `setHTTPCredentials()` | context.setHTTPCredentials(creds \| null) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | origin must be a bare origin | LE |
 | `setOffline()` | context.setOffline() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
 | `setStorageState()` | context.setStorageState() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | PF |
-| `storageState()` | context.storageState() / saveStorageState() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | sessions save/restore | BR, PF |
+| `storageState()` | context.storageState({ indexedDB }) / saveStorageState(path, { indexedDB }) | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | sessions save/restore; path confined by security.outputs.allowedDirs | BR, PF, AB |
 | `tracing()` | context.tracing / context.har | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | files under the data directory | PF |
 | `unroute()` | context.unmock(match, handler?) | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | LE |
 | `unrouteAll()` | context.clearMocks() | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | LE |
@@ -480,7 +493,7 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `on('requestfailed')` | page.network.failures() | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR |
 | `on('requestfinished')` | page.network.list() entries | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | BR |
 | `on('response')` | event bus 'network:response' | IMPLEMENTED_AND_VERIFIED | CFW | yes | yes | — | BR, PF |
-| `on('serviceworker')` | — | MISSING | — | no | — | Phase 2 | — |
+| `on('serviceworker')` | context.on('serviceworker') / waitForEvent('serviceworker') | IMPLEMENTED_AND_VERIFIED | C | yes | no | Chromium only; payload { url } | AB |
 | `on('weberror')` | page.consoleMessages() type 'pageerror' | PARTIALLY_IMPLEMENTED | CFW | yes | yes | — | — |
 
 #### Browser
@@ -797,10 +810,10 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 
 | Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `create()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
-| `delete()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
-| `get()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
-| `install()` | — | MISSING | — | no | — | WebAuthn virtual authenticators (Phase 2) | — |
+| `create()` | context.credentials: install, create, get, delete | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | private keys are secrets | AB |
+| `delete()` | context.credentials: install, create, get, delete | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | private keys are secrets | AB |
+| `get()` | context.credentials: install, create, get, delete | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | private keys are secrets | AB |
+| `install()` | context.credentials: install, create, get, delete | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | private keys are secrets | AB |
 
 #### Debugger
 
@@ -1011,11 +1024,11 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 
 | Playwright | BashirWeb API | Status | Browsers | Local | Remote | Limitations | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `clear()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
-| `getItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
-| `items()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
-| `removeItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
-| `setItem()` | — | MISSING | — | no | — | 1.65 live storage API; storageState covers persistence | — |
+| `clear()` | page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | AB |
+| `getItem()` | page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | AB |
+| `items()` | page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | AB |
+| `removeItem()` | page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | AB |
+| `setItem()` | page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items | IMPLEMENTED_AND_VERIFIED | CFW | yes | no | — | AB |
 
 #### Electron
 

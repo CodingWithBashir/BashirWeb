@@ -252,6 +252,58 @@ await offline.routeFromHAR(harFile, { url: '**/api/**' }); // misses are aborted
 
 Other context options pass straight through: `reducedMotion`, `forcedColors`, `contrast`, `screen`, `httpCredentials` (set `origin` so credentials go to one site only), `serviceWorkers: 'block'`, `bypassCSP`, `offline`, `extraHTTPHeaders`, `javaScriptEnabled`, `hasTouch` and `isMobile`. Firefox doesn't support `isMobile`, so mobile device descriptors are rejected there. Traces, HAR files and videos default to `<dataDir>/artifacts/{traces,har,videos}`. They contain page content, headers and bodies, so treat them as secrets.
 
+### Web storage, IndexedDB and WebAuthn
+
+`page.localStorage` and `page.sessionStorage` read and write storage of the page's current origin without running your own script, so they also work with `security.codeExecution: false`. `storageState({ indexedDB: true })` includes IndexedDB databases (records are serialized, so blobs and class instances are not preserved). `newContext({ storageState })` and `setStorageState()` restore them.
+
+```ts fragment
+await page.localStorage.setItem('tour-dismissed', '1');
+const items = await page.localStorage.items(); // [{ name, value }]
+await page.sessionStorage.clear();
+
+const state = await page.context.storageState({ indexedDB: true });
+await page.context.saveStorageState('auth/state.json', { indexedDB: true }); // written with mode 0600
+const browser = await bw.browser.launch();
+const restored = await browser.newContext({ storageState: state });
+```
+
+`context.credentials` is a virtual WebAuthn authenticator: seed passkeys for a relying party, then pages calling `navigator.credentials.get()` / `create()` are answered without hardware or OS prompts. Credentials include the private key, so treat them as secrets (local API only).
+
+```ts fragment
+const ctx = page.context;
+await ctx.credentials.install();
+const passkey = await ctx.credentials.create('example.com'); // { id, rpId, userHandle, privateKey, signCount }
+const all = await ctx.credentials.get({ rpId: 'example.com' });
+await ctx.credentials.delete(passkey.id);
+console.log(all.length);
+```
+
+### Service workers
+
+`context.serviceWorkers()` lists running service workers (URLs redacted) and `context.on('serviceworker', ({ url }) => …)` / `context.waitForEvent('serviceworker')` report new ones. Both are Chromium only; Firefox and WebKit return an empty list and never emit the event. Requests a service worker answers from its own cache never reach request interception, so on a browser attached with `bw.connect()` (where the network policy is enforced by interception, not the egress proxy) service workers are always blocked and `newContext({ serviceWorkers: 'allow' })` throws `SecurityError`. Launched browsers are behind the egress proxy, so their service-worker traffic is still policy-checked.
+
+### Artifacts
+
+Every file BashirWeb writes (downloads, screenshots, traces, HAR, videos, PDFs, coverage, storage-state files, performance traces) goes through one artifact manager:
+
+- **Path confinement:** caller-supplied `path` options are checked against `security.outputs.allowedDirs` after resolving `..` and symlinked ancestors. The data directory is always allowed; an empty list means no restriction locally. The hosted server always confines outputs to the data directory.
+- **Retention and quotas:** `artifacts.maxAgeHours`, `artifacts.maxTotalBytes` and `artifacts.maxFiles` (all off by default). With any limit set, BashirWeb prunes at startup and after each artifact it writes, oldest first. Files younger than a minute are never pruned.
+- **Inventory:** `bw.artifacts` (also `bashirweb artifacts …` in the CLI). Only files inside the data directory are listed or deleted, and symlinks are skipped.
+
+```ts fragment
+const shot = await page.screenshot({ path: 'out/home.png' }); // SecurityError if out/ is not allowed
+const traces = bw.artifacts.list({ kind: 'traces' }); // [{ id: 'traces/…', path, bytes, modifiedAt, … }]
+const { files, bytes, byKind } = bw.artifacts.stats();
+const { deleted, freedBytes } = await bw.artifacts.prune();
+bw.artifacts.delete('screenshots/old.png');
+bw.events.on('artifact:deleted', ({ id, reason }) => console.log(id, reason)); // reason: age | quota | manual
+console.log(shot.path, traces.length, files, bytes, byKind.pdf, deleted, freedBytes);
+```
+
+### Code execution gate
+
+APIs that run caller-supplied code in the page are `page.evaluate`, `page.addInitScript`, `page.addScriptTag`, `page.exposeFunction`, `page.waitForFunction`, `locator.evaluate`/`evaluateAll`, `frame.evaluate`, `context.addInitScript` and `context.exposeFunction`. Set `security.codeExecution: false` to make them throw `SecurityError`, for example when BashirWeb runs inside an agent host that must not execute model-written scripts. BashirWeb's own features (smart actions, extraction, inspection, web storage) don't depend on them and keep working. The hosted server never offers them, whatever the configuration.
+
 ### Browsers: persistent profiles, devices and performance traces
 
 ```ts fragment
@@ -416,7 +468,7 @@ Sessions never share cookies or storage. They expire after `ttl` or `idleTimeout
 
 ## Events
 
-Subscribe with `bw.events.on(name, handler)`. Each subscription returns an unsubscribe function. Events: `browser:launched`, `browser:closed`, `page:created`, `page:closed`, `navigation:started`, `navigation:completed`, `navigation:failed`, `element:found`, `element:clicked`, `element:filled`, `interaction:failed`, `locator:recovered`, `network:request`, `network:response`, `network:blocked` (a request or WebSocket denied by the network policy: `{ pageId, url, reason }`), `download:started`, `download:completed`, `workflow:started`, `workflow:completed`, `workflow:failed`, `session:created`, `session:expired`, `session:destroyed`, `crawler:started`, `crawler:progress`, `crawler:completed`.
+Subscribe with `bw.events.on(name, handler)`. Each subscription returns an unsubscribe function. Events: `browser:launched`, `browser:closed`, `page:created`, `page:closed`, `navigation:started`, `navigation:completed`, `navigation:failed`, `element:found`, `element:clicked`, `element:filled`, `interaction:failed`, `locator:recovered`, `network:request`, `network:response`, `network:blocked` (a request or WebSocket denied by the network policy: `{ pageId, url, reason }`), `download:started`, `download:completed`, `workflow:started`, `workflow:completed`, `workflow:failed`, `session:created`, `session:expired`, `session:destroyed`, `crawler:started`, `crawler:progress`, `crawler:completed`, `artifact:created` (`{ kind, id }`, a file BashirWeb wrote under the data directory), `artifact:deleted` (`{ id, reason }`).
 
 ## Errors
 

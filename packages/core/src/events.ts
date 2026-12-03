@@ -18,6 +18,8 @@ export interface BashirWebEventMap {
   'network:websocket': { pageId: string; url: string };
   'download:started': { pageId: string; url: string; suggestedFilename: string };
   'download:completed': { pageId: string; url: string; path: string | null; size: number | null };
+  'artifact:created': { kind: string; id: string };
+  'artifact:deleted': { id: string; reason: 'manual' | 'age' | 'quota' };
   'workflow:started': { workflowId: string; runId: string; name: string };
   'workflow:completed': { workflowId: string; runId: string; duration: number };
   'workflow:failed': { workflowId: string; runId: string; error: string };

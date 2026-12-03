@@ -2,6 +2,7 @@ import type { BashirWebConfig, EventBus, Logger } from '@bashirweb/core';
 import type { ApprovalManager, NetworkPolicy } from '@bashirweb/security';
 import type { LocatorMemory, RecoveryEngine } from './smart/recovery.js';
 import type { ApiCookieJar, ApiRequest } from './api-request.js';
+import type { ArtifactManager } from './artifacts.js';
 
 /** Structured result returned by every interaction. */
 export interface ActionResult {
@@ -28,6 +29,13 @@ export interface BrowserServices {
   policy: NetworkPolicy | null;
   downloadsDir: string;
   screenshotsDir: string;
+  /** Artifact retention, quotas and output-path confinement (created by BashirWeb; optional for custom hosts). */
+  artifacts?: ArtifactManager;
+  /**
+   * True inside the hosted server: code-execution APIs are always refused and output paths are
+   * confined to the data directory, whatever the config says (defence in depth).
+   */
+  hosted?: boolean;
   /**
    * @internal Creates policy-checked API clients (set by BrowserManager, which owns the egress proxy).
    * Used by `context.request()` to share the context's cookie jar.

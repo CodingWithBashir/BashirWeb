@@ -12,7 +12,16 @@ import {
   type BashirWebUserConfig,
   type Logger,
 } from '@bashirweb/core';
-import type { BashirBrowser, BashirPage, BrowserManager, BrowserSession, DeviceDescriptor, LaunchConfig, CreateSessionOptions } from '@bashirweb/browser';
+import type {
+  ArtifactManager,
+  BashirBrowser,
+  BashirPage,
+  BrowserManager,
+  BrowserSession,
+  DeviceDescriptor,
+  LaunchConfig,
+  CreateSessionOptions,
+} from '@bashirweb/browser';
 import type { CrawlOptions, CrawlReport, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
 import type { ApprovalHandler } from '@bashirweb/security';
 import type { ExtractedDocument } from '@bashirweb/extraction';
@@ -268,6 +277,17 @@ export class BashirWeb {
       newApiRequest: (o) => m.newApiRequest(o),
       closeAll: () => m.closeAll(),
     };
+  }
+
+  /**
+   * Files BashirWeb wrote under the data directory (downloads, screenshots, traces, HAR, videos, PDFs,
+   * coverage, storage states): list, stats, delete and prune by `artifacts.*` retention and quotas.
+   * Local runtime only.
+   */
+  get artifacts(): ArtifactManager {
+    const a = this.local.services.artifacts;
+    if (!a) throw new ConfigurationError('Artifact management is not available');
+    return a;
   }
 
   /** Connects to an existing browser over CDP/WebSocket. Local runtime only. */

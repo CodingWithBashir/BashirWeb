@@ -43,6 +43,9 @@ import type {
   RouteHandler,
   ScreenshotOptions,
   StorageState,
+  StorageStateOptions,
+  WebStorageAdapter,
+  CredentialsAdapter,
   Viewport,
   WaitUntil,
 } from './types.js';
@@ -80,6 +83,8 @@ function toRequestInfo(req: pw.Request): RequestInfo {
 function toPwShot<T extends Omit<ScreenshotOptions, 'fullPage' | 'clip'>>(options: T | undefined): (Omit<T, 'mask'> & { mask?: pw.Locator[] }) | undefined {
   if (!options) return undefined;
   const { mask, ...rest } = options;
+  // Output paths are written by BashirWeb after confinement, never by the engine directly.
+  delete (rest as { path?: unknown }).path;
   if (!mask?.length) return rest;
   return {
     ...rest,
@@ -505,6 +510,16 @@ class PlaywrightPage implements PageAdapter {
   get touchscreen(): PageAdapter['touchscreen'] {
     return { tap: (x, y) => this.raw.touchscreen.tap(x, y) };
   }
+  webStorage(kind: 'local' | 'session'): WebStorageAdapter {
+    const s = kind === 'local' ? this.raw.localStorage : this.raw.sessionStorage;
+    return {
+      getItem: (name) => s.getItem(name),
+      setItem: (name, value) => s.setItem(name, value),
+      removeItem: (name) => s.removeItem(name),
+      clear: () => s.clear(),
+      items: async () => (await s.items()).map((i) => ({ name: i.name, value: i.value })),
+    };
+  }
   async route(handler: RouteHandler): Promise<void> {
     await this.unroute();
     this.routeHandler = (route) => applyRoute(route, handler);
@@ -766,8 +781,25 @@ class PlaywrightContext implements BrowserContextAdapter {
   setHTTPCredentials(credentials: HttpCredentials | null): Promise<void> {
     return this.raw.setHTTPCredentials(credentials as never);
   }
-  async storageState(): Promise<StorageState> {
-    return (await this.raw.storageState()) as StorageState;
+  get credentials(): CredentialsAdapter {
+    const c = this.raw.credentials;
+    return {
+      install: () => c.install(),
+      create: (rpId, options) => c.create(rpId, options),
+      get: (filter) => c.get(filter),
+      delete: (id) => c.delete(id),
+    };
+  }
+  serviceWorkers(): Array<{ url: string }> {
+    return this.raw.serviceWorkers().map((w) => ({ url: w.url() }));
+  }
+  onServiceWorker(listener: (worker: { url: string }) => void): () => void {
+    const raw = (w: pw.Worker) => listener({ url: w.url() });
+    this.raw.on('serviceworker', raw);
+    return () => this.raw.off('serviceworker', raw);
+  }
+  async storageState(options: StorageStateOptions = {}): Promise<StorageState> {
+    return (await this.raw.storageState(options.indexedDB ? { indexedDB: true } : {})) as StorageState;
   }
   grantPermissions(permissions: string[], origin?: string): Promise<void> {
     return this.raw.grantPermissions(permissions, origin ? { origin } : undefined);

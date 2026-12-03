@@ -8,15 +8,19 @@ import type {
   CookieInput,
   Geolocation,
   HttpCredentials,
+  CredentialsAdapter,
   HarReplayOptions,
   HarStartOptions,
   PageAdapter,
   StorageState,
+  StorageStateOptions,
   TracingStartOptions,
 } from './adapter/types.js';
 import { parseSetCookie, type ApiRequest } from './api-request.js';
 import type { BashirBrowser } from './browser.js';
 import { TypedEmitter } from './events.js';
+import { confineOutput, noteArtifact } from './artifacts.js';
+import { assertCodeExecution } from './code-execution.js';
 import { MockRegistry, type MockFetcher, type MockHandler, type MockResponse, type UrlMatch } from './network.js';
 import { BashirPage } from './page.js';
 import type { BrowserServices } from './types.js';
@@ -33,6 +37,13 @@ export function artifactsDir(services: BrowserServices, kind: 'traces' | 'har' |
   const dir = join(services.config.runtime.dataDir, 'artifacts', kind);
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** Events of `context.on()`. */
+export interface ContextEvents {
+  page: BashirPage;
+  close: undefined;
+  serviceworker: { url: string };
 }
 
 export interface TracingOptions extends TracingStartOptions {
@@ -55,7 +66,8 @@ export class ContextTracing {
 
   async start(options: TracingOptions = {}): Promise<void> {
     if (this.active) throw new ValidationError('Tracing is already running in this context');
-    const { path, ...rest } = options;
+    const { path: requested, ...rest } = options;
+    const path = requested ? confineOutput(this.ctx.services, requested) : undefined;
     await this.ctx.adapter.tracing.start({ screenshots: true, snapshots: true, ...rest });
     this.active = { path };
   }
@@ -63,10 +75,13 @@ export class ContextTracing {
   /** Stops tracing and writes the trace zip. Returns its path. */
   async stop(options: { path?: string } = {}): Promise<string> {
     if (!this.active) throw new ValidationError('Tracing is not running');
-    const out = options.path ?? this.active.path ?? join(artifactsDir(this.ctx.services, 'traces'), `${createId('trace')}.zip`);
+    const out = options.path
+      ? confineOutput(this.ctx.services, options.path)
+      : (this.active.path ?? join(artifactsDir(this.ctx.services, 'traces'), `${createId('trace')}.zip`));
     mkdirSync(dirname(out), { recursive: true });
     this.active = null;
     await this.ctx.adapter.tracing.stop(out);
+    noteArtifact(this.ctx.services, 'traces', out);
     return out;
   }
 
@@ -85,9 +100,12 @@ export class ContextTracing {
 
   async stopChunk(options: { path?: string } = {}): Promise<string> {
     if (!this.active) throw new ValidationError('Tracing is not running');
-    const out = options.path ?? join(artifactsDir(this.ctx.services, 'traces'), `${createId('trace')}-${++this.chunk}.zip`);
+    const out = options.path
+      ? confineOutput(this.ctx.services, options.path)
+      : join(artifactsDir(this.ctx.services, 'traces'), `${createId('trace')}-${++this.chunk}.zip`);
     mkdirSync(dirname(out), { recursive: true });
     await this.ctx.adapter.tracing.stopChunk(out);
+    noteArtifact(this.ctx.services, 'traces', out);
     return out;
   }
 
@@ -113,7 +131,9 @@ export class ContextHar {
   async start(options: HarStartOptions & { path?: string } = {}): Promise<string> {
     if (this.recording) throw new ValidationError('HAR recording is already running in this context');
     const { path, ...rest } = options;
-    const out = path ?? join(artifactsDir(this.ctx.services, 'har'), `${createId('har')}.${rest.content === 'attach' ? 'zip' : 'har'}`);
+    const out = path
+      ? confineOutput(this.ctx.services, path)
+      : join(artifactsDir(this.ctx.services, 'har'), `${createId('har')}.${rest.content === 'attach' ? 'zip' : 'har'}`);
     mkdirSync(dirname(out), { recursive: true });
     await this.ctx.adapter.tracing.startHar(out, rest);
     this.recording = out;
@@ -126,6 +146,7 @@ export class ContextHar {
     const out = this.recording;
     this.recording = null;
     await this.ctx.adapter.tracing.stopHar();
+    noteArtifact(this.ctx.services, 'har', out);
     return out;
   }
 }
@@ -142,8 +163,9 @@ export class BashirContext {
   private readonly offPage: () => void;
   readonly tracing: ContextTracing;
   readonly har: ContextHar;
-  private readonly emitter: TypedEmitter<{ page: BashirPage; close: undefined }>;
+  private readonly emitter: TypedEmitter<ContextEvents>;
   private apiRequest: Promise<ApiRequest> | null = null;
+  private readonly disposers: Array<() => void> = [];
   private readonly mocks = new MockRegistry(async () => {
     await Promise.all(this.pages().map((p) => p.network.syncRouting()));
   });
@@ -153,8 +175,11 @@ export class BashirContext {
     readonly browser: BashirBrowser,
     readonly services: BrowserServices,
   ) {
-    this.emitter = new TypedEmitter(undefined, (event, error) =>
-      this.services.logger.warn('context event listener failed', { event: String(event), error: (error as Error)?.message }),
+    this.emitter = new TypedEmitter<ContextEvents>(
+      (event) => {
+        if (event === 'serviceworker') this.disposers.push(adapter.onServiceWorker((w) => void this.emitter.emit('serviceworker', { url: redactUrl(w.url) })));
+      },
+      (event, error) => this.services.logger.warn('context event listener failed', { event: String(event), error: (error as Error)?.message }),
     );
     this.tracing = new ContextTracing(this);
     this.har = new ContextHar(this);
@@ -202,6 +227,36 @@ export class BashirContext {
     return this.pages().find((p) => p.id === pageId);
   }
 
+  /** Running service workers (URLs redacted). Chromium only; other engines return an empty list. */
+  serviceWorkers(): Array<{ url: string }> {
+    return this.adapter.serviceWorkers().map((w) => ({ url: redactUrl(w.url) }));
+  }
+
+  /**
+   * Virtual WebAuthn authenticator (Playwright's `context.credentials`): `install()` before pages
+   * call `navigator.credentials`, then seed passkeys with `create(rpId)` or read them with `get()`.
+   * Returned credentials include the private key: store them like passwords. Local API only.
+   */
+  get credentials(): CredentialsAdapter {
+    const c = () => {
+      this.assertActive();
+      return this.adapter.credentials;
+    };
+    const rp = (rpId: unknown): string => {
+      if (typeof rpId !== 'string' || !/^[a-z0-9.-]+$/i.test(rpId)) throw new ValidationError('rpId must be a host name such as example.com');
+      return rpId;
+    };
+    return {
+      install: async () => c().install(),
+      create: async (rpId, options) => c().create(rp(rpId), options),
+      get: async (filter) => c().get(filter),
+      delete: async (id) => {
+        if (typeof id !== 'string' || !id) throw new ValidationError('credential id must be a non-empty string');
+        return c().delete(id);
+      },
+    };
+  }
+
   /**
    * Answers matching requests of every page in this context (Playwright's `context.route`). Page
    * mocks take precedence; the network policy and block rules still run first. Returns a remover.
@@ -245,16 +300,16 @@ export class BashirContext {
     };
   };
 
-  /** Subscribes to `page` (a new tab, including popups) or `close`. Returns an unsubscribe function. */
-  on<K extends 'page' | 'close'>(event: K, listener: (payload: { page: BashirPage; close: undefined }[K]) => unknown): () => void {
+  /** Subscribes to `page` (a new tab, including popups), `serviceworker` or `close`. Returns an unsubscribe function. */
+  on<K extends keyof ContextEvents>(event: K, listener: (payload: ContextEvents[K]) => unknown): () => void {
     return this.emitter.on(event, listener);
   }
 
   /** Resolves with the next matching event (e.g. a popup opened by any page). */
-  waitForEvent<K extends 'page' | 'close'>(
+  async waitForEvent<K extends keyof ContextEvents>(
     event: K,
-    options: { predicate?: (payload: { page: BashirPage; close: undefined }[K]) => boolean | Promise<boolean>; timeout?: number } = {},
-  ): Promise<{ page: BashirPage; close: undefined }[K]> {
+    options: { predicate?: (payload: ContextEvents[K]) => boolean | Promise<boolean>; timeout?: number } = {},
+  ): Promise<ContextEvents[K]> {
     return this.emitter.waitFor(event, {
       timeout: options.timeout ?? this.services.config.browser.timeout,
       ...(options.predicate ? { predicate: options.predicate } : {}),
@@ -334,16 +389,19 @@ export class BashirContext {
   }
 
   /** Cookies and localStorage for persistence (authentication state). Treat as a secret. */
-  async storageState(): Promise<StorageState> {
-    return this.adapter.storageState();
+  /** Cookies and localStorage (plus IndexedDB with `{ indexedDB: true }`). Treat as secrets. */
+  async storageState(options: StorageStateOptions = {}): Promise<StorageState> {
+    return this.adapter.storageState(options);
   }
 
   /** Writes storage state to a file readable only by the current user (mode 0600). */
-  async saveStorageState(path: string): Promise<void> {
-    const state = await this.adapter.storageState();
+  async saveStorageState(path: string, options: { indexedDB?: boolean } = {}): Promise<void> {
+    path = confineOutput(this.services, path);
+    const state = await this.adapter.storageState(options);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, JSON.stringify(state), { mode: 0o600 });
     chmodSync(path, 0o600);
+    noteArtifact(this.services, 'storage', path);
   }
 
   /** Replaces cookies and localStorage with a saved state (object or file path). */
@@ -394,12 +452,14 @@ export class BashirContext {
   /** Runs a script in every page and frame of the context before any page script. */
   async addInitScript<A>(script: string | ((arg: A) => unknown), arg?: A): Promise<void> {
     this.assertActive();
+    assertCodeExecution(this.services, 'context.addInitScript');
     return this.adapter.addInitScript(scriptSource(script as (arg: never) => unknown, arg));
   }
 
   /** Exposes a Node.js function as `window[name]` in every page of the context. */
   async exposeFunction(name: string, fn: (...args: never[]) => unknown): Promise<void> {
     this.assertActive();
+    assertCodeExecution(this.services, 'context.exposeFunction');
     if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new ValidationError('Function name must be a valid JavaScript identifier');
     return this.adapter.exposeFunction(name, fn as (...args: unknown[]) => unknown);
   }
@@ -411,7 +471,8 @@ export class BashirContext {
   async routeFromHAR(path: string, options: HarReplayOptions = {}): Promise<void> {
     this.assertActive();
     if (!options.update && !existsSync(path)) throw new ValidationError(`HAR file not found: ${path}`);
-    return this.adapter.routeFromHAR(path, options);
+    // update: true writes the HAR when the context closes.
+    return this.adapter.routeFromHAR(options.update ? confineOutput(this.services, path) : path, options);
   }
 
   /** Pauses the context: page operations throw SessionError until resumed. */
@@ -441,6 +502,7 @@ export class BashirContext {
     if (this.closed) return;
     this.closed = true;
     this.offPage();
+    for (const d of this.disposers.splice(0)) d();
     if (this.apiRequest) await this.apiRequest.then((r) => r.dispose()).catch(() => undefined);
     void this.emitter.emit('close', undefined).finally(() => this.emitter.clear());
     if (this.har.isRecording) await this.har.stop().catch(() => undefined);

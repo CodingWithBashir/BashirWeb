@@ -8,6 +8,12 @@ First pre-release of the library. It has not been published to npm.
 
 ### Added
 
+- **Phase 2: advanced browser.**
+  - Artifact manager `bw.artifacts` (`list`, `get`, `stats`, `prune`, `delete`), retention and quotas (`artifacts.maxAgeHours`, `artifacts.maxTotalBytes`, `artifacts.maxFiles`), `artifact:created`/`artifact:deleted` events and the `bashirweb artifacts` CLI command.
+  - `security.outputs.allowedDirs`: screenshot, PDF, video, screencast, trace, HAR, storage-state, coverage, performance-trace and download output paths are confined (symlink-aware); the data directory is always allowed and the hosted runtime is always confined to it.
+  - `security.codeExecution` (default `true`): `false` makes `evaluate`, `addInitScript`, `addScriptTag`, `exposeFunction`, `waitForFunction`, `locator.evaluate(All)` and `frame.evaluate` throw `SecurityError`. The hosted runtime refuses them regardless.
+  - `page.localStorage` / `page.sessionStorage`, `storageState({ indexedDB })` / `saveStorageState(path, { indexedDB })`, WebAuthn `context.credentials`, `context.serviceWorkers()` and the `serviceworker` context event.
+
 - **Phase 1: core browser parity.**
   - `BashirLocator`: `page.locator()` and the new `page.getByRole/Text/Label/Placeholder/AltText/Title/TestId()` return strict, auto-waiting locators with `filter({ hasText, hasNotText, has, hasNot, visible })`, `and`, `or`, `first`, `last`, `nth`, `all`, `frameLocator` and `contentFrame`. Actions raise BashirWeb errors and support the approval guard (`{ guardConsequential: true }` or the new `security.approval.guardSelectors`). `page.locator()` stays backward compatible with the old `LocatorAdapter` methods.
   - `BashirFrameLocator`, `page.frameLocator()`, `page.mainFrame()`, `frame.parentFrame()`, `childFrames()`, `waitForLoadState()`, `getBy*` and Playwright's `frame.<action>(selector)` shorthands.
@@ -56,6 +62,9 @@ First pre-release of the library. It has not been published to npm.
 
 ### Changed
 
+- **Security:** contexts on `bw.connect()`ed browsers always block service workers (`serviceWorkers: 'allow'` throws), since requests a worker answers skip the interception-based policy.
+- `page.visual.screenshot({ path })` and untyped `path` options on locator screenshots are now confined like every other output; the engine never writes caller paths directly.
+- The undocumented `BashirLocator.raw` getter was removed (it exposed the unguarded engine locator).
 - Health reports `degraded` when the **configured** browser engine is not installed (previously any installed engine counted), and includes `checks.engine`.
 - `getConfig()` and `bashirweb config` redact credentials in URLs (for example `search.postgresUrl`).
 

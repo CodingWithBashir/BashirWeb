@@ -1,5 +1,14 @@
 import { EventBus, Logger, jsonStderrSink, prettyStderrSink, type BashirWebConfig } from '@bashirweb/core';
-import { BrowserManager, LocatorMemory, RecoveryEngine, SessionManager, type BashirPage, type BrowserServices, type BrowserSession } from '@bashirweb/browser';
+import {
+  ArtifactManager,
+  BrowserManager,
+  LocatorMemory,
+  RecoveryEngine,
+  SessionManager,
+  type BashirPage,
+  type BrowserServices,
+  type BrowserSession,
+} from '@bashirweb/browser';
 import { SearchService, type PageRenderer } from '@bashirweb/search';
 import { ApprovalManager, networkPolicyFromConfig, type ApprovalHandler, type NetworkPolicy } from '@bashirweb/security';
 import { ensureDataDir, type DataDirLayout } from '@bashirweb/storage';
@@ -52,7 +61,13 @@ export class LocalRuntime {
       policy: this.policy,
       downloadsDir: this.paths.downloads,
       screenshotsDir: this.paths.screenshots,
+      artifacts: new ArtifactManager(this.config, this.events, Date.now, options.hosted ?? false),
+      hosted: options.hosted ?? false,
     };
+    // Apply retention once at startup (no-op unless artifacts.* limits are configured).
+    const { maxAgeHours, maxTotalBytes, maxFiles } = this.config.artifacts;
+    if (maxAgeHours || maxTotalBytes || maxFiles)
+      void this.services.artifacts?.prune().catch((error: unknown) => this.logger.warn('artifact pruning failed', { error: (error as Error)?.message }));
     this.browsers = new BrowserManager(this.services);
     this.sessions = new SessionManager(this.browsers, this.paths.sessions);
     this.sessions.startCleanup();

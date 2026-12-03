@@ -262,7 +262,39 @@ export interface Cookie {
 
 export interface StorageState {
   cookies: Cookie[];
-  origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+  /** `indexedDB` is present when captured with `{ indexedDB: true }` (opaque Playwright format). */
+  origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }>; indexedDB?: unknown[] }>;
+}
+
+export interface WebStorageAdapter {
+  getItem(name: string): Promise<string | null>;
+  setItem(name: string, value: string): Promise<void>;
+  removeItem(name: string): Promise<void>;
+  clear(): Promise<void>;
+  items(): Promise<Array<{ name: string; value: string }>>;
+}
+
+/** A virtual WebAuthn credential. `privateKey` is a secret (base64 PKCS#8). */
+export interface VirtualCredential {
+  id: string;
+  rpId: string;
+  userHandle: string;
+  privateKey: string;
+  publicKey: string;
+  signCount: number;
+}
+
+export interface CredentialsAdapter {
+  install(): Promise<void>;
+  create(rpId: string, options?: Partial<Omit<VirtualCredential, 'rpId'>>): Promise<VirtualCredential>;
+  get(filter?: { id?: string; rpId?: string }): Promise<VirtualCredential[]>;
+  delete(id: string): Promise<void>;
+}
+
+/** What `storageState()` captures besides cookies and localStorage. */
+export interface StorageStateOptions {
+  /** Include IndexedDB databases (Playwright 1.51+ format). */
+  indexedDB?: boolean;
 }
 
 export interface ScreenshotOptions {
@@ -493,6 +525,8 @@ export interface PageAdapter {
     insertText(text: string): Promise<void>;
   };
   touchscreen: { tap(x: number, y: number): Promise<void> };
+  /** `localStorage` / `sessionStorage` of the page's current origin. */
+  webStorage(kind: 'local' | 'session'): WebStorageAdapter;
   route(handler: RouteHandler): Promise<void>;
   unroute(): Promise<void>;
   /**
@@ -541,7 +575,12 @@ export interface BrowserContextAdapter {
   addCookies(cookies: CookieInput[]): Promise<void>;
   clearCookies(filter?: CookieFilter): Promise<void>;
   setHTTPCredentials(credentials: HttpCredentials | null): Promise<void>;
-  storageState(): Promise<StorageState>;
+  /** Virtual WebAuthn authenticator (Playwright's `context.credentials`). */
+  readonly credentials: CredentialsAdapter;
+  /** Running service workers (Chromium; empty elsewhere). */
+  serviceWorkers(): Array<{ url: string }>;
+  onServiceWorker(listener: (worker: { url: string }) => void): () => void;
+  storageState(options?: StorageStateOptions): Promise<StorageState>;
   grantPermissions(permissions: string[], origin?: string): Promise<void>;
   clearPermissions(): Promise<void>;
   setOffline(offline: boolean): Promise<void>;
