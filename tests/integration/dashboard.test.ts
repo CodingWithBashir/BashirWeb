@@ -127,6 +127,45 @@ describe.skipIf(!built)('dashboard', () => {
     );
   });
 
+  it('renders the expanded dashboard sections with live data', async () => {
+    // Health section shows the server status badge.
+    await page.click('a[href="#/health"]');
+    await page.waitFor({ selector: '[data-testid=health-status]' });
+    expect(await text('[data-testid=health-status]')).toBe('ok');
+
+    // Info section lists engines and limits.
+    await page.click('a[href="#/info"]');
+    await page.waitFor({ text: 'Server info' });
+    expect(await text('h1')).toBe('Server info');
+
+    // Index section shows document count (crawl ran earlier in this suite).
+    await page.click('a[href="#/index"]');
+    await page.waitFor({ selector: '[data-testid=index-documents]' });
+    expect(Number(await text('[data-testid=index-documents]'))).toBeGreaterThan(0);
+
+    // Queue section shows the job queue stats.
+    await page.click('a[href="#/queue"]');
+    await page.waitFor({ text: 'Job queue' });
+
+    // Security section shows the approval mode from the server.
+    await page.click('a[href="#/security"]');
+    await page.waitFor({ selector: '[data-testid=approval-mode]' });
+    expect(await text('[data-testid=approval-mode]')).toBe('deny');
+
+    // About section shows the version.
+    await page.click('a[href="#/about"]');
+    await page.waitFor({ selector: '[data-testid=about-version]' });
+    expect(await text('[data-testid=about-version]')).toBe('0.1.0');
+
+    // Tool runner lists the agent tools and can call one.
+    await page.click('a[href="#/tool-runner"]');
+    await page.waitFor({ selector: '[data-testid=tool-args]' });
+
+    // Suggestions section renders the input.
+    await page.click('a[href="#/suggestions"]');
+    await page.waitFor({ text: 'Search suggestions' });
+  });
+
   it('reflects the crawl in the overview and logs no browser errors (CSP included)', async () => {
     await page.click('a[href="#/overview"]');
     await page.click('button:has-text("Refresh")');

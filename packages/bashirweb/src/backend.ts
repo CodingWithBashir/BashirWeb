@@ -31,6 +31,8 @@ export class LocalServerBackend implements ServerBackend {
       search: { mode: c.search.mode, sources: this.runtime.search.listSources() },
       limits: { maxSessionsPerToken: c.server.maxSessionsPerToken, maxJobsPerToken: c.server.maxJobsPerToken, rateLimit: c.server.rateLimit },
       pageActions: PAGE_ACTION_NAMES,
+      security: { approval: { mode: c.security.approval.mode, guardSelectors: c.security.approval.guardSelectors } },
+      network: { allowPrivateNetwork: c.network.allowPrivateNetwork, allowedHosts: c.network.allowedHosts, blockedHosts: c.network.blockedHosts },
     };
   }
 

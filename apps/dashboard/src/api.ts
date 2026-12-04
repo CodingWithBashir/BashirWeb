@@ -92,6 +92,8 @@ export interface Info {
   search: { mode: string; sources: Array<{ name: string; type: string }> };
   limits: { maxSessionsPerToken: number; maxJobsPerToken: number; rateLimit: { windowMs: number; max: number } };
   pageActions: string[];
+  security?: { approval: { mode: string; guardSelectors: boolean } };
+  network?: { allowPrivateNetwork: boolean; allowedHosts: string[]; blockedHosts: string[] };
 }
 
 export interface IndexStats {

@@ -158,12 +158,21 @@ The remote `WebPage` covers navigation, the selector-based and smart actions, `e
 
 `pnpm build` also builds the optional web dashboard (`apps/dashboard`, Vue 3 + Vite + Tailwind) into the `bashirweb` package. `bashirweb server start` and `startServer()` then serve it at `/` when `server.dashboard` is `true` (the default). Pass `startServer({ dashboardDir })` to serve another build, or set `server.dashboard: false` to turn it off.
 
-It shows live data from the API only:
+It shows live data from the API only, across 24 sections:
 
 - **Overview:** health status, uptime, active sessions, job queue, index statistics and top domains, available engines, search mode and sources, per-token limits.
 - **Search:** queries in any mode, with source labels (`index`, `source`, `live`, `cache`), provider status, scores only when a provider reported one, and dates only when stated.
-- **Crawl & jobs:** start crawls (robots.txt is always respected), follow progress, cancel, see per-page outcomes.
-- **Extract**, **Sessions** (list and close with confirmation) and **Agent tools**.
+- **Suggestions** and **Search history:** prefix-based query suggestions and recent searches.
+- **Extract:** extract a page as markdown, text, html or json (optionally rendered in the browser).
+- **Crawl** and **Workflows:** start crawls (robots.txt is always respected) and run workflow definitions, following progress.
+- **Jobs** and **Job detail:** the job queue, plus a single job's live progress over the WebSocket stream (with polling fallback).
+- **Sessions** and **Session detail:** list and close sessions (with confirmation), inspect a session's pages, and run page actions.
+- **Page actions** and **Pages:** the full page-action reference and cross-session page management.
+- **Agent tools** and **Tool runner:** list tool definitions and call a tool with JSON arguments.
+- **Index**, **Health**, **Info**, **Queue**, **Engines** and **Sources:** detailed index statistics, health checks, server info/engines/limits, queue stats and search-source status.
+- **Activity:** a combined recent-activity feed across jobs and sessions.
+- **Security:** approval policy and network policy (private-network access, allowed/blocked hosts).
+- **About:** version and dashboard overview.
 
 When the server has tokens, the dashboard asks for one and keeps it in `sessionStorage` for that tab only. Static files are public (they contain no data); every API call needs the token. Pages are served with a strict Content-Security-Policy (`default-src 'self'`, no framing). Page content from the web is always rendered as text, and only `http(s)` links are clickable.
 

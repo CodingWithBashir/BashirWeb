@@ -1,12 +1,30 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { ApiError, api, setToken, token, type Info } from './api';
+import ActivityView from './views/ActivityView.vue';
+import AboutView from './views/AboutView.vue';
+import CrawlView from './views/CrawlView.vue';
 import ExtractView from './views/ExtractView.vue';
+import EnginesView from './views/EnginesView.vue';
+import HealthView from './views/HealthView.vue';
+import IndexView from './views/IndexView.vue';
+import InfoView from './views/InfoView.vue';
+import JobDetailView from './views/JobDetailView.vue';
 import JobsView from './views/JobsView.vue';
 import OverviewView from './views/OverviewView.vue';
+import PageActionsView from './views/PageActionsView.vue';
+import PagesView from './views/PagesView.vue';
+import QueueView from './views/QueueView.vue';
+import SearchHistoryView from './views/SearchHistoryView.vue';
 import SearchView from './views/SearchView.vue';
+import SessionDetailView from './views/SessionDetailView.vue';
 import SessionsView from './views/SessionsView.vue';
+import SecurityView from './views/SecurityView.vue';
+import SourcesView from './views/SourcesView.vue';
+import SuggestionsView from './views/SuggestionsView.vue';
+import ToolRunnerView from './views/ToolRunnerView.vue';
 import ToolsView from './views/ToolsView.vue';
+import WorkflowsView from './views/WorkflowsView.vue';
 
 // Public asset, resolved relative to the page so the dashboard also works under a sub-path.
 const favicon = './favicon.svg';
@@ -14,10 +32,28 @@ const favicon = './favicon.svg';
 const tabs = [
   { id: 'overview', label: 'Overview', component: OverviewView },
   { id: 'search', label: 'Search', component: SearchView },
-  { id: 'jobs', label: 'Crawl & jobs', component: JobsView },
+  { id: 'suggestions', label: 'Suggestions', component: SuggestionsView },
+  { id: 'search-history', label: 'Search history', component: SearchHistoryView },
   { id: 'extract', label: 'Extract', component: ExtractView },
+  { id: 'crawl', label: 'Crawl', component: CrawlView },
+  { id: 'workflows', label: 'Workflows', component: WorkflowsView },
+  { id: 'jobs', label: 'Jobs', component: JobsView },
+  { id: 'job-detail', label: 'Job detail', component: JobDetailView },
   { id: 'sessions', label: 'Sessions', component: SessionsView },
+  { id: 'session-detail', label: 'Session detail', component: SessionDetailView },
+  { id: 'page-actions', label: 'Page actions', component: PageActionsView },
+  { id: 'pages', label: 'Pages', component: PagesView },
   { id: 'tools', label: 'Agent tools', component: ToolsView },
+  { id: 'tool-runner', label: 'Tool runner', component: ToolRunnerView },
+  { id: 'index', label: 'Index', component: IndexView },
+  { id: 'health', label: 'Health', component: HealthView },
+  { id: 'info', label: 'Info', component: InfoView },
+  { id: 'queue', label: 'Queue', component: QueueView },
+  { id: 'engines', label: 'Engines', component: EnginesView },
+  { id: 'sources', label: 'Sources', component: SourcesView },
+  { id: 'activity', label: 'Activity', component: ActivityView },
+  { id: 'security', label: 'Security', component: SecurityView },
+  { id: 'about', label: 'About', component: AboutView },
 ] as const;
 type TabId = (typeof tabs)[number]['id'];
 
