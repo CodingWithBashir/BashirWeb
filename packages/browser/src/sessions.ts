@@ -118,6 +118,8 @@ export class BrowserSession {
  */
 export class SessionManager {
   private readonly sessions = new Map<string, BrowserSession>();
+  /** Persisted-only records: sessions whose metadata survived a restart but have no live context. */
+  private readonly persisted = new Map<string, StoredSession>();
   private readonly store: JsonDocumentStore<StoredSession>;
   private timer: NodeJS.Timeout | null = null;
 
@@ -126,6 +128,25 @@ export class SessionManager {
     private readonly sessionsDir: string,
   ) {
     this.store = new JsonDocumentStore<StoredSession>(sessionsDir, { sensitive: true });
+  }
+
+  /** Whether session records are persisted to disk automatically. */
+  private get persistRecords(): boolean {
+    return this.manager.services.config.sessions.persistRecords !== false;
+  }
+
+  /**
+   * Loads persisted session records from disk so they reappear after a restart.
+   * Live browser contexts cannot survive a restart, so these records are listed as
+   * restorable (via {@link restore}) rather than as live sessions.
+   */
+  load(): string[] {
+    this.persisted.clear();
+    for (const id of this.store.list()) {
+      const doc = this.store.get(id);
+      if (doc) this.persisted.set(id, doc);
+    }
+    return [...this.persisted.keys()];
   }
 
   /** Starts periodic expiration checks (unref'd so it never keeps the process alive). */
@@ -170,8 +191,16 @@ export class SessionManager {
       options.idleTimeout ?? cfg.idleTimeout,
     );
     this.sessions.set(id, session);
+    this.persistRecord(session);
     this.manager.services.events.emit('session:created', { sessionId: id });
     return session;
+  }
+
+  /** Persists a session record to disk (if record persistence is enabled). */
+  private persistRecord(s: BrowserSession): void {
+    if (!this.persistRecords) return;
+    this.store.save(s.id, { id: s.id, name: s.name, owner: s.owner, metadata: { ...s.metadata }, savedAt: new Date().toISOString() });
+    this.persisted.set(s.id, { id: s.id, name: s.name, owner: s.owner, metadata: { ...s.metadata }, savedAt: new Date().toISOString() });
   }
 
   get(id: string, owner?: string | null): BrowserSession {
@@ -182,7 +211,30 @@ export class SessionManager {
   }
 
   list(owner?: string | null): SessionInfo[] {
-    return [...this.sessions.values()].filter((s) => owner === undefined || s.owner === owner).map((s) => s.info(this.store.has(s.id)));
+    const live = [...this.sessions.values()].filter((s) => owner === undefined || s.owner === owner).map((s) => s.info(this.store.has(s.id)));
+    // Include persisted-only records (e.g. after a restart) that are not currently live.
+    for (const s of this.persisted.values()) {
+      if (this.sessions.has(s.id)) continue;
+      if (owner !== undefined && s.owner !== owner) continue;
+      live.push(this.persistedInfo(s));
+    }
+    return live;
+  }
+
+  /** Builds a SessionInfo for a persisted-only record (no live context). */
+  private persistedInfo(s: StoredSession): SessionInfo {
+    return {
+      id: s.id,
+      name: s.name,
+      status: 'active',
+      createdAt: s.savedAt,
+      lastActivityAt: s.savedAt,
+      expiresAt: null,
+      owner: s.owner,
+      metadata: { ...s.metadata },
+      pages: [],
+      persisted: true,
+    };
   }
 
   /** Lists persisted sessions that can be restored. */
@@ -227,6 +279,7 @@ export class SessionManager {
     s.assertActive();
     s.status = 'paused';
     s.context.pause();
+    this.persistRecord(s);
     return s.info(this.store.has(id));
   }
 
@@ -236,6 +289,7 @@ export class SessionManager {
     s.status = 'active';
     s.context.resume();
     s.touch();
+    this.persistRecord(s);
     return s.info(this.store.has(id));
   }
 
@@ -244,6 +298,7 @@ export class SessionManager {
     const s = this.get(id, options.owner);
     s.status = 'destroyed';
     this.sessions.delete(id);
+    this.persisted.delete(id);
     await s.context.close();
     if (options.deleteSaved) {
       this.store.delete(id);
@@ -269,7 +324,9 @@ export class SessionManager {
   }
 
   count(owner?: string | null): number {
-    return [...this.sessions.values()].filter((s) => owner === undefined || s.owner === owner).length;
+    const live = [...this.sessions.values()].filter((s) => owner === undefined || s.owner === owner).length;
+    const persistedOnly = [...this.persisted.values()].filter((s) => !this.sessions.has(s.id) && (owner === undefined || s.owner === owner)).length;
+    return live + persistedOnly;
   }
 
   async closeAll(): Promise<void> {

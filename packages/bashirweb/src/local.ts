@@ -70,6 +70,8 @@ export class LocalRuntime {
       void this.services.artifacts?.prune().catch((error: unknown) => this.logger.warn('artifact pruning failed', { error: (error as Error)?.message }));
     this.browsers = new BrowserManager(this.services);
     this.sessions = new SessionManager(this.browsers, this.paths.sessions);
+    // Rehydrate persisted session records so they survive a restart (R9).
+    this.sessions.load();
     this.sessions.startCleanup();
   }
 

@@ -102,6 +102,7 @@ export const configSchema = s.object({
     ttl: s.int({ min: 0 }),
     idleTimeout: s.int({ min: 0 }),
     persist: s.boolean(),
+    persistRecords: s.boolean(),
   }),
   ai: s.object({
     enabled: s.boolean(),
@@ -258,7 +259,7 @@ export function defaultConfig(): BashirWebConfig {
     },
     artifacts: { maxAgeHours: 0, maxTotalBytes: 0, maxFiles: 0 },
     recovery: { enabled: true, minConfidence: 0.8, consequentialMinConfidence: 0.95, maxAttempts: 2 },
-    sessions: { ttl: 0, idleTimeout: 30 * 60_000, persist: true },
+    sessions: { ttl: 0, idleTimeout: 30 * 60_000, persist: true, persistRecords: true },
     ai: { enabled: false, timeout: 60_000 },
     logging: { level: 'warn', format: 'pretty' },
     server: {
@@ -374,6 +375,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): BashirWebUs
   if (env.BASHIRWEB_AI_PROVIDER) set('ai', 'provider', env.BASHIRWEB_AI_PROVIDER);
   if (env.BASHIRWEB_AI_ENDPOINT) set('ai', 'endpoint', env.BASHIRWEB_AI_ENDPOINT);
   if (env.BASHIRWEB_AI_MODEL) set('ai', 'model', env.BASHIRWEB_AI_MODEL);
+  if (env.BASHIRWEB_SESSIONS_PERSIST_RECORDS)
+    set('sessions', 'persistRecords', parseBool('BASHIRWEB_SESSIONS_PERSIST_RECORDS', env.BASHIRWEB_SESSIONS_PERSIST_RECORDS));
   return c as BashirWebUserConfig;
 }
 

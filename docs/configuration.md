@@ -141,6 +141,7 @@ Retention and quotas for files under the data directory (see [Artifacts](browser
 | `sessions.ttl`         | `0`       | Absolute session lifetime (ms); `0` means no limit.                                             |
 | `sessions.idleTimeout` | `1800000` | Expire sessions idle for this long (ms); `0` disables.                                          |
 | `sessions.persist`     | `true`    | Allow `sessions.save()` to write cookies and localStorage to disk (mode 0600). `false` refuses. |
+| `sessions.persistRecords` | `true`  | Automatically persist session metadata (id, name, owner, metadata) so session records survive a restart and can be listed/restored. `false` keeps records in memory only. |
 
 ## `ai` (optional, off by default)
 
@@ -244,4 +245,5 @@ Options for the `bw test` command and the `@bashirweb/testing` runner.
 | `BASHIRWEB_AI_PROVIDER`           | `ai.provider`                                            |
 | `BASHIRWEB_AI_ENDPOINT`           | `ai.endpoint`                                            |
 | `BASHIRWEB_AI_MODEL`              | `ai.model`                                               |
+| `BASHIRWEB_SESSIONS_PERSIST_RECORDS` | `sessions.persistRecords`                              |
 | `BASHIRWEB_AI_API_KEY`            | bearer token for `bw.ai` (not part of the config object) |
