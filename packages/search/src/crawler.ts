@@ -378,12 +378,18 @@ export class Crawler {
       }
       let active = 0;
       let processed = 0;
-      await new Promise<void>(async (resolve, reject) => {
-        let settled = false;
+      let settled = false;
+      const done = new Promise<void>((resolve, reject) => {
         const finish = () => {
           if (!settled) {
             settled = true;
             resolve();
+          }
+        };
+        const fail = (err: unknown) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
           }
         };
         const pump = async () => {
@@ -416,15 +422,9 @@ export class Crawler {
           }
           if (active === 0 && (queue.length === 0 || processed >= maxPages)) finish();
         };
-        try {
-          await pump();
-        } catch (error) {
-          if (!settled) {
-            settled = true;
-            reject(error);
-          }
-        }
+        void pump().catch(fail);
       });
+      await done;
       report.status = signal.aborted ? 'cancelled' : 'completed';
     } catch (error) {
       report.status = signal.aborted ? 'cancelled' : 'failed';
