@@ -1106,3 +1106,49 @@ server-side paths). Evidence keys: BR = `tests/integration/browser.test.ts`, PF 
 | `pkg()` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
 | `on('close')` | — | NOT_APPLICABLE | — | no | — | experimental target | — |
 <!-- compat-matrix:end -->
+
+## 9. Final audit summary (v0.9)
+
+This section records the results of the full engineering audit performed on branch
+`arena/95627b7d-bashirweb`, ending at commit `dae9cc2` (v0.9). It supersedes the
+phase-oriented notes above where they described older states.
+
+### 9.1 Confirmed problems and fixes
+
+| Area | Finding | Action |
+| --- | --- | --- |
+| Testing framework (4 issues) | All four previously-observed issues (`test.skip()` counts, browser fixtures, tag filtering, `test.step()` timing) were already fixed in the current source. | Verified by evidence; no code change. `tests/unit/testing.test.ts` 21/21, `tests/integration/testing.test.ts` 6/6. |
+| Security — prompt injection | Agent tools returned raw page content without marking it untrusted, so retrieved text could be misread as instructions. | **FIXED (v0.7).** `web_extract`, `browser_extract`, `browser_snapshot`, `web_search`, `crawl` now attach an `untrusted` marker and `injectionWarnings`. 4 regression tests in `tests/integration/agent-untrusted.test.ts`. |
+| Docs consistency | AUDIT_REPORT, DEVELOPMENT_STATUS and README lagged the source (Trace Viewer, agent untrusted marking, Phase 5–10). | **FIXED (v0.8).** 11 §5 rows regenerated; Phase 5–10 rows added; README updated. `pnpm run docs` green (507 checks). |
+| CI readiness — formatting | `pnpm format:check` failed on 33 files (pre-existing, not from this audit's feature work). CI runs this step, so it blocked a clean run. | **FIXED (v0.9).** Applied Prettier across the repo; `format:check` now passes. |
+| Crawl pump loop | `no-async-promise-executor` lint error introduced by the pause/resume pump rewrite. | **FIXED (v0.9).** Refactored to a non-async executor with an external `done` promise; lint + typecheck green. |
+
+### 9.2 Features completed this audit
+
+- **Crawl pause/resume (v0.9):** `CrawlJob.pause()` / `resume()` / `isPaused` / `waitIfPaused()`; the run loop suspends at page boundaries while paused; `Crawler.persist` exposed for status persistence; `startCrawl()` on the `BashirWeb` facade (local-runtime only). Evidence: `tests/integration/crawl-pause.test.ts`.
+- **Incremental crawling + change detection (v0.9):** `crawl_fingerprints` table stores a SHA-256 content hash per URL; `incremental: true` skips pages whose hash matches the stored fingerprint and reports them as `unchanged` (with a `report.unchanged` counter and `'unchanged'` page outcome). Evidence: `tests/integration/crawl-pause.test.ts` (change-detection describe block).
+
+### 9.3 Tests executed (exact results)
+
+- **Unit:** `pnpm exec vitest run --project unit` → **193 passed (193), 17 files.**
+- **Integration:** `pnpm exec vitest run --project integration` → **138 passed, 1 failed, 8 skipped (147).**
+  - Sole failure: `playwright-features.test.ts > records page video when the context asks for it` — requires the `ffmpeg` binary (`Executable doesn't exist at .../ffmpeg-linux`). **Environment limitation, not a code defect**; ffmpeg is not installable in this sandbox. CI installs it via `browser install chromium ffmpeg`.
+- **Lint:** `pnpm run lint` → exit 0 (clean).
+- **Format:** `pnpm run format:check` → all files match Prettier.
+- **Typecheck:** `pnpm run typecheck` → green (all packages incl. dashboard `vue-tsc`).
+- **Docs:** `pnpm run docs` → 507 checks green.
+- **Compatibility:** `pnpm run compat` → 647 members (306 V / 67 I / 62 P / 80 M / 62 S / 70 N/A).
+
+### 9.4 Remaining limitations (verified, not defects)
+
+- **Semantic retrieval / embeddings:** only `rerankHits` exists in `packages/search/src/index-store.ts`. No embedding model or vector store. Optional, interface-first — documented, not implemented.
+- **Scheduled monitoring:** no cron/scheduler for change monitoring. Optional — documented, not implemented.
+- **Codegen / Test Studio:** Phase 4 items still MISSING.
+- **ffmpeg video recording:** the single integration failure; resolved in CI by installing ffmpeg.
+
+### 9.5 CI/CD status and release readiness
+
+- The `.github/workflows/ci.yml` workflow is comprehensive and covers: `test` (Ubuntu + real PostgreSQL, full build/lint/format/typecheck/docs/compat/test/examples), `node-floor` (Node 22.16.0), `engines` (Firefox + WebKit matrix), `docker` (SQLite + PostgreSQL smoke via `scripts/docker-smoke.mjs`, container health + non-root user check), and `package-verify` (Linux / macOS / Windows matrix).
+- **No CI run exists for this branch**: the workflow triggers only on `main` and `pull_request`, and there is no open PR from `arena/95627b7d-bashirweb`. Per the audit rule, **a CI run has NOT been reported as passing** — only the workflow definition and the local equivalent checks above are verified. To obtain a real CI result, the branch must be opened as a PR (or merged to `main`).
+- **Release automation:** no `release`/`publish`/GitHub Release workflow or npm publish script is present. Release is currently Docker-image + source-tag based; automated publishing is a recommended follow-up.
+- **Release-readiness assessment:** the source is in a release-ready state for the features it implements — build, typecheck, lint, format, docs, compat, and the browser-free test suites all pass; the only failing test is an environment-only ffmpeg dependency that CI installs. Feature completeness is limited by the optional items in §9.4, which are intentionally out of scope.
