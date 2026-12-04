@@ -146,7 +146,7 @@ The full per-member matrix is in section 8.
 | Test Studio | MISSING | Phase 4 |
 | Search index: SQLite FTS5 (default), PostgreSQL, SearXNG, hybrid | IMPLEMENTED_AND_VERIFIED | `tests/unit/search.test.ts`, `tests/unit/postgres-index.test.ts` (real Postgres in CI), `tests/integration/search.test.ts` |
 | Crawler (robots, sitemaps, limits) | IMPLEMENTED_AND_VERIFIED | `tests/integration/search.test.ts`, SV |
-| Crawl pause/resume, incremental crawling, change detection | MISSING | Phase 5 |
+| Crawl pause/resume, incremental crawling, change detection | IMPLEMENTED_AND_VERIFIED | Phase 5 (v0.9): `CrawlJob.pause()`/`resume()` pause/resume at page boundaries; `incremental: true` skips pages whose content hash matches the stored `crawl_fingerprints` row (change detection) and records new fingerprints. Evidence: `tests/integration/crawl-pause.test.ts` (6 tests). |
 | Search filters, highlighting, suggestions, history | IMPLEMENTED_AND_VERIFIED | Phase 5: `<mark>` highlighting of query terms in titles/snippets, prefix-based `suggest()` from search history, and a bounded `searchHistory()` store. Evidence: `tests/unit/search.test.ts`, `tests/integration/search.test.ts`. |
 | Semantic retrieval (embeddings, rerank, vector store) | PARTIALLY_IMPLEMENTED | Reranking exists (`rerankHits` in `packages/search/src/index-store.ts`). Embeddings and a vector store are not implemented (optional, interface-first). |
 | Scheduled change monitoring | MISSING | Phase 5 |
