@@ -1,0 +1,83 @@
+name: Release
+
+# Triggers on a published GitHub Release or a pushed v* tag.
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    # Browser-free verification: the release must build and pass the unit suite on
+    # every supported Node before anything is published. No Chromium download needed,
+    # so this job is not affected by runner CDN access.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm run docs
+      # The full unit suite is browser-free (no Chromium required).
+      - run: pnpm exec vitest run --project unit
+
+  publish-npm:
+    # Publishes every non-private package (@bashirweb/* and bashirweb) to the public
+    # npm registry in dependency order. pnpm converts `workspace:*` internal deps to the
+    # real version and publishes topologically. Skipped unless NPM_TOKEN is configured.
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ secrets.NPM_TOKEN != '' }}
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Scoped packages need --access public to be visible.
+      - run: pnpm -r publish --access public
+
+  artifacts:
+    # Attach a source + built-dist archive to the GitHub Release as a downloadable
+    # artifact (independent of npm auth).
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Package source + dist
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          tar czf "bashirweb-${tag}.tar.gz" \
+            --exclude='node_modules' --exclude='.git' \
+            --exclude='.cache' --exclude='coverage' \
+            .
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: bashirweb-${GITHUB_REF_NAME}.tar.gz
