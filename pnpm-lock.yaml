@@ -83,6 +83,9 @@ importers:
       '@bashirweb/security':
         specifier: workspace:*
         version: link:../security
+      '@bashirweb/storage':
+        specifier: workspace:*
+        version: link:../storage
 
   packages/bashirweb:
     dependencies:

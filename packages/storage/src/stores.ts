@@ -114,6 +114,8 @@ export interface DataDirLayout {
   sessions: string;
   /** Workflow definitions and run checkpoints. */
   workflows: string;
+  /** Agent engine tasks and audit logs (0700). */
+  agent: string;
   downloads: string;
   screenshots: string;
   /** Search index (`index.db`) and crawl history / response cache (`meta.db`). */
@@ -126,6 +128,7 @@ export function ensureDataDir(dataDir: string): DataDirLayout {
     root: dataDir,
     sessions: join(dataDir, 'sessions'),
     workflows: join(dataDir, 'workflows'),
+    agent: join(dataDir, 'agent'),
     downloads: join(dataDir, 'downloads'),
     screenshots: join(dataDir, 'screenshots'),
     search: join(dataDir, 'search'),
@@ -133,6 +136,7 @@ export function ensureDataDir(dataDir: string): DataDirLayout {
   mkdirSync(layout.root, { recursive: true });
   mkdirSync(layout.sessions, { recursive: true, mode: 0o700 });
   mkdirSync(layout.workflows, { recursive: true });
+  mkdirSync(layout.agent, { recursive: true, mode: 0o700 });
   mkdirSync(layout.downloads, { recursive: true });
   mkdirSync(layout.screenshots, { recursive: true });
   mkdirSync(layout.search, { recursive: true });

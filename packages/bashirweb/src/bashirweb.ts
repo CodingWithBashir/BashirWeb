@@ -26,7 +26,7 @@ import type { CrawlOptions, CrawlReport, SearchOptions, SearchResponse, IndexQue
 import type { ApprovalHandler } from '@bashirweb/security';
 import type { ExtractedDocument } from '@bashirweb/extraction';
 import type { WorkflowDefinition, WorkflowRunRecord, RunOptions, ValidationResult } from '@bashirweb/workflow';
-import { McpServer, createLocalModel, type AgentResult, type LocalModelClient, type ToolInfo, type ToolRegistry, ResourceRegistry, PromptRegistry } from '@bashirweb/agent';
+import { McpServer, AgentEngine, TaskStore, createLocalModel, type AgentResult, type LocalModelClient, type ToolInfo, type ToolRegistry, ResourceRegistry, PromptRegistry } from '@bashirweb/agent';
 import { validateWorkflow } from '@bashirweb/workflow';
 import { LocalRuntime } from './local.js';
 import { RemoteClient, RemotePage, RemoteSession, type WebPage } from './remote.js';
@@ -77,6 +77,7 @@ export class BashirWeb {
   private readonly openRemotePages = new Set<RemotePage>();
 
   private aiClient: LocalModelClient | null = null;
+  private agentEngineInstance: AgentEngine | null = null;
 
   constructor(private readonly options: BashirWebOptions = {}) {}
 
@@ -415,6 +416,18 @@ export class BashirWeb {
   tools(): ToolRegistry {
     this.toolRegistry ??= createAgentTools(this.local);
     return this.toolRegistry;
+  }
+
+  /**
+   * The agent engine (Phase 10): plans goals into tool-call sequences, executes them
+   * with persisted task state, supports resume after interruption, and records an
+   * audit log. Tasks are persisted under `dataDir/agent` so they survive restarts.
+   * Local runtime only.
+   */
+  agentEngine(): AgentEngine {
+    this.ready();
+    this.agentEngineInstance ??= new AgentEngine(this.tools(), new TaskStore(this.local.paths.agent));
+    return this.agentEngineInstance;
   }
 
   /** An MCP server exposing the agent tools, resources and prompts (serve over stdio with `.serve()`). Local runtime only. */
