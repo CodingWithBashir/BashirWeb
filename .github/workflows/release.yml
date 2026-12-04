@@ -39,9 +39,11 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: ${{ secrets.NPM_TOKEN != '' }}
     env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    # Publish only when an npm token is configured (job-level env is usable in `if`).
+    if: ${{ env.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -80,4 +82,4 @@ jobs:
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
-          files: bashirweb-${GITHUB_REF_NAME}.tar.gz
+          files: bashirweb-${{ github.ref_name }}.tar.gz
