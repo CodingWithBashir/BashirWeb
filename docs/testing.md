@@ -108,6 +108,41 @@ Matchers poll until they pass or the `test.expectTimeout` elapses.
 - `--tags a,b` — run tests tagged with any of the given tags (`test('x', { tag: 'smoke' }, ...)`).
 - `--project <name>` — run a single configured project.
 
+## Running the BashirWeb test suites
+
+The project's own suites use the same runner plus Vitest projects. From the repo root:
+
+```bash
+pnpm test                 # unit + integration + e2e
+pnpm test:unit            # unit only (no browser needed)
+pnpm test:integration     # integration only (needs a browser)
+pnpm test:package         # e2e / package install tests
+pnpm exec vitest run tests/integration/<file>.test.ts   # a single file
+pnpm exec vitest run --project integration -t "name"   # a single test by name
+```
+
+- **Unit tests** (`tests/unit/`) cover pure logic: config, security policy, search, extraction,
+  workflow, trace parsing and the testing framework. No browser required.
+- **Integration tests** (`tests/integration/`) exercise real browsers against a local fixture site
+  (`tests/fixtures/site`, served on `127.0.0.1`). They cover browser, crawl, search, connect,
+  workflows, the hosted server, MCP and the CLI.
+- **E2E / package tests** (`tests/e2e/`) verify the built package installs and runs.
+
+Integration tests need a browser engine. Install Chromium with
+`bashirweb browser install chromium` (or `pnpm setup:chromium-fallback` in sandboxes). In CI,
+Firefox and WebKit run via `BASHIRWEB_BROWSER`.
+
+## Debugging tests
+
+- **Run a single test:** use `-t "<name>"` or point Vitest at one file.
+- **Verbose logs:** set `logging.level` to `debug` in config, or `BASHIRWEB_LOG_LEVEL=debug`.
+- **Inspect a failing page:** in an integration test, capture a screenshot or `page.content()` in the
+  `finally` block and assert on it, or use `page.inspect()` to list interactive elements.
+- **Slow tests:** raise `test.timeout` for a specific test, or lower `crawler.perDomainDelay` in test
+  config (the test helper already sets it to `0`).
+- **A test is flaky:** prefer deterministic fixtures over timing-dependent assertions. Use
+  `expect(...).toBeVisible()` (which polls) rather than fixed sleeps.
+
 ## Reporters
 
 The `list` reporter prints one line per test as it runs; the `json` reporter writes a machine-readable summary to the output directory. Both report pass/fail/skip, durations, errors and `test.step()` timings.

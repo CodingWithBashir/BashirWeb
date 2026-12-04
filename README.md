@@ -556,20 +556,35 @@ The remote SDK mirrors the local API: `openPage`, `search`, `crawl`, `workflows`
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md)
-- [Configuration reference](docs/configuration.md)
-- [Browser automation, smart interaction and visual inspection](docs/browser.md)
-- [Migrating from Playwright](docs/migrating-from-playwright.md)
-- [Testing framework](docs/testing.md)
-- [Search, crawling and extraction](docs/search.md)
-- [Workflows](docs/workflows.md)
-- [Agent tools, MCP, the agent engine and optional local AI](docs/agents.md)
-- [Hosted server, HTTP API, remote SDK and Docker](docs/server.md)
-- [Security model](docs/security.md)
-- [CLI](docs/cli.md)
-- [Architecture](docs/architecture.md)
-- [Examples](examples/README.md): 12 runnable scripts that work offline against a bundled demo site
-- [Playwright compatibility map](playwright-compat/README.md)
+**Start here**
+
+- [Getting started](docs/getting-started.md) — requirements, install, first script
+- [Installation](docs/installation.md) — prerequisites, package + browser setup, Docker, from source
+- [Architecture](docs/architecture.md) — how the runtime is structured, package responsibilities
+
+**Using BashirWeb**
+
+- [Configuration reference](docs/configuration.md) — every config key and environment variable
+- [CLI](docs/cli.md) — every command and flag
+- [Browser automation](docs/browser.md) — pages, smart interaction, visual inspection, locators
+- [Search](docs/search.md) — index backends, query modes, filters, suggestions, history
+- [Crawling](docs/crawling.md) — robots/sitemaps, pause/resume, incremental crawl, change detection
+- [Content extraction](docs/extraction.md) — text, markdown, structured extraction
+- [Workflows](docs/workflows.md) — declarative automation, step types, checkpoints, resume
+- [Agents](docs/agents.md) — agent tools, the agent engine, optional local AI
+- [MCP server](docs/mcp.md) — exposing tools/resources/prompts over the Model Context Protocol
+- [Hosted server](docs/server.md) — HTTP API, WebSocket streaming, remote SDK, Docker
+- [API reference](docs/api-reference.md) — the full public API surface
+- [Security model](docs/security.md) — SSRF, approval gates, untrusted content, safety stance
+- [Migrating from Playwright](docs/migrating-from-playwright.md) — porting existing Playwright code
+
+**Developing and contributing**
+
+- [Testing framework](docs/testing.md) — the built-in test runner, fixtures, reporters
+- [Troubleshooting](docs/troubleshooting.md) — diagnostics and solutions to common problems
+- [Contributing](CONTRIBUTING.md) — dev setup, workflow, conventions, checks
+- [Examples](examples/README.md) — 12 runnable scripts that work offline against a bundled demo site
+- [Playwright compatibility map](playwright-compat/README.md) — the mechanical Playwright inventory
 - [Changelog](CHANGELOG.md) · [Development status](DEVELOPMENT_STATUS.md) · [Audit report](AUDIT_REPORT.md)
 
 ## What BashirWeb will not do

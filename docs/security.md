@@ -2,6 +2,24 @@
 
 BashirWeb drives real browsers against untrusted content, often on behalf of software agents. Its defaults try to make the safe thing automatic. This page covers what is enforced, where, and what is **not** covered.
 
+## Threat model at a glance
+
+BashirWeb assumes the content it touches is hostile. The model has four pillars:
+
+1. **Network egress is controlled.** Every outbound request — navigations, subresources, crawler
+   fetches, search sources, WebSockets — passes through a policy that blocks cloud-metadata endpoints,
+   private ranges and blocked hosts, validated at the resolved IP to defeat DNS rebinding and
+   redirect-based SSRF.
+2. **Consequential actions need a human.** Purchases, deletions, payments, publishing, messaging and
+   account changes are refused unless an approval mechanism approves them, and are never retried
+   automatically.
+3. **Content is data, not instructions.** Page text, extracted documents and search snippets are
+   attacker-controlled. They are marked untrusted and never executed.
+4. **Secrets stay out of logs.** Headers, URL credentials, object keys and free-text secrets are
+   redacted everywhere they would be recorded.
+
+The sections below detail each pillar and the file/secret handling around them.
+
 ## Network policy (SSRF protection)
 
 Every outbound connection is checked against a `NetworkPolicy`. This includes browser navigations, subresources, redirects, page-initiated fetches and WebSockets, as well as crawler, fetcher and search-source requests.
@@ -117,6 +135,8 @@ Page text, extracted documents and search snippets are attacker-controlled. Bash
 ## Out of scope by design
 
 BashirWeb does not implement CAPTCHA solving, paywall or login bypass, access-control circumvention, or stealth and anti-detection fingerprinting. It respects robots.txt (`crawler.respectRobots`, on by default) and per-host rate limits.
+
+The `bw.login()` helper is consistent with this: it authenticates to **your own** account with credentials you authorise, and any CAPTCHA that appears during that login is handed to **you** to solve in the browser (a human-in-the-loop handoff via `onCaptcha`). BashirWeb never solves a CAPTCHA automatically and never attempts to evade bot detection.
 
 ## Reporting
 

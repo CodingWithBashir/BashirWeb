@@ -44,6 +44,56 @@ BashirWeb is a pnpm monorepo of ten ESM TypeScript packages. Most users install 
 
 **No AI in the core.** ESLint forbids AI SDK imports in all packages. The optional local-model client uses `fetch` against Ollama or OpenAI-compatible endpoints, and nothing calls it unless the user does.
 
+## Runtime modes
+
+BashirWeb runs in two modes, selected at construction time.
+
+**Local runtime** (`new BashirWeb()`). The default. Everything runs in-process: the browser manager
+launches a real browser, the search index is a local SQLite database, the crawler fetches over the
+network, and the workflow and agent engines execute locally. This is the mode for scripts, tests and
+applications that own the machine.
+
+**Remote runtime** (`new BashirWeb({ runtime: 'remote', remote: 'https://...' })`). A thin client that
+talks to a hosted BashirWeb server over HTTP. The server owns the browser, index and crawler; the
+client sends requests and rebuilds typed responses (and typed errors) client-side. Tokens are never
+sent over plain HTTP to non-local hosts. The remote surface covers search, crawl, extract, pages,
+sessions, workflow runs and agent tools. Browser-only local APIs (launch, connect, MCP, the agent
+engine, the workflow engine's in-process execution) are not available remotely.
+
+The same `BashirWeb` facade is used in both modes; the difference is where the work happens.
+
+## Execution flow
+
+A typical browser action flows through several layers, each with a clear responsibility:
+
+1. **Facade** (`bashirweb`). Validates options, picks local or remote, and delegates.
+2. **Browser manager** (`@bashirweb/browser`). Owns launched browsers and contexts; the `shared()`
+   browser is reused across pages unless you request isolation.
+3. **Page / locator** (`@bashirweb/browser`). `BashirPage` wraps a Playwright page; `BashirLocator`
+   wraps a Playwright locator and applies the guarded action runner (consequential-action checks,
+   redaction, error conversion).
+4. **Adapter** (`browser/src/adapter/playwright.ts`). The single place Playwright is touched. All
+   other packages depend on the adapter interfaces (`PageAdapter`, `LocatorAdapter`, ...), never on
+   Playwright directly.
+5. **Security layer** (`@bashirweb/security`). The egress proxy and the fetcher's DNS lookup enforce
+   network policy (SSRF, private ranges, per-hop redirect validation) for every outbound request.
+   Approval gates fire at the point an action is about to happen.
+
+For a search or crawl, the flow is: facade → search service → index backend (SQLite FTS5 or
+PostgreSQL) or source adapters, with the crawler feeding the index. For a workflow, the engine calls
+`WorkflowHost.execute(step)`, which `BrowserWorkflowHost` implements against a real page.
+
+## The browser adapter layer
+
+`@bashirweb/browser` defines adapter interfaces and a single Playwright implementation. This seam
+means:
+
+- The rest of the codebase is testable without Playwright installed.
+- Playwright version upgrades only touch `adapter/playwright.ts`.
+- The strict, guarded `BashirLocator` sits on top of the raw Playwright locator, so every action
+  passes through the same validation, redaction and error-conversion path — there is no raw escape
+  hatch that bypasses the safety layers.
+
 ## Data directory
 
 ```text

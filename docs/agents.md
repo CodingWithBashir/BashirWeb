@@ -1,4 +1,4 @@
-# Agents and MCP
+# Agents, tools and MCP
 
 BashirWeb exposes its features as **tools with JSON Schema inputs and structured results**. The same tool set is available in three ways:
 
@@ -73,6 +73,55 @@ bw.local.approvals.grant('purchase', 1); // allow one purchase-category action
 ```
 
 or configure `security.approval.mode: 'allow'` for trusted automation. Consequential actions are never retried automatically.
+
+## The agent engine
+
+Beyond calling individual tools, BashirWeb has an **agent engine** that plans and executes a task
+end-to-end, persisting state so it can resume after a failure or a restart. It is model-driven when a
+local model is configured, and deterministic otherwise.
+
+The engine (`AgentEngine`, obtained via `bw.agentEngine()`) runs a **task**: a goal plus a plan of
+steps. Each step calls an agent tool. The engine records an **audit log** entry for every step.
+
+```ts fragment
+const engine = bw.agentEngine();
+// Create a task with an explicit plan (no model needed), or pass { model: bw.ai }
+// to let the planner decompose the goal.
+const task = await engine.create('Find the pricing page and summarise the plans.', {
+  steps: [
+    { tool: 'web_search', args: { query: 'bashirweb pricing' } },
+    { tool: 'web_extract', args: { url: 'https://example.com/pricing' } },
+  ],
+});
+const result = await engine.run(task.id, {
+  onStep: (step) => console.log(step.tool, step.status),
+});
+console.log(result.status, result.cursor, engine.auditLog.length);
+```
+
+`run(taskId, options)` accepts:
+
+| Option   | Type                                    | Description                                            |
+| -------- | --------------------------------------- | ------------------------------------------------------ |
+| `owner`  | `string \| null`                        | Owner for isolation (defaults to the current context). |
+| `signal` | `AbortSignal`                           | Cancel the run.                                        |
+| `onStep` | `(step, task) => void \| Promise<void>` | Progress callback after each step.                     |
+
+`goal` and `steps` are passed to `engine.create(goal, { steps })`, not to `run`.
+
+A task's state (`AgentTask`) carries `id`, `goal`, `status`, `steps`, `cursor` (the next step to
+run), timestamps and any `error`. Tasks are persisted in a `TaskStore` under the data directory.
+
+**Resume.** If a run fails or is interrupted, `engine.resume(taskId, options)` re-runs from the
+persisted `cursor`, replaying completed steps' saved state and continuing. Resume works only from a
+non-running, non-completed state.
+
+**Audit.** `engine.auditLog` is a bounded list (capped at 1000 entries) of audit records — one per
+step — capturing what was called, the outcome and any error. This makes agent runs auditable.
+
+The planner is constrained to the registered tool names: a plan that invents a tool fails fast rather
+than executing a wrong call. Model output is untrusted text and is never used to bypass the safety
+layer. See [Security](security.md#untrusted-content).
 
 ## MCP server
 

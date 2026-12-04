@@ -57,6 +57,83 @@ const bw = new BashirWeb({
 
 Invalid values fail fast with a `ConfigurationError` that names the offending path. The full reference is in [configuration.md](configuration.md).
 
+## Core concepts
+
+Three objects carry most of the work:
+
+- **`BashirWeb` (the facade).** The single entry point. It owns the runtime and exposes search,
+  crawl, extract, pages, sessions, workflows and the agent. Construct it, call `initialize()`, use it,
+  and call `shutdown()` when done.
+- **`BashirPage` (a page).** A browser tab. Navigate with `goto`, interact with `click`/`fill`/smart
+  actions, read content with `extract`/`inspect`, and capture `screenshot`s. Pages are isolated; open
+  as many as you need.
+- **The index.** Search and crawl results are stored in a local index (SQLite FTS5 by default, or
+  PostgreSQL). Crawl to populate it; search to query it.
+
+## A guided tour
+
+### Navigate and read
+
+```ts
+import { BashirWeb } from 'bashirweb';
+
+const bw = await new BashirWeb().initialize();
+try {
+  const page = await bw.openPage('https://example.com');
+  console.log(await page.title());
+  const doc = await page.extract({ format: 'json' });
+  console.log(doc.headings, doc.links.length);
+  const shot = await page.screenshot({ fullPage: true });
+  console.log(`${shot.width}x${shot.height}`);
+} finally {
+  await bw.shutdown(); // closes browsers, the egress proxy, databases and timers
+}
+```
+
+`initialize()` resolves configuration and prepares the data directory (`./.bashirweb` by default).
+Browsers launch lazily on first use and are shared between sessions.
+
+### Interact with smart actions
+
+Describe elements by their visible label or role; BashirWeb resolves them deterministically and
+refuses to guess when the match is ambiguous:
+
+```ts fragment
+await page.goto('https://example.com/login');
+await page.smart.fill({ text: 'Email' }, 'you@example.com');
+await page.smart.fill({ text: 'Password' }, 'your-password', { sensitive: true });
+await page.smart.click({ text: 'Log in' });
+```
+
+### Crawl and search your own index
+
+```ts fragment
+await bw.crawl({ seeds: ['https://example.com'], maxDepth: 2, maxPages: 50 });
+const results = await bw.search('example', { limit: 10 });
+for (const r of results.results) console.log(r.title, r.url);
+```
+
+### Extract from a URL
+
+```ts fragment
+const doc = await bw.extract('https://example.com/article');
+console.log(doc.title, doc.wordCount, doc.markdown.slice(0, 100));
+```
+
+### Automate with a workflow
+
+```ts fragment
+const run = await bw.workflows.run({
+  id: 'demo',
+  name: 'Demo',
+  steps: [
+    { type: 'navigate', url: 'https://example.com' },
+    { type: 'extract', format: 'json' },
+  ],
+});
+console.log(run.status, run.vars);
+```
+
 ## Local vs remote runtime
 
 ```ts

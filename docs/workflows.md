@@ -98,6 +98,28 @@ if (record.status !== 'completed' && record.checkpoints.length) {
 
 A checkpoint stores the variables, the next step index and the page state (URL, cookies, localStorage). `resume` restores that state in a fresh session. Use `{ fromStart: true }` to rerun a run that has no checkpoint.
 
+## Workflows vs the agent engine
+
+Workflows and the agent engine are both ways to drive automation, and they are complementary:
+
+- **Workflows** are deterministic, declarative, JSON-described sequences of steps. There is no model
+  involved — every step is explicit, validated before running, recorded, and resumable from
+  checkpoints. Use workflows for repeatable, auditable tasks with known steps.
+- **The agent engine** is model-driven: it plans a task, calls agent tools, persists task state and
+  can resume. Use it when the steps are not known in advance and a model decides them. See
+  [Agents](agents.md).
+
+Both share the same safety layer: consequential actions require approval, content is treated as
+untrusted, and neither bypasses access controls. A workflow can also be driven from a hosted server
+as a job (`POST /v1/workflows/run`), while the agent engine runs in the local runtime.
+
+## The WorkflowHost interface
+
+The workflow engine is browser-agnostic: it talks to a `WorkflowHost` that implements
+`execute(step)` and `evaluate(condition)`. In the local runtime, `BrowserWorkflowHost` implements
+these against a real `BashirPage`. This seam means the engine can be unit-tested with a fake host,
+and the same engine could be driven by a different host without changing the workflow logic.
+
 ## Safety
 
 - Consequential steps go through the approval manager. This covers steps classified from the target text, selector steps (classified from the real element, or the form that Enter submits), and steps marked `requireApproval: true`. In `deny` mode the run fails with `APPROVAL_REQUIRED`.

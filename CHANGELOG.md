@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - Unreleased
+
+Audit-era releases. These ship on top of the 0.1.0 baseline.
+
+### Added
+
+- **Credential-based login (v0.10).** `bw.login()` / `loginTo()` fill a login form with credentials
+  the caller authorises, submit it, and wait for the logged-in state. A CAPTCHA detected during the
+  login is handed to the authorised user via `onCaptcha` to solve in the browser (human-in-the-loop);
+  BashirWeb never solves CAPTCHAs automatically. The password is held in memory only and never
+  recorded in traces. Evidence: `tests/integration/login.test.ts`.
+- **Crawl pause/resume (v0.9).** `startCrawl()` returns a `CrawlJob` with `pause()`, `resume()`,
+  `isPaused`, `cancel()` and `done`. The run loop suspends at page boundaries while paused. Evidence:
+  `tests/integration/crawl-pause.test.ts`.
+- **Incremental crawling and change detection (v0.9).** `crawl({ incremental: true })` skips pages
+  whose content hash matches the stored `crawl_fingerprints` row, reporting an `unchanged` outcome and
+  a `report.unchanged` counter. Evidence: `tests/integration/crawl-pause.test.ts`.
+- **Expanded documentation (v0.6, v0.10).** All READMEs expanded well past their original length; new
+  guides added: `docs/installation.md`, `docs/crawling.md`, `docs/extraction.md`, `docs/mcp.md`,
+  `docs/troubleshooting.md`, `docs/api-reference.md`, and `CONTRIBUTING.md`. Existing guides
+  (architecture, getting-started, security, testing, workflows, agents, search) expanded. The
+  "What BashirWeb will not do" safety stance is stated in all READMEs.
+
+### Changed
+
+- **Security: agent tools mark page content untrusted (v0.7).** `web_extract`, `browser_extract`,
+  `browser_snapshot`, `web_search` and `crawl` now attach an `untrusted` marker and `injectionWarnings`
+  (from `detectPromptInjection`) to their results, so the agent engine and any model it drives treat
+  retrieved content as data, never as instructions. Evidence: `tests/integration/agent-untrusted.test.ts`.
+- **Docs synchronized (v0.8).** `AUDIT_REPORT.md`, `DEVELOPMENT_STATUS.md` and `README.md` updated to
+  reflect the actual source (Trace Viewer, agent untrusted marking, Phase 5–10 rows).
+- **Formatting (v0.9).** Applied Prettier across the repo so `pnpm format:check` passes (CI runs it).
+
+### Fixed
+
+- **CI readiness (v0.9).** `pnpm format:check` failed on 33 pre-existing files; now passes.
+- **Crawl pump loop (v0.9).** Refactored the pause/resume pump to avoid an async Promise executor
+  (`no-async-promise-executor` lint error) while preserving pause-at-page-boundary behaviour.
+
 ## [0.1.0] - Unreleased
 
 First pre-release of the library. It has not been published to npm.

@@ -1,8 +1,19 @@
-# Search, crawling and extraction
+# Search
 
 BashirWeb ships its own search pipeline: **crawl → parse → normalize → dedupe → SQLite FTS5 index → rank**. It needs no API keys. External sources are optional and keyless, and results always say where they came from.
 
+Crawling and content extraction each have dedicated guides:
+
+- [Crawling](crawling.md) — robots/sitemaps, pause/resume, incremental crawl and change detection.
+- [Content extraction](extraction.md) — text, markdown and structured extraction.
+
+This page focuses on the index, the query API, search modes, sources and result labelling.
+
 ## Crawling
+
+Crawling populates the index. The full crawl API (options, robots/sitemap handling, pause/resume,
+incremental crawl and change detection, the crawl report) is documented in [Crawling](crawling.md).
+A quick example:
 
 ```ts
 import { BashirWeb } from 'bashirweb';
@@ -16,7 +27,6 @@ const report = await bw.crawl({
   exclude: [/\/changelog\//],
 });
 console.log(report.status, report.fetched, report.skipped, report.blocked, report.failed);
-for (const p of report.pages) console.log(p.outcome, p.url, p.reason ?? '');
 await bw.shutdown();
 ```
 
@@ -166,6 +176,8 @@ bw.local.search.registerSource(mySource);
 ```
 
 ## Content extraction
+
+Extraction is documented in full in [Content extraction](extraction.md). The essentials:
 
 Extraction works on any HTML: rendered pages, fetched pages or strings.
 

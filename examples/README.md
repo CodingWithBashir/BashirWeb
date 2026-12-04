@@ -4,6 +4,17 @@ Twelve runnable examples. Each one starts the bundled offline demo site (`exampl
 
 The examples are ordered from the most basic browser operation up to the full hosted-server and agent/MCP surface, so you can read them top to bottom as a guided tour of BashirWeb's capabilities. Every example is a standalone TypeScript script you can run directly, typecheck with `pnpm typecheck`, and use as a starting point for your own automation.
 
+## In this guide
+
+- [Prerequisites](#prerequisites)
+- [Running the examples](#running-the-examples)
+- [Shared infrastructure](#shared-infrastructure)
+- [The examples](#the-examples)
+- [Common patterns across the examples](#common-patterns-across-the-examples)
+- [Adding your own example](#adding-your-own-example)
+- [What BashirWeb will not do](#what-bashirweb-will-not-do)
+- [Verification](#verification)
+
 ## Prerequisites
 
 Before running any example, make sure your environment satisfies the following.
