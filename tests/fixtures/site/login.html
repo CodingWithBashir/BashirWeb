@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Login</title>
+  </head>
+  <body>
+    <h1>Sign in</h1>
+    <form id="login-form">
+      <label>Email <input type="email" name="email" id="email" /></label>
+      <label>Password <input type="password" name="password" id="password" /></label>
+      <button type="submit">Log in</button>
+    </form>
+    <script>
+      document.getElementById('login-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        window.location.href = '/dashboard.html';
+      });
+    </script>
+  </body>
+</html>

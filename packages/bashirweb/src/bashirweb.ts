@@ -12,6 +12,7 @@ import {
   type BashirWebUserConfig,
   type Logger,
 } from '@bashirweb/core';
+import { loginTo } from '@bashirweb/browser';
 import type {
   ArtifactManager,
   BashirBrowser,
@@ -21,6 +22,8 @@ import type {
   DeviceDescriptor,
   LaunchConfig,
   CreateSessionOptions,
+  LoginOptions,
+  LoginResult,
 } from '@bashirweb/browser';
 import type { CrawlOptions, CrawlReport, CrawlJob, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
 import type { ApprovalHandler } from '@bashirweb/security';
@@ -290,6 +293,26 @@ export class BashirWeb {
   /** Opens a full-featured local page (all BashirPage APIs). Local runtime only. */
   openPage(url?: string, options: { session?: string | BrowserSession } = {}): Promise<BashirPage> {
     return this.local.openPage(url, options);
+  }
+
+  /**
+   * Logs into a site using credentials you authorise, in a session. Local runtime only.
+   *
+   * Opens a page (in the given session or a fresh context), fills the login form with the
+   * supplied credentials, submits it, and waits for the login to complete. If a CAPTCHA
+   * challenge is detected, it is handed to `options.onCaptcha` — you solve it in the browser
+   * — and the login continues. BashirWeb never solves CAPTCHAs automatically.
+   *
+   * The authenticated session (cookies and storage) is retained on the returned page, so you
+   * can continue using it as the logged-in user.
+   *
+   * @returns the login result and the authenticated page for further use.
+   */
+  async login(options: LoginOptions & { session?: string | BrowserSession }): Promise<{ result: LoginResult; page: BashirPage }> {
+    const { session, ...loginOptions } = options;
+    const page = await this.openPage(undefined, session ? { session } : {});
+    const result = await loginTo(page, loginOptions);
+    return { result, page };
   }
 
   /** Browser management (local runtime only). */
