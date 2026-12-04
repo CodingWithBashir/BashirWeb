@@ -319,6 +319,8 @@ The engine is constructed lazily from the tool registry and the data-directory `
 
 BashirWeb ships a set of **agent tools** with JSON-schema input validation and structured results: `web_search`, `web_extract`, `crawl`, and the `browser_*` family (including accessibility-snapshot-driven actions via `[ref=…]` targets). Tools always return an `AgentResult` (`ok`, `data`, `error`, `meta`, `attachments`) and never throw for tool failures, so an agent loop can branch on structured outcomes.
 
+**Page content is marked untrusted automatically.** Any tool that returns retrieved page content (`web_extract`, `browser_extract`, `browser_snapshot`, `web_search`, `crawl`) attaches an `untrusted` marker and `injectionWarnings` (from prompt-injection detection) to its result. This ensures the agent engine — and any model it drives — treats retrieved text as data, never as instructions, closing the prompt-injection vector without caller effort.
+
 ```ts fragment
 const result = await bw.agent.call('web_search', { query: 'bashirweb' });
 if (result.ok) console.log(result.data);

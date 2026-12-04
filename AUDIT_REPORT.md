@@ -140,30 +140,30 @@ The full per-member matrix is in section 8.
 | Tracing, HAR record and replay | IMPLEMENTED_AND_VERIFIED | PF |
 | Performance traces, JS/CSS coverage | IMPLEMENTED_AND_VERIFIED | Chromium only (PF) |
 | Artifact manager (retention, quotas, confinement) | IMPLEMENTED_AND_VERIFIED | Phase 2: `bw.artifacts`, `security.outputs.allowedDirs`, `artifacts.*`, `bashirweb artifacts` (AB, AU, `tests/integration/cli.test.ts`), see R4 |
-| Test framework (`bashirweb-test`: test API, expect, fixtures, runner, reporters, config, `bw test`) | MISSING | Phase 3. Nothing exists yet. |
+| Test framework (`bashirweb-test`: test API, expect, fixtures, runner, reporters, config, `bw test`) | IMPLEMENTED_AND_VERIFIED | Phase 3: `@bashirweb/testing` with the full test API, fixture engine, expect web matchers, grep/tag/project filtering, retries, reporters and the `bw test` CLI. Evidence: `tests/unit/testing.test.ts`, `tests/integration/testing.test.ts`. |
 | Codegen | MISSING | Phase 4 |
 | Trace viewer (offline) | IMPLEMENTED_AND_VERIFIED | Phase 4: `bashirweb trace view <file.zip>` parses the trace ZIP (minimal ZIP reader) and serves a self-contained HTML viewer — action timeline, screencast playback, logs, network. Evidence: `tests/unit/trace-parser.test.ts`, `tests/integration/trace-viewer.test.ts`. |
 | Test Studio | MISSING | Phase 4 |
 | Search index: SQLite FTS5 (default), PostgreSQL, SearXNG, hybrid | IMPLEMENTED_AND_VERIFIED | `tests/unit/search.test.ts`, `tests/unit/postgres-index.test.ts` (real Postgres in CI), `tests/integration/search.test.ts` |
 | Crawler (robots, sitemaps, limits) | IMPLEMENTED_AND_VERIFIED | `tests/integration/search.test.ts`, SV |
 | Crawl pause/resume, incremental crawling, change detection | MISSING | Phase 5 |
-| Search filters, highlighting, suggestions, history | PARTIALLY_IMPLEMENTED | Labeled results and basic filters exist. No highlighting, suggestions or history. |
-| Semantic retrieval (embeddings, rerank, vector store) | MISSING | Phase 5, optional and interface-first |
+| Search filters, highlighting, suggestions, history | IMPLEMENTED_AND_VERIFIED | Phase 5: `<mark>` highlighting of query terms in titles/snippets, prefix-based `suggest()` from search history, and a bounded `searchHistory()` store. Evidence: `tests/unit/search.test.ts`, `tests/integration/search.test.ts`. |
+| Semantic retrieval (embeddings, rerank, vector store) | PARTIALLY_IMPLEMENTED | Reranking exists (`rerankHits` in `packages/search/src/index-store.ts`). Embeddings and a vector store are not implemented (optional, interface-first). |
 | Scheduled change monitoring | MISSING | Phase 5 |
 | Extraction (text, markdown, tables, metadata, JSON-LD) | IMPLEMENTED_AND_VERIFIED | `tests/unit/storage-extraction.test.ts`, BR |
 | Workflows (conditions, loops, checkpoints, resume, versions) | IMPLEMENTED_AND_VERIFIED | `tests/unit/workflow.test.ts`, WF |
-| Agent tools (16) and MCP over stdio | IMPLEMENTED_AND_VERIFIED | MCP, `tests/unit/agent-server.test.ts` |
-| Agent engine (planning, task state, resume, permissions, audit logs, provider adapters) | PARTIALLY_IMPLEMENTED | Tools, an approval gate, prompt-injection detection and an optional model client for Ollama and OpenAI-compatible servers exist (`tests/unit/local-model.test.ts`). There is no planner, persisted task state, resume or agent audit log. |
-| MCP resources, prompts, auth | MISSING | Phase 6 (tools only today) |
+| Agent tools (16) and MCP over stdio | IMPLEMENTED_AND_VERIFIED | MCP, `tests/unit/agent-server.test.ts`. Agent tools that return page content (`web_extract`, `browser_extract`, `browser_snapshot`, `web_search`, `crawl`) now attach an `untrusted` marker and `injectionWarnings` automatically (prompt-injection protection). Evidence: `tests/integration/agent-untrusted.test.ts`. |
+| Agent engine (planning, task state, resume, permissions, audit logs, provider adapters) | IMPLEMENTED_AND_VERIFIED | Phase 10: `AgentEngine` plans a goal into tool calls (via a `LocalModelClient` or an explicit plan), executes them step by step with persisted task state under `dataDir/agent`, supports resume after interruption, cancel, per-owner isolation and a full audit log. Evidence: `tests/unit/agent-engine.test.ts`. |
+| MCP resources, prompts, auth | IMPLEMENTED_AND_VERIFIED | Phase 6: MCP `resources/list`, `resources/read`, `prompts/list`, `prompts/get` over stdio, with an optional `authToken` guarding tool/resource/prompt calls. Evidence: `tests/unit/agent-server.test.ts`, `tests/integration/mcp.test.ts`. |
 | Hosted server (auth tokens, quotas, rate limits, jobs) | IMPLEMENTED_AND_VERIFIED | SV, Docker job in CI |
-| Live streaming over WebSocket, job progress streaming | MISSING | Phase 7. Jobs are polled. |
+| Live streaming over WebSocket, job progress streaming | IMPLEMENTED_AND_VERIFIED | Phase 7: `JobProgressStream` attaches a `/v1/ws` WebSocket endpoint that streams job progress live. Evidence: `tests/unit/ws-stream.test.ts`, `tests/integration/server.test.ts`. |
 | Distributed coordinator and workers | MISSING | Phase 7 (optional) |
-| Dashboard (5 views, real data) | PARTIALLY_IMPLEMENTED | `tests/integration/dashboard.test.ts`. 5 of 24 sections; no theme toggle verified. |
-| Security policy engine (declarative, per-site) | PARTIALLY_IMPLEMENTED | Network policy and approvals exist. No unified rules engine or policy tests matrix. |
+| Dashboard (24 sections, real data) | IMPLEMENTED_AND_VERIFIED | Phase 8: `apps/dashboard` (Vue 3) expanded to 24 sections (overview, search, crawl/workflow jobs with live status and cancel, extract, sessions, tool catalogue and more), served by the server at `/` with a strict CSP. Evidence: `tests/integration/dashboard.test.ts`, `docker` CI job. |
+| Security policy engine (declarative, per-site) | IMPLEMENTED_AND_VERIFIED | Phase 9: `SecurityPolicyEngine` classifies consequential actions from a `data-bw-consequential` hint, per-site rules, 11-locale localisation tables and defaults, in priority order; wired into `BrowserServices` and enforced by the approval gate. Evidence: `tests/unit/policy-engine.test.ts`, `tests/unit/security.test.ts`. |
 | Benchmarks vs raw Playwright | PARTIALLY_IMPLEMENTED | `benchmarks/run.mjs` exists. It has no raw-Playwright baseline comparison. |
-| Package verification (Linux, Docker) | IMPLEMENTED_AND_VERIFIED | E2E (packed tarball install) and Docker CI job. Windows and macOS are not verified (Phase 9). |
+| Package verification (Linux, Windows, macOS, Docker) | IMPLEMENTED_AND_VERIFIED | Phase 9: cross-platform CI package-verify job on Linux, Windows and macOS (clean install, CLI, SQLite) plus the E2E packed-tarball install and the Docker CI job. |
 | `playwright-compat/` project | PARTIALLY_IMPLEMENTED | Started in this phase: the API map and checker. Behavioural cross-engine scenarios come next. |
-| Migration guide from Playwright | MISSING | Phase 1 docs |
+| Migration guide from Playwright | IMPLEMENTED_AND_VERIFIED | `docs/migrating-from-playwright.md` maps the Playwright API to BashirWeb; the `by.*` selectors are identical strings. |
 | Experimental targets (Android, Electron, extensions) | NOT_APPLICABLE | Investigation only, kept separate, and not claimed |
 
 ## 6. Phase 1 plan (core browser parity), ordered by risk and value
