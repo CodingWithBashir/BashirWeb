@@ -83,6 +83,27 @@ Every response carries an `x-request-id` header.
 
 Job statuses are `queued`, `running`, `completed`, `failed` and `cancelled`.
 
+### Job progress streaming (WebSocket)
+
+Instead of polling `GET /v1/jobs/:id?wait=...`, clients can open a live WebSocket stream at `WS /v1/ws` to receive job lifecycle events as they happen.
+
+- **Authentication.** Browser WebSocket APIs cannot set headers, so the bearer token is passed as a query param: `ws://host:port/v1/ws?token=<token>`. Without tokens (loopback-only servers) no token is required. Invalid or missing tokens are rejected with an `error` frame and the socket is closed (code `4001`).
+- **Server frames.** `{ type: 'hello', info }` on connect; `{ type: 'event', event }` for each job event; `{ type: 'pong' }` in reply to a ping; `{ type: 'error', error }` for protocol/validation problems.
+- **Job events.** Each event carries `jobId`, `owner`, `type`, `status`, `progress`, `result`, `error` and `timestamp`. A job emits events when it starts running, on every progress update, and when it finishes.
+- **Owner isolation.** When tokens are configured, each client only receives events for jobs belonging to its own token.
+- **Client frames.** `{ type: 'subscribe', jobId }` filters the stream to a single job; `{ type: 'unsubscribe' }` clears the filter (all owned jobs again); `{ type: 'ping' }` requests a pong. Binary frames and malformed JSON are rejected with a validation error.
+
+A minimal client:
+
+```js
+const ws = new WebSocket(`${wsUrl}/v1/ws?token=${token}`);
+ws.onmessage = (msg) => {
+  const frame = JSON.parse(msg.data);
+  if (frame.type === 'event') console.log(frame.event.status, frame.event.progress);
+};
+ws.send(JSON.stringify({ type: 'subscribe', jobId }));
+```
+
 Page actions: `goto`, `reload`, `back`, `forward`, `url`, `title`, `content`, `click`, `doubleClick`, `hover`, `focus`, `fill`, `type`, `select`, `check`, `uncheck`, `press`, `scroll`, `waitFor`, `extract`, `inspect`, `consoleMessages`, `screenshot` (base64 PNG), `smart.find`, `smart.findAll`, `smart.diagnose`, `smart.click`, `smart.hover`, `smart.fill`, `smart.type`, `smart.press`, `smart.select`, `smart.check`, `smart.uncheck`, `smart.inspect`, `smart.inspectForms`, `smart.inspectForm`, `smart.fillForm`, `visual.inspectLayout`, `visual.getVisibleElements`, `visual.getBoundingBox`, `network.summary`, `network.list`, `network.webSockets`, `ariaSnapshot`, `pdf` (base64, Chromium; `path` is ignored), `count`, `isVisible`, `isHidden`, `isEnabled`, `isDisabled`, `isEditable`, `isChecked`, `inputValue`, `innerText`, `innerHTML`, `getAttribute`, `allTextContents`, `clear`, `setChecked`, `emulateMedia` and `setViewport`. Selector arguments accept the `by.*` builder strings.
 
 ```bash

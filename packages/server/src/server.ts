@@ -17,6 +17,7 @@ import {
 import { isLoopbackHost } from './util.js';
 import { JobQueue, type JobHandler } from './queue.js';
 import { RateLimiter, authenticate, readJson, route, sendJson, statusFor, type RequestContext, type Route } from './http.js';
+import { JobProgressStream } from './ws.js';
 
 /** Operations the server exposes. The `bashirweb` package implements this with the local runtime. */
 export interface ServerBackend {
@@ -63,6 +64,7 @@ export class BashirWebServer {
   private readonly routes: Route[];
   private readonly logger: Logger;
   private readonly startedAt = Date.now();
+  private readonly stream: JobProgressStream;
   private requests = 0;
 
   constructor(private readonly options: ServerOptions) {
@@ -79,6 +81,7 @@ export class BashirWebServer {
     this.server = createServer((req, res) => void this.dispatch(req, res));
     this.server.requestTimeout = 15 * 60_000;
     this.server.headersTimeout = 30_000;
+    this.stream = new JobProgressStream(this.server, { tokens: s.tokens, logger: this.logger }, this.queue);
   }
 
   private buildRoutes(): Route[] {
@@ -99,7 +102,9 @@ export class BashirWebServer {
       ),
       route('GET', '/v1/info', async () => ({ ...(await b.info()), version: VERSION })),
       route('POST', '/v1/search', async (c) => b.search(c.owner, obj(c.body), c.signal)),
-      route('GET', '/v1/search/suggest', async (c) => b.searchSuggest(c.owner, { prefix: c.query.get('prefix') ?? '', limit: Number(c.query.get('limit') ?? 8) || 8 })),
+      route('GET', '/v1/search/suggest', async (c) =>
+        b.searchSuggest(c.owner, { prefix: c.query.get('prefix') ?? '', limit: Number(c.query.get('limit') ?? 8) || 8 }),
+      ),
       route('GET', '/v1/search/history', async (c) => b.searchHistory(c.owner, { limit: Number(c.query.get('limit') ?? 20) || 20 })),
       route('POST', '/v1/extract', async (c) => b.extract(c.owner, obj(c.body), c.signal)),
       route('POST', '/v1/crawl', async (c) => q.enqueue(c.owner, 'crawl', b.crawlJob(c.owner, obj(c.body))), { status: 202 }),
@@ -278,6 +283,7 @@ export class BashirWebServer {
   }
 
   async close(): Promise<void> {
+    await this.stream.close();
     await this.queue.close();
     await new Promise<void>((resolve) => {
       this.server.closeIdleConnections();
