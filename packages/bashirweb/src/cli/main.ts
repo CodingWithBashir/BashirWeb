@@ -453,7 +453,12 @@ async function main(argv: string[]): Promise<number> {
         files: rest.length ? rest : undefined,
         grep: values['grep'] ? String(values['grep']) : undefined,
         grepInvert: Boolean(values['grep-invert']),
-        tags: values['tags'] ? String(values['tags']).split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+        tags: values['tags']
+          ? String(values['tags'])
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : undefined,
         project: values['project'] ? String(values['project']) : undefined,
         bail: Boolean(values['bail']),
         list: Boolean(values['list']),
@@ -497,7 +502,6 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'mcp':
-
       return withBw(values, async (bw) => {
         await bw.mcp().serve();
         return 0;

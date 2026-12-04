@@ -188,9 +188,16 @@ describe('AgentEngine (Phase 10)', () => {
       const { engine } = makeEngine(dir);
       const seen: string[] = [];
       const task = await engine.create('callback', {
-        steps: [{ tool: 'double', args: { n: 1 } }, { tool: 'double', args: { n: 2 } }],
+        steps: [
+          { tool: 'double', args: { n: 1 } },
+          { tool: 'double', args: { n: 2 } },
+        ],
       });
-      await engine.run(task.id, { onStep: (step) => { seen.push(step.tool); } });
+      await engine.run(task.id, {
+        onStep: (step) => {
+          seen.push(step.tool);
+        },
+      });
       expect(seen).toEqual(['double', 'double']);
     } finally {
       rmSync(dir, { recursive: true, force: true });

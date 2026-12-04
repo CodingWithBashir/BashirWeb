@@ -33,20 +33,20 @@ test('page loads with the expected title', async ({ page }) => {
 
 ### The test API
 
-| API | Description |
-| ---- | ----------- |
-| `test(title, body)` | Register a test. The body receives fixtures and `TestInfo`. |
-| `test(title, options, body)` | Options include `timeout`, `tag`, `use` and `retries`. |
-| `test.skip(title, body)` | Register a skipped test (also `test.skip()` inside a body). |
-| `test.only(title, body)` | Run only the marked tests. |
-| `test.fixme(title, body)` | Expect the test to fail; a pass is reported as skipped. |
-| `test.fail(title, body)` | Expect the test to fail; a pass fails the run. |
-| `test.extend(fixtures)` | Derive a test API with additional fixtures. |
-| `test.use(options)` | Override fixtures for the current suite. |
-| `test.step(title, body)` | Record a named step with timing in `TestInfo.steps`. |
-| `test.info()` | Access the current `TestInfo` inside a running test. |
-| `describe(title, body)` | Group tests into a suite with shared hooks and options. |
-| `beforeAll`, `afterAll`, `beforeEach`, `afterEach` | Suite hooks; receive the suite's fixtures. |
+| API                                                | Description                                                 |
+| -------------------------------------------------- | ----------------------------------------------------------- |
+| `test(title, body)`                                | Register a test. The body receives fixtures and `TestInfo`. |
+| `test(title, options, body)`                       | Options include `timeout`, `tag`, `use` and `retries`.      |
+| `test.skip(title, body)`                           | Register a skipped test (also `test.skip()` inside a body). |
+| `test.only(title, body)`                           | Run only the marked tests.                                  |
+| `test.fixme(title, body)`                          | Expect the test to fail; a pass is reported as skipped.     |
+| `test.fail(title, body)`                           | Expect the test to fail; a pass fails the run.              |
+| `test.extend(fixtures)`                            | Derive a test API with additional fixtures.                 |
+| `test.use(options)`                                | Override fixtures for the current suite.                    |
+| `test.step(title, body)`                           | Record a named step with timing in `TestInfo.steps`.        |
+| `test.info()`                                      | Access the current `TestInfo` inside a running test.        |
+| `describe(title, body)`                            | Group tests into a suite with shared hooks and options.     |
+| `beforeAll`, `afterAll`, `beforeEach`, `afterEach` | Suite hooks; receive the suite's fixtures.                  |
 
 ### Fixtures
 
@@ -57,11 +57,14 @@ import { test, expect } from '@bashirweb/testing';
 
 const api = test.extend({
   // worker-scoped: shared across tests in the worker
-  db: ['worker', async (_deps, use) => {
-    const connection = await openDatabase();
-    await use(connection);
-    await connection.close(); // teardown
-  }],
+  db: [
+    'worker',
+    async (_deps, use) => {
+      const connection = await openDatabase();
+      await use(connection);
+      await connection.close(); // teardown
+    },
+  ],
   // test-scoped: fresh for each test
   user: async ({ db }, use) => {
     const user = await db.createUser();
@@ -77,12 +80,12 @@ api.test('sign in', async ({ user }) => {
 
 The framework provides built-in fixtures backed by the real browser stack:
 
-| Fixture | Scope | Value |
-| ------- | ----- | ----- |
-| `browser` | worker | A launched `BashirBrowser` (engine from `test.browsers`). |
-| `context` | test | A `BashirContext` (isolated cookies and storage). |
-| `page` | test | A `BashirPage`. |
-| `apiRequest` | test | A policy-checked `ApiRequest` bound to the context. |
+| Fixture      | Scope  | Value                                                     |
+| ------------ | ------ | --------------------------------------------------------- |
+| `browser`    | worker | A launched `BashirBrowser` (engine from `test.browsers`). |
+| `context`    | test   | A `BashirContext` (isolated cookies and storage).         |
+| `page`       | test   | A `BashirPage`.                                           |
+| `apiRequest` | test   | A policy-checked `ApiRequest` bound to the context.       |
 
 Only the fixtures a test declares as parameters are resolved — a pure-logic test never launches a browser.
 

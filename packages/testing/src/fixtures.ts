@@ -42,11 +42,7 @@ function normalize(def: FixtureDef): { scope: FixtureScope; fn: FixtureFn<unknow
  * Creates a fixture pool for one test. Worker-scoped fixtures are cached in
  * `workerShared` so they are created once per worker and torn down by `dispose()`.
  */
-export function createFixturePool(
-  fixtures: FixtureMap,
-  workerShared: Map<string, ActiveFixture>,
-  overrides: Record<string, unknown> = {},
-): FixturePool {
+export function createFixturePool(fixtures: FixtureMap, workerShared: Map<string, ActiveFixture>, overrides: Record<string, unknown> = {}): FixturePool {
   const testScoped = new Map<string, ActiveFixture>();
 
   async function runFixture(name: string, fn: FixtureFn<unknown>): Promise<ActiveFixture> {
@@ -110,7 +106,6 @@ export function createFixturePool(
       resolveTeardown: resolveTeardown!,
     };
   }
-
 
   async function resolve<T>(name: string): Promise<T> {
     if (Object.prototype.hasOwnProperty.call(overrides, name)) {

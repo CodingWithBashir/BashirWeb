@@ -6,10 +6,5 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [
-    { "path": "../core" },
-    { "path": "../security" },
-    { "path": "../browser" },
-    { "path": "../storage" }
-  ]
+  "references": [{ "path": "../core" }, { "path": "../security" }, { "path": "../browser" }, { "path": "../storage" }]
 }

@@ -243,8 +243,7 @@ export function parseTrace(path: string): TraceModel {
       }
       case 'frame-snapshot': {
         const snap = ev.snapshot as
-          | { phase?: string; callId?: string; frameId?: string; frameUrl?: string; isMainFrame?: boolean; timestamp?: number }
-          | undefined;
+          { phase?: string; callId?: string; frameId?: string; frameUrl?: string; isMainFrame?: boolean; timestamp?: number } | undefined;
         if (snap) {
           snapshots.push({
             time: Number(snap.timestamp ?? 0),
@@ -264,15 +263,9 @@ export function parseTrace(path: string): TraceModel {
 
   // --- network events ------------------------------------------------------
   const networkFile = files.get('trace.network');
-  const network: TraceNetworkEvent[] = networkFile && networkFile.length > 0
-    ? parseJsonl(networkFile).map((e) => e as TraceNetworkEvent)
-    : [];
+  const network: TraceNetworkEvent[] = networkFile && networkFile.length > 0 ? parseJsonl(networkFile).map((e) => e as TraceNetworkEvent) : [];
 
-  const duration = actions.length > 0
-    ? Math.max(...actions.map((a) => a.endTime))
-    : frames.length > 0
-      ? Math.max(...frames.map((f) => f.timestamp))
-      : 0;
+  const duration = actions.length > 0 ? Math.max(...actions.map((a) => a.endTime)) : frames.length > 0 ? Math.max(...frames.map((f) => f.timestamp)) : 0;
 
   return {
     version: Number(meta.version ?? 0),

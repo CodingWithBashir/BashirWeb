@@ -7,16 +7,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createId } from '@bashirweb/core';
-import type {
-  FixtureMap,
-  HookBody,
-  Suite,
-  SuiteHooks,
-  TestCase,
-  TestBody,
-  TestInfo,
-  TestOptions,
-} from './types.js';
+import type { FixtureMap, HookBody, Suite, SuiteHooks, TestCase, TestBody, TestInfo, TestOptions } from './types.js';
 
 /** Everything the registration API needs to know about the file being loaded. */
 export interface RegistrationContext {
@@ -119,12 +110,7 @@ function fullTitle(suite: Suite<FixtureMap>, title: string): string {
   return parts.join(' › ');
 }
 
-function addTest<F extends FixtureMap>(
-  title: string,
-  options: TestOptions | undefined,
-  body: TestBody<F>,
-  annotations: TestInfo['annotations'],
-): void {
+function addTest<F extends FixtureMap>(title: string, options: TestOptions | undefined, body: TestBody<F>, annotations: TestInfo['annotations']): void {
   const suite = currentSuite();
   const opts = options ?? {};
   const tags = opts.tag === undefined ? [] : Array.isArray(opts.tag) ? opts.tag : [opts.tag];

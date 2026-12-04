@@ -1,11 +1,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { VERSION } from '@bashirweb/core';
-import type {
-  ResourceRegistry,
-  PromptRegistry,
-  ToolRegistry,
-} from './tools.js';
+import type { ResourceRegistry, PromptRegistry, ToolRegistry } from './tools.js';
 
 /** MCP protocol revisions this server understands (newest first). */
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;

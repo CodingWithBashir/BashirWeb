@@ -62,11 +62,14 @@ const TRACE = [
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'trace-viewer-'));
   tracePath = join(root, 'trace.zip');
-  writeFileSync(tracePath, buildZip({
-    'trace.trace': TRACE,
-    'trace.network': '',
-    'screencast/f0.jpeg': Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-  }));
+  writeFileSync(
+    tracePath,
+    buildZip({
+      'trace.trace': TRACE,
+      'trace.network': '',
+      'screencast/f0.jpeg': Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+    }),
+  );
   viewer = await startTraceViewer(tracePath, { port: 0 });
 });
 

@@ -108,14 +108,14 @@ Built-in prompts:
 Register custom ones programmatically with `ResourceRegistry` and `PromptRegistry`:
 
 ```ts nocheck
-const resources = new ResourceRegistry()
-  .register({ uri: 'myapp://config', name: 'config', mimeType: 'application/json' }, () => ({
-    uri: 'myapp://config', mimeType: 'application/json', text: JSON.stringify(myConfig),
-  }));
-const prompts = new PromptRegistry()
-  .register({ name: 'review', description: 'Review a page' }, (args) => [
-    { role: 'user', content: { type: 'text', text: `Review ${args.page}` } },
-  ]);
+const resources = new ResourceRegistry().register({ uri: 'myapp://config', name: 'config', mimeType: 'application/json' }, () => ({
+  uri: 'myapp://config',
+  mimeType: 'application/json',
+  text: JSON.stringify(myConfig),
+}));
+const prompts = new PromptRegistry().register({ name: 'review', description: 'Review a page' }, (args) => [
+  { role: 'user', content: { type: 'text', text: `Review ${args.page}` } },
+]);
 const mcp = new McpServer(registry, { resources, prompts });
 ```
 

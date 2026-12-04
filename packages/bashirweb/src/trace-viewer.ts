@@ -239,7 +239,7 @@ export async function startTraceViewer(tracePath: string, options: TraceViewerOp
     server.once('error', reject);
     server.listen(options.port ?? 0, host, () => {
       const addr = server.address();
-      resolvePort(typeof addr === 'object' && addr ? addr.port : options.port ?? 0);
+      resolvePort(typeof addr === 'object' && addr ? addr.port : (options.port ?? 0));
     });
   });
 

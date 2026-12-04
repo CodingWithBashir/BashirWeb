@@ -8,30 +8,13 @@ import { dirname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventBus, Logger, sleep, withTimeout, type BashirWebUserConfig } from '@bashirweb/core';
 import { createFixturePool, type ActiveFixture } from './fixtures.js';
-import {
-  beginFile,
-  collectFile,
-  createTestInfo,
-  effectiveTimeout,
-  runWithInfo,
-} from './registry.js';
+import { beginFile, collectFile, createTestInfo, effectiveTimeout, runWithInfo } from './registry.js';
 import { setAmbientExpectTimeout, setAmbientTestTitle } from './expect.js';
 import { createBrowserFixtures, disposeBrowserHost, type BrowserFixtureOptions } from './browser-fixtures.js';
 import { createReporters, type Reporter } from './reporters/index.js';
 import { discoverFiles, fileToUrl, projectRoot, resolveProjects, type DiscoveredFile } from './discovery.js';
 import { resolveTestConfig, resolveFromBase, type TestRuntimeConfig } from './config.js';
-import type {
-  Attachment,
-  RunOptions,
-  RunSummary,
-  Suite,
-  TestCase,
-  TestConfig,
-  TestErrorInfo,
-  TestInfo,
-  TestResult,
-  TestStatus,
-} from './types.js';
+import type { Attachment, RunOptions, RunSummary, Suite, TestCase, TestConfig, TestErrorInfo, TestInfo, TestResult, TestStatus } from './types.js';
 
 /** Default project name when `test.projects` is empty. */
 const DEFAULT_PROJECT = 'default';
@@ -128,7 +111,10 @@ interface PreparedCase {
 function declaredFixtureNames(body: (...args: never[]) => unknown): Set<string> {
   const names = new Set<string>();
   try {
-    const src = body.toString().replace(/^async\s*/, '').trim();
+    const src = body
+      .toString()
+      .replace(/^async\s*/, '')
+      .trim();
     const parenStart = src.indexOf('(');
     if (parenStart === -1) return names;
     const parenEnd = src.indexOf(')', parenStart);
@@ -141,7 +127,10 @@ function declaredFixtureNames(body: (...args: never[]) => unknown): Set<string> 
       if (braceEnd > braceStart) {
         const inner = paramSrc.slice(braceStart + 1, braceEnd);
         for (const part of inner.split(',')) {
-          const key = part.split(':')[0]!.trim().replace(/^[.\s]+/, '');
+          const key = part
+            .split(':')[0]!
+            .trim()
+            .replace(/^[.\s]+/, '');
           if (/^[A-Za-z_$][\w$]*$/.test(key)) names.add(key);
         }
         return names;
@@ -158,12 +147,7 @@ function declaredFixtureNames(body: (...args: never[]) => unknown): Set<string> 
 }
 
 /** Runs a single test attempt: hooks, body, teardown, timeout. */
-async function runAttempt(
-  entry: PreparedCase,
-  info: TestInfo,
-  overrides: Record<string, unknown>,
-  workerShared: Map<string, ActiveFixture>,
-): Promise<void> {
+async function runAttempt(entry: PreparedCase, info: TestInfo, overrides: Record<string, unknown>, workerShared: Map<string, ActiveFixture>): Promise<void> {
   const pool = createFixturePool(entry.fixtures, workerShared, overrides);
   // Resolve exactly the fixtures each hook/body declares as parameters (Playwright-style),
   // so pure-logic tests never launch a browser. A body that destructures nothing and takes

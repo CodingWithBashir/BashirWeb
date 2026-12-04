@@ -224,12 +224,7 @@ function createExpectation<R>(received: R, negated: boolean): Expectation<R> {
       assert(deepStrictEqual(received, expected), () => `expected ${show(received)} to strictly equal ${show(expected)}`);
     },
     toContain(item) {
-      const pass =
-        typeof received === 'string'
-          ? received.includes(String(item))
-          : Array.isArray(received)
-            ? received.includes(item)
-            : false;
+      const pass = typeof received === 'string' ? received.includes(String(item)) : Array.isArray(received) ? received.includes(item) : false;
       assert(pass, () => `expected ${show(received)} to contain ${show(item)}`);
     },
     toMatch(pattern) {
@@ -345,14 +340,11 @@ function createExpectation<R>(received: R, negated: boolean): Expectation<R> {
         async () => {
           const box = await locator.boundingBox!();
           if (!box) return false;
-          const inView = (await locator.evaluate!(
-            (b: { x: number; y: number; width: number; height: number }) => {
-              const viewportWidth = window.innerWidth;
-              const viewportHeight = window.innerHeight;
-              return b.x >= 0 && b.y >= 0 && b.x + b.width <= viewportWidth && b.y + b.height <= viewportHeight;
-            },
-            box,
-          )) as boolean;
+          const inView = (await locator.evaluate!((b: { x: number; y: number; width: number; height: number }) => {
+            const viewportWidth = window.innerWidth;
+            const viewportHeight = window.innerHeight;
+            return b.x >= 0 && b.y >= 0 && b.x + b.width <= viewportWidth && b.y + b.height <= viewportHeight;
+          }, box)) as boolean;
           return inView;
         },
         timeout,
@@ -511,27 +503,26 @@ export function expect<R>(actual: R | Promise<R>): Expectation<R> {
 export function poll<R>(fn: () => Promise<R> | R, options: { timeout?: number; intervals?: number[] } = {}): Expectation<R> {
   const timeout = options.timeout ?? currentExpectTimeout();
   const expectation = createExpectation<R>(undefined as R, false);
-  const wrap = <M extends keyof Expectation<R>>(matcher: M) => async (...args: unknown[]) => {
-    const deadline = Date.now() + timeout;
-    let last: R | undefined;
-    let lastError: unknown;
-    while (Date.now() < deadline) {
-      try {
-        last = (await fn()) as R;
-        // Temporarily swap the received value to run the matcher.
-        const inner: Record<string, unknown> = createExpectation(last, false) as unknown as Record<string, unknown>;
-        (inner[matcher as string] as (...a: unknown[]) => void)(...args);
-        return;
-      } catch (error) {
-        lastError = error;
+  const wrap =
+    <M extends keyof Expectation<R>>(matcher: M) =>
+    async (...args: unknown[]) => {
+      const deadline = Date.now() + timeout;
+      let last: R | undefined;
+      let lastError: unknown;
+      while (Date.now() < deadline) {
+        try {
+          last = (await fn()) as R;
+          // Temporarily swap the received value to run the matcher.
+          const inner: Record<string, unknown> = createExpectation(last, false) as unknown as Record<string, unknown>;
+          (inner[matcher as string] as (...a: unknown[]) => void)(...args);
+          return;
+        } catch (error) {
+          lastError = error;
+        }
+        await new Promise((r) => setTimeout(r, options.intervals?.[0] ?? POLL_INTERVAL));
       }
-      await new Promise((r) => setTimeout(r, options.intervals?.[0] ?? POLL_INTERVAL));
-    }
-    fail(
-      `expect.poll timed out after ${timeout}ms` +
-        (lastError ? `: ${(lastError as Error).message}` : ` (last value: ${show(last)})`),
-    );
-  };
+      fail(`expect.poll timed out after ${timeout}ms` + (lastError ? `: ${(lastError as Error).message}` : ` (last value: ${show(last)})`));
+    };
   // Attach wrapped matchers for the common generic matchers.
   const generic: Array<keyof Expectation<R>> = [
     'toBe',

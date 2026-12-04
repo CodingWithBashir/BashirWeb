@@ -117,7 +117,7 @@ Every search is recorded in a bounded history (1000 entries, most recent first).
 
 ```ts fragment
 const suggestions = await bw.suggest('pumped'); // queries starting with "pumped", most recent first
-const recent = await bw.searchHistory(20);        // Array<{ query, mode, resultCount, createdAt }>
+const recent = await bw.searchHistory(20); // Array<{ query, mode, resultCount, createdAt }>
 ```
 
 `suggest(prefix)` filters history by prefix (case-insensitive) and de-duplicates; `searchHistory(limit)` returns the recent searches in reverse chronological order. Both are served over HTTP at `GET /v1/search/suggest` and `GET /v1/search/history` (see [server](server.md)).

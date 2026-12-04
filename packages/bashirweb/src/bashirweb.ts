@@ -26,7 +26,18 @@ import type { CrawlOptions, CrawlReport, CrawlJob, SearchOptions, SearchResponse
 import type { ApprovalHandler } from '@bashirweb/security';
 import type { ExtractedDocument } from '@bashirweb/extraction';
 import type { WorkflowDefinition, WorkflowRunRecord, RunOptions, ValidationResult } from '@bashirweb/workflow';
-import { McpServer, AgentEngine, TaskStore, createLocalModel, type AgentResult, type LocalModelClient, type ToolInfo, type ToolRegistry, ResourceRegistry, PromptRegistry } from '@bashirweb/agent';
+import {
+  McpServer,
+  AgentEngine,
+  TaskStore,
+  createLocalModel,
+  type AgentResult,
+  type LocalModelClient,
+  type ToolInfo,
+  type ToolRegistry,
+  ResourceRegistry,
+  PromptRegistry,
+} from '@bashirweb/agent';
 import { validateWorkflow } from '@bashirweb/workflow';
 import { LocalRuntime } from './local.js';
 import { RemoteClient, RemotePage, RemoteSession, type WebPage } from './remote.js';
@@ -459,14 +470,11 @@ export class BashirWeb {
   /** Built-in MCP resources: runtime status and search-index statistics. */
   private mcpResources(): ResourceRegistry {
     const registry = new ResourceRegistry();
-    registry.register(
-      { uri: 'bashirweb://version', name: 'version', description: 'BashirWeb version and runtime mode.', mimeType: 'text/markdown' },
-      () => ({
-        uri: 'bashirweb://version',
-        mimeType: 'text/markdown',
-        text: `# BashirWeb\n\n- **Version:** ${VERSION}\n- **Runtime:** ${this.localRuntime ? 'local' : 'remote'}\n`,
-      }),
-    );
+    registry.register({ uri: 'bashirweb://version', name: 'version', description: 'BashirWeb version and runtime mode.', mimeType: 'text/markdown' }, () => ({
+      uri: 'bashirweb://version',
+      mimeType: 'text/markdown',
+      text: `# BashirWeb\n\n- **Version:** ${VERSION}\n- **Runtime:** ${this.localRuntime ? 'local' : 'remote'}\n`,
+    }));
     registry.register(
       { uri: 'bashirweb://health', name: 'health', description: 'Current health status and runtime checks.', mimeType: 'text/markdown' },
       async () => {
@@ -490,20 +498,37 @@ export class BashirWeb {
   private mcpPrompts(): PromptRegistry {
     const registry = new PromptRegistry();
     registry.register(
-      { name: 'summarize', description: 'Summarise a web page or search result set.', arguments: [{ name: 'topic', description: 'What to summarise.', required: true }] },
+      {
+        name: 'summarize',
+        description: 'Summarise a web page or search result set.',
+        arguments: [{ name: 'topic', description: 'What to summarise.', required: true }],
+      },
       (args) => [
         {
           role: 'user' as const,
-          content: { type: 'text' as const, text: `Use the available web_search and web_extract tools to gather information about "${args.topic}". Then produce a concise, factual summary with sources.` },
+          content: {
+            type: 'text' as const,
+            text: `Use the available web_search and web_extract tools to gather information about "${args.topic}". Then produce a concise, factual summary with sources.`,
+          },
         },
       ],
     );
     registry.register(
-      { name: 'compare', description: 'Compare two topics using search results.', arguments: [{ name: 'a', description: 'First topic.', required: true }, { name: 'b', description: 'Second topic.', required: true }] },
+      {
+        name: 'compare',
+        description: 'Compare two topics using search results.',
+        arguments: [
+          { name: 'a', description: 'First topic.', required: true },
+          { name: 'b', description: 'Second topic.', required: true },
+        ],
+      },
       (args) => [
         {
           role: 'user' as const,
-          content: { type: 'text' as const, text: `Compare "${args.a}" and "${args.b}". Use web_search to find information on both, then produce a structured comparison highlighting key differences and similarities.` },
+          content: {
+            type: 'text' as const,
+            text: `Compare "${args.a}" and "${args.b}". Use web_search to find information on both, then produce a structured comparison highlighting key differences and similarities.`,
+          },
         },
       ],
     );

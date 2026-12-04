@@ -18,9 +18,12 @@ import {
 /** Registers a fixture map with two scoped fixtures for pool tests. */
 function twoScopedFixtures() {
   return {
-    worker: ['worker', async (_d: Record<string, unknown>, use: (v: string) => Promise<void>) => {
-      await use('worker-value');
-    }],
+    worker: [
+      'worker',
+      async (_d: Record<string, unknown>, use: (v: string) => Promise<void>) => {
+        await use('worker-value');
+      },
+    ],
     test: async (_d: Record<string, unknown>, use: (v: number) => Promise<void>) => {
       await use(42);
     },
@@ -162,7 +165,10 @@ describe('expect', () => {
 
 describe('fixtures', () => {
   it('resolves test-scoped and worker-scoped fixtures', async () => {
-    const workerShared = new Map<string, { scope: 'test' | 'worker'; fn: never; value: unknown; provided: boolean; teardownPromise?: Promise<void>; name: string }>();
+    const workerShared = new Map<
+      string,
+      { scope: 'test' | 'worker'; fn: never; value: unknown; provided: boolean; teardownPromise?: Promise<void>; name: string }
+    >();
     const pool = createFixturePool(twoScopedFixtures(), workerShared);
     const w = await pool.resolve<string>('worker');
     const t = await pool.resolve<number>('test');
@@ -183,10 +189,7 @@ describe('fixtures', () => {
   });
 
   it('throws when a fixture never calls use', async () => {
-    const pool = createFixturePool(
-      { broken: async () => undefined },
-      new Map(),
-    );
+    const pool = createFixturePool({ broken: async () => undefined }, new Map());
     await expect(pool.resolve('broken')).rejects.toThrow(/never called use/);
   });
 });

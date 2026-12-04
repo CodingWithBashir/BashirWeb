@@ -296,7 +296,9 @@ export class Crawler {
   /** Records the fingerprint for a URL (change detection). */
   private setFingerprint(url: string, hash: string): void {
     this.deps.db
-      ?.prepare('INSERT INTO crawl_fingerprints (url, content_hash, fetched_at) VALUES (?,?,?) ON CONFLICT(url) DO UPDATE SET content_hash=excluded.content_hash, fetched_at=excluded.fetched_at')
+      ?.prepare(
+        'INSERT INTO crawl_fingerprints (url, content_hash, fetched_at) VALUES (?,?,?) ON CONFLICT(url) DO UPDATE SET content_hash=excluded.content_hash, fetched_at=excluded.fetched_at',
+      )
       .run(url, hash, new Date().toISOString());
   }
 

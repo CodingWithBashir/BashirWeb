@@ -55,7 +55,7 @@ await bw.shutdown();
 
 ## Why BashirWeb
 
-Most browser-automation tooling hands you a raw locator and a low-level API, then asks you to assemble safety, search, persistence and coordination yourself. BashirWeb starts from the opposite assumption: the browser is a *hostile, ambiguous* environment, and the operations you perform against it (filling a form, clicking a button, extracting content, crawling a site) should be **deterministic, auditable and recoverable** by default.
+Most browser-automation tooling hands you a raw locator and a low-level API, then asks you to assemble safety, search, persistence and coordination yourself. BashirWeb starts from the opposite assumption: the browser is a _hostile, ambiguous_ environment, and the operations you perform against it (filling a form, clicking a button, extracting content, crawling a site) should be **deterministic, auditable and recoverable** by default.
 
 Three principles drive every design decision in this library:
 
@@ -71,20 +71,20 @@ BashirWeb is **local-first**: the browser, the crawler, the search index and the
 
 BashirWeb is a TypeScript monorepo of focused packages, each with a single responsibility. Understanding the package layout makes the rest of the library predictable:
 
-| Package | Responsibility |
-| --- | --- |
-| `@bashirweb/core` | Shared types, the config schema, the error taxonomy (`ValidationError`, `AmbiguousElementError`, `RateLimitedError`, …), id generation, redaction and serialization helpers. The foundation everything else imports. |
-| `@bashirweb/browser` | The browser layer: engine management (Chromium, Firefox, WebKit), page/context/locator adapters, navigation, smart interaction, visual inspection, dialogs, downloads, network monitoring, storage state and a policy-checked HTTP client. |
-| `@bashirweb/extraction` | Content extraction from a rendered page or raw HTML: title, main content, headings, lists, tables, links, images, metadata, OpenGraph, JSON-LD, canonical URL, author and dates. |
-| `@bashirweb/search` | The crawler (robots.txt, sitemaps, depth/page limits, per-host rate limits, retries, cancellation, history) and the SQLite FTS5 search index (BM25 ranking, near-duplicate detection, query syntax, pagination, caching). Optional SearXNG source and hybrid fusion. |
-| `@bashirweb/workflow` | JSON-defined workflows: the step runner, validation, timeouts, cancellation, checkpoint/resume, versioning, import/export and history. |
-| `@bashirweb/agent` | Agent tools with JSON-schema validation and structured results, the MCP server over stdio, the optional local-model client, and the **agent engine** (planner, persisted task state, resume, audit logs). |
-| `@bashirweb/security` | The security policy engine (consequential-action classification via hints, per-site rules and localisation), the approval manager, SSRF-safe egress, and path safety. |
-| `@bashirweb/server` | The hosted HTTP API: bearer-token auth, per-token isolation, rate limits, quotas, the job queue and WebSocket job-progress streaming. |
-| `@bashirweb/storage` | Durable storage: the SQLite stores, the `JsonDocumentStore`/`KeyValueStore` document stores, and the standard data-directory layout (sessions, workflows, agent, downloads, screenshots, search). |
-| `@bashirweb/testing` | A Playwright-compatible test fixture/expect layer for writing browser tests with BashirWeb. |
-| `bashirweb` | The unified façade package: the `BashirWeb` class, the local runtime, the remote client, the CLI, the local server, and re-exports of all building blocks so most users need only one import. |
-| `apps/dashboard` | A Vue 3 dashboard (24 sections) for inspecting sessions, workflows, search, jobs and more. |
+| Package                 | Responsibility                                                                                                                                                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@bashirweb/core`       | Shared types, the config schema, the error taxonomy (`ValidationError`, `AmbiguousElementError`, `RateLimitedError`, …), id generation, redaction and serialization helpers. The foundation everything else imports.                                                 |
+| `@bashirweb/browser`    | The browser layer: engine management (Chromium, Firefox, WebKit), page/context/locator adapters, navigation, smart interaction, visual inspection, dialogs, downloads, network monitoring, storage state and a policy-checked HTTP client.                           |
+| `@bashirweb/extraction` | Content extraction from a rendered page or raw HTML: title, main content, headings, lists, tables, links, images, metadata, OpenGraph, JSON-LD, canonical URL, author and dates.                                                                                     |
+| `@bashirweb/search`     | The crawler (robots.txt, sitemaps, depth/page limits, per-host rate limits, retries, cancellation, history) and the SQLite FTS5 search index (BM25 ranking, near-duplicate detection, query syntax, pagination, caching). Optional SearXNG source and hybrid fusion. |
+| `@bashirweb/workflow`   | JSON-defined workflows: the step runner, validation, timeouts, cancellation, checkpoint/resume, versioning, import/export and history.                                                                                                                               |
+| `@bashirweb/agent`      | Agent tools with JSON-schema validation and structured results, the MCP server over stdio, the optional local-model client, and the **agent engine** (planner, persisted task state, resume, audit logs).                                                            |
+| `@bashirweb/security`   | The security policy engine (consequential-action classification via hints, per-site rules and localisation), the approval manager, SSRF-safe egress, and path safety.                                                                                                |
+| `@bashirweb/server`     | The hosted HTTP API: bearer-token auth, per-token isolation, rate limits, quotas, the job queue and WebSocket job-progress streaming.                                                                                                                                |
+| `@bashirweb/storage`    | Durable storage: the SQLite stores, the `JsonDocumentStore`/`KeyValueStore` document stores, and the standard data-directory layout (sessions, workflows, agent, downloads, screenshots, search).                                                                    |
+| `@bashirweb/testing`    | A Playwright-compatible test fixture/expect layer for writing browser tests with BashirWeb.                                                                                                                                                                          |
+| `bashirweb`             | The unified façade package: the `BashirWeb` class, the local runtime, the remote client, the CLI, the local server, and re-exports of all building blocks so most users need only one import.                                                                        |
+| `apps/dashboard`        | A Vue 3 dashboard (24 sections) for inspecting sessions, workflows, search, jobs and more.                                                                                                                                                                           |
 
 The `BashirWeb` class is the orchestrator. It lazily initializes a `LocalRuntime` (or connects to a remote server), wires the tool registry, the agent engine, the MCP server, the model client and the search service together, and exposes a single, consistent surface.
 
@@ -104,20 +104,20 @@ Before the feature tour, four concepts recur throughout BashirWeb and make the A
 
 The table below is the summary; the following sections expand each area with the concepts and code you actually need.
 
-| Area | What you get |
-| --- | --- |
-| **Browser automation** | Chromium, Firefox and WebKit, each tested in CI (CDP connect is Chromium-only). Navigation with redirect tracking and SPA settling, tabs and popups, iframes and shadow DOM, downloads, guarded uploads, dialogs, network monitoring with header/URL redaction. |
+| Area                    | What you get                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser automation**  | Chromium, Firefox and WebKit, each tested in CI (CDP connect is Chromium-only). Navigation with redirect tracking and SPA settling, tabs and popups, iframes and shadow DOM, downloads, guarded uploads, dialogs, network monitoring with header/URL redaction.                                                                                                                                                                                                                                   |
 | **Playwright features** | The `by.*` locator builder (role, label, text, test id, filters; identical to Playwright's selectors), accessibility snapshots with `[ref=…]` targets, element state reads, request and WebSocket mocking, HAR record/replay, traces, video, screencasts, PDF, coverage, fake clock, media/device/geolocation/offline emulation, init scripts, locator handlers for overlays, persistent profiles and a policy-checked API client. See [browser.md](docs/browser.md#playwright-feature-coverage). |
-| **Smart interaction** | `page.smart.click / fill / select / check / find / inspectForm / fillForm`. Deterministic ranking over roles, accessible names, labels, placeholders and nearby text. Ambiguity raises `AmbiguousElementError` with diagnostics. Self-healing locators with confidence thresholds, stricter for consequential actions. |
-| **Visual inspection** | Real screenshots, visible-element maps with bounding boxes, layout regions, annotation and pixel diffs. No computer-vision model required. |
-| **Search** | Built-in crawler: robots.txt (RFC 9309), sitemaps, depth and page limits, per-host rate limits, retries, cancellation, history. Pages flow into a SQLite FTS5 index with BM25 ranking, near-duplicate detection, phrase/exclusion/`site:` syntax, pagination and caching. Optional keyless SearXNG source, hybrid fusion and live verification. Every result is labeled with its origin; scores and dates are never invented. |
-| **Extraction** | Title, main content, headings, lists, tables, links, images, meta, OpenGraph, JSON-LD, canonical URL, author and dates, as text, Markdown, sanitized HTML or JSON. |
-| **Workflows** | JSON workflows: navigate/click/fill/select/scroll/wait/extract/screenshot/download/upload/tabs, plus `if`, `repeat`, `retry`, `checkpoint` and `verify`. Validation, timeouts, cancellation, resume from checkpoints, versioning, import/export, history, loop caps and secret redaction. |
-| **Agents** | Tools with JSON-schema validation and structured results (`web_search`, `web_extract`, `crawl`, `browser_*`, including accessibility snapshots with ref-based actions), plus an MCP server over stdio. |
-| **Agent engine** | Plans a goal into a sequence of tool calls (via a local model or an explicit plan), executes them step by step with **persisted task state**, supports **resume** after interruption, **cancel**, per-owner isolation, and a full **audit log** of every step. See [Agent engine](#agent-engine-planner-task-state-resume-audit). |
-| **Hosted mode** | HTTP API with bearer tokens, per-token isolation, rate limits, quotas, a job queue, WebSocket job-progress streaming and `/health`. Docker image. The unified SDK switches with `runtime: 'remote'`. |
-| **Security** | SSRF protection at connection time through a policy-enforcing egress proxy (private networks, metadata endpoints, DNS rebinding, unsafe redirects; DNS-resolved checks for connected browsers). Download/upload path safety, redaction everywhere, and human approval for consequential actions (deny by default). |
-| **Optional local AI** | `bw.ai` talks to a model **you** run (Ollama or an OpenAI-compatible server) over plain HTTP. It is off by default, no vendor SDK is involved, and nothing else depends on it. |
+| **Smart interaction**   | `page.smart.click / fill / select / check / find / inspectForm / fillForm`. Deterministic ranking over roles, accessible names, labels, placeholders and nearby text. Ambiguity raises `AmbiguousElementError` with diagnostics. Self-healing locators with confidence thresholds, stricter for consequential actions.                                                                                                                                                                            |
+| **Visual inspection**   | Real screenshots, visible-element maps with bounding boxes, layout regions, annotation and pixel diffs. No computer-vision model required.                                                                                                                                                                                                                                                                                                                                                        |
+| **Search**              | Built-in crawler: robots.txt (RFC 9309), sitemaps, depth and page limits, per-host rate limits, retries, cancellation, history. Pages flow into a SQLite FTS5 index with BM25 ranking, near-duplicate detection, phrase/exclusion/`site:` syntax, pagination and caching. Optional keyless SearXNG source, hybrid fusion and live verification. Every result is labeled with its origin; scores and dates are never invented.                                                                     |
+| **Extraction**          | Title, main content, headings, lists, tables, links, images, meta, OpenGraph, JSON-LD, canonical URL, author and dates, as text, Markdown, sanitized HTML or JSON.                                                                                                                                                                                                                                                                                                                                |
+| **Workflows**           | JSON workflows: navigate/click/fill/select/scroll/wait/extract/screenshot/download/upload/tabs, plus `if`, `repeat`, `retry`, `checkpoint` and `verify`. Validation, timeouts, cancellation, resume from checkpoints, versioning, import/export, history, loop caps and secret redaction.                                                                                                                                                                                                         |
+| **Agents**              | Tools with JSON-schema validation and structured results (`web_search`, `web_extract`, `crawl`, `browser_*`, including accessibility snapshots with ref-based actions), plus an MCP server over stdio.                                                                                                                                                                                                                                                                                            |
+| **Agent engine**        | Plans a goal into a sequence of tool calls (via a local model or an explicit plan), executes them step by step with **persisted task state**, supports **resume** after interruption, **cancel**, per-owner isolation, and a full **audit log** of every step. See [Agent engine](#agent-engine-planner-task-state-resume-audit).                                                                                                                                                                 |
+| **Hosted mode**         | HTTP API with bearer tokens, per-token isolation, rate limits, quotas, a job queue, WebSocket job-progress streaming and `/health`. Docker image. The unified SDK switches with `runtime: 'remote'`.                                                                                                                                                                                                                                                                                              |
+| **Security**            | SSRF protection at connection time through a policy-enforcing egress proxy (private networks, metadata endpoints, DNS rebinding, unsafe redirects; DNS-resolved checks for connected browsers). Download/upload path safety, redaction everywhere, and human approval for consequential actions (deny by default).                                                                                                                                                                                |
+| **Optional local AI**   | `bw.ai` talks to a model **you** run (Ollama or an OpenAI-compatible server) over plain HTTP. It is off by default, no vendor SDK is involved, and nothing else depends on it.                                                                                                                                                                                                                                                                                                                    |
 
 ### Browser automation
 
@@ -135,7 +135,7 @@ Key capabilities beyond navigation:
 ```ts fragment
 const page = await bw.openPage('https://example.com');
 console.log(await page.title());
-await page.goto('https://example.com/next');          // redirect-tracked, SPA-settled
+await page.goto('https://example.com/next'); // redirect-tracked, SPA-settled
 const popup = await page.waitForPopup(() => page.click('Open help'));
 await popup.goto('https://example.com/help');
 ```
@@ -189,7 +189,7 @@ await page.smart.click({ text: 'Save', within: '#toolbar' });
 
 ### Visual inspection
 
-When you need to *see* what the page looks like, BashirWeb provides deterministic visual tools — no computer-vision model required:
+When you need to _see_ what the page looks like, BashirWeb provides deterministic visual tools — no computer-vision model required:
 
 - **Screenshots** of the full page or a single element.
 - **Visible-element maps** with bounding boxes for every interactive element.
@@ -199,8 +199,8 @@ When you need to *see* what the page looks like, BashirWeb provides deterministi
 
 ```ts fragment
 const shot = await page.screenshot({ fullPage: true });
-const elements = await page.visual.getVisibleElements();   // bounding boxes for interactive elements
-const layout = await page.visual.inspectLayout();          // header, main, footer, sidebar regions
+const elements = await page.visual.getVisibleElements(); // bounding boxes for interactive elements
+const layout = await page.visual.inspectLayout(); // header, main, footer, sidebar regions
 const before = await page.screenshot();
 const after = await page.screenshot();
 const diff = page.visual.compareScreenshots(before, after); // changed regions
@@ -594,7 +594,7 @@ BashirWeb is built to be testable, and the same safety model that protects produ
 
 **Test against local fixtures.** The integration tests run against local fixture sites only — no internet required. Copy this pattern for your own tests: serve a local page, drive it with BashirWeb, assert on structured results. This keeps tests fast, deterministic and offline.
 
-**Assert on structured outcomes, not guesses.** Because tools return `AgentResult` and smart interaction raises `AmbiguousElementError` with diagnostics, your tests can assert precisely what happened and assert that ambiguity was *not* silently resolved.
+**Assert on structured outcomes, not guesses.** Because tools return `AgentResult` and smart interaction raises `AmbiguousElementError` with diagnostics, your tests can assert precisely what happened and assert that ambiguity was _not_ silently resolved.
 
 **Check the compatibility map.** `pnpm run compat` verifies that BashirWeb's Playwright surface matches the bundled version. If you depend on a specific Playwright feature, look it up in [playwright-compat/api-map.json](playwright-compat/api-map.json) to confirm it is implemented and verified.
 
@@ -686,7 +686,7 @@ pnpm run compat       # checks the Playwright API compatibility map
 
 A few terms that appear throughout the documentation, defined precisely so the concepts are unambiguous.
 
-- **Runtime** — the execution environment of a `BashirWeb` instance: either *local* (it owns the browser and data directory) or *remote* (it talks to a hosted server).
+- **Runtime** — the execution environment of a `BashirWeb` instance: either _local_ (it owns the browser and data directory) or _remote_ (it talks to a hosted server).
 - **Smart interaction** — the `page.smart.*` API that resolves human descriptions to elements deterministically, refusing to guess under ambiguity.
 - **Consequential action** — an action classified as destructive or hard-to-reverse (purchase, deletion, payment, publish, send, account change). Held behind the approval gate and denied by default.
 - **Approval gate** — the `ApprovalManager` layer that holds consequential actions for an explicit human (or handler) decision before they execute.

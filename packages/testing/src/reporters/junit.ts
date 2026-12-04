@@ -7,12 +7,7 @@ import type { RunSummary } from '../types.js';
 import type { Reporter } from './index.js';
 
 function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
 export class JUnitReporter implements Reporter {
@@ -33,11 +28,11 @@ export class JUnitReporter implements Reporter {
     for (const suite of suites.values()) {
       const failures = suite.tests.filter((t) => t.status === 'failed' || t.status === 'timedOut').length;
       const time = suite.tests.reduce((sum, t) => sum + t.duration, 0) / 1000;
-      parts.push(
-        `  <testsuite name="${escapeXml(suite.name)}" tests="${suite.tests.length}" failures="${failures}" time="${time.toFixed(3)}">`,
-      );
+      parts.push(`  <testsuite name="${escapeXml(suite.name)}" tests="${suite.tests.length}" failures="${failures}" time="${time.toFixed(3)}">`);
       for (const test of suite.tests) {
-        const failure = test.error ? `      <failure message="${escapeXml(test.error.message)}">${escapeXml(test.error.stack ?? test.error.message)}</failure>\n` : '';
+        const failure = test.error
+          ? `      <failure message="${escapeXml(test.error.message)}">${escapeXml(test.error.stack ?? test.error.message)}</failure>\n`
+          : '';
         parts.push(
           `    <testcase classname="${escapeXml(test.project)}" name="${escapeXml(test.title)}" time="${(test.duration / 1000).toFixed(3)}">\n${failure}    </testcase>`,
         );

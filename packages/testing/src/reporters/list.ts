@@ -6,8 +6,7 @@ import type { Reporter } from './index.js';
 
 export class ListReporter implements Reporter {
   onTestEnd(result: TestResult): void {
-    const mark =
-      result.status === 'passed' ? '✓' : result.status === 'failed' ? '✗' : result.status === 'timedOut' ? '⏱' : '→';
+    const mark = result.status === 'passed' ? '✓' : result.status === 'failed' ? '✗' : result.status === 'timedOut' ? '⏱' : '→';
     const suffix = result.retries > 0 ? ` (+${result.retries} retry)` : '';
     const line = `  ${mark} ${result.project} › ${result.title}${suffix}`;
     console.log(line);

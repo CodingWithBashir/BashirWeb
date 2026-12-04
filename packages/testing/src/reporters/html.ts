@@ -13,11 +13,8 @@ export class HtmlReporter implements Reporter {
     const rows = summary.results
       .map((r) => {
         const status = r.status;
-        const badge =
-          status === 'passed' ? '#16a34a' : status === 'failed' ? '#dc2626' : status === 'timedOut' ? '#d97706' : '#6b7280';
-        const error = r.error
-          ? `<pre class="error">${escapeHtml(r.error.message)}${r.error.stack ? `\n\n${escapeHtml(r.error.stack)}` : ''}</pre>`
-          : '';
+        const badge = status === 'passed' ? '#16a34a' : status === 'failed' ? '#dc2626' : status === 'timedOut' ? '#d97706' : '#6b7280';
+        const error = r.error ? `<pre class="error">${escapeHtml(r.error.message)}${r.error.stack ? `\n\n${escapeHtml(r.error.stack)}` : ''}</pre>` : '';
         return `    <tr class="${status}">
       <td><span class="badge" style="background:${badge}">${status}</span></td>
       <td>${escapeHtml(r.project)}</td>
@@ -66,9 +63,5 @@ ${rows}
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

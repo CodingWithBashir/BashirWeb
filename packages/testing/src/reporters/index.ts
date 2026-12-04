@@ -20,7 +20,10 @@ export interface ReporterContext {
 }
 
 export interface Reporter {
-  onTestStart?(test: { id: string; title: string; file: string; project: string; tags: string[] }, ctx: { project: string; file: string; outputDir: string }): void;
+  onTestStart?(
+    test: { id: string; title: string; file: string; project: string; tags: string[] },
+    ctx: { project: string; file: string; outputDir: string },
+  ): void;
   onTestEnd?(result: TestResult, ctx: { project: string; file: string; outputDir: string }): void;
   onSummary?(summary: RunSummary, ctx: ReporterContext): Promise<void> | void;
 }
@@ -28,10 +31,7 @@ export interface Reporter {
 const NAMES = new Set(['list', 'dot', 'json', 'html', 'junit', 'terminal']);
 
 /** Creates the configured reporters (single name or array). */
-export function createReporters(
-  spec: string | string[],
-  ctx: ReporterContext,
-): Reporter[] {
+export function createReporters(spec: string | string[], ctx: ReporterContext): Reporter[] {
   const names = Array.isArray(spec) ? spec : [spec];
   const reporters: Reporter[] = [];
   for (const name of names) {

@@ -152,7 +152,9 @@ describe('trace parser', () => {
     const network = [
       { time: 100, type: 'request', url: 'https://example.com/', method: 'GET' },
       { time: 200, type: 'response', url: 'https://example.com/', status: 200 },
-    ].map((e) => JSON.stringify(e)).join('\n');
+    ]
+      .map((e) => JSON.stringify(e))
+      .join('\n');
     const path = writeTrace({ 'trace.trace': SAMPLE_TRACE, 'trace.network': network });
     const model = parseTrace(path);
     expect(model.network).toHaveLength(2);

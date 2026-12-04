@@ -8,14 +8,7 @@ export class DotReporter implements Reporter {
   private line = '';
 
   onTestEnd(result: TestResult): void {
-    const ch =
-      result.status === 'passed'
-        ? '.'
-        : result.status === 'failed'
-          ? 'x'
-          : result.status === 'timedOut'
-            ? 'T'
-            : '-';
+    const ch = result.status === 'passed' ? '.' : result.status === 'failed' ? 'x' : result.status === 'timedOut' ? 'T' : '-';
     this.line += ch;
     if (this.line.length >= 60) {
       console.log(this.line);

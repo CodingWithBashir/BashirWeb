@@ -43,15 +43,29 @@ describe('agent tools', () => {
 
   it('serves MCP resources and prompts', async () => {
     const resources = new ResourceRegistry()
-      .register({ uri: 'bashirweb://version', name: 'version', mimeType: 'text/markdown' }, () => ({ uri: 'bashirweb://version', mimeType: 'text/markdown', text: 'v1.0' }))
-      .register({ uri: 'bashirweb://stats', name: 'stats', mimeType: 'application/json' }, () => ({ uri: 'bashirweb://stats', mimeType: 'application/json', text: '{}' }));
+      .register({ uri: 'bashirweb://version', name: 'version', mimeType: 'text/markdown' }, () => ({
+        uri: 'bashirweb://version',
+        mimeType: 'text/markdown',
+        text: 'v1.0',
+      }))
+      .register({ uri: 'bashirweb://stats', name: 'stats', mimeType: 'application/json' }, () => ({
+        uri: 'bashirweb://stats',
+        mimeType: 'application/json',
+        text: '{}',
+      }));
     const prompts = new PromptRegistry()
+      .register({ name: 'summarize', description: 'Summarise a topic.', arguments: [{ name: 'topic', required: true }] }, (args) => [
+        { role: 'user', content: { type: 'text', text: 'Summarise ' + args.topic } },
+      ])
       .register(
-        { name: 'summarize', description: 'Summarise a topic.', arguments: [{ name: 'topic', required: true }] },
-        (args) => [{ role: 'user', content: { type: 'text', text: 'Summarise ' + args.topic } }],
-      )
-      .register(
-        { name: 'compare', description: 'Compare two topics.', arguments: [{ name: 'a', required: true }, { name: 'b', required: true }] },
+        {
+          name: 'compare',
+          description: 'Compare two topics.',
+          arguments: [
+            { name: 'a', required: true },
+            { name: 'b', required: true },
+          ],
+        },
         (args) => [{ role: 'user', content: { type: 'text', text: 'Compare ' + args.a + ' and ' + args.b } }],
       );
     const mcp = new McpServer(registry, { resources, prompts });
@@ -84,10 +98,12 @@ describe('agent tools', () => {
   });
 
   it('enforces auth tokens on tool, resource and prompt calls', async () => {
-    const resources = new ResourceRegistry()
-      .register({ uri: 'bashirweb://x', name: 'x', mimeType: 'text/plain' }, () => ({ uri: 'bashirweb://x', mimeType: 'text/plain', text: 'ok' }));
-    const prompts = new PromptRegistry()
-      .register({ name: 'p', description: 'p' }, () => [{ role: 'user', content: { type: 'text', text: 'hi' } }]);
+    const resources = new ResourceRegistry().register({ uri: 'bashirweb://x', name: 'x', mimeType: 'text/plain' }, () => ({
+      uri: 'bashirweb://x',
+      mimeType: 'text/plain',
+      text: 'ok',
+    }));
+    const prompts = new PromptRegistry().register({ name: 'p', description: 'p' }, () => [{ role: 'user', content: { type: 'text', text: 'hi' } }]);
     const mcp = new McpServer(registry, { resources, prompts, authToken: 'secret' });
 
     // initialize and notifications are not gated by auth.
@@ -99,12 +115,16 @@ describe('agent tools', () => {
     expect(await mcp.handle({ jsonrpc: '2.0', id: 5, method: 'prompts/list' })).toMatchObject({ result: { prompts: expect.any(Array) } });
 
     // calls without a token are rejected.
-    expect(await mcp.handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'double', arguments: { n: 2 } } })).toMatchObject({ error: { code: -32001 } });
+    expect(await mcp.handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'double', arguments: { n: 2 } } })).toMatchObject({
+      error: { code: -32001 },
+    });
     expect(await mcp.handle({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'bashirweb://x' } })).toMatchObject({ error: { code: -32001 } });
     expect(await mcp.handle({ jsonrpc: '2.0', id: 8, method: 'prompts/get', params: { name: 'p' } })).toMatchObject({ error: { code: -32001 } });
 
     // calls with the wrong token are rejected.
-    expect(await mcp.handle({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'double', arguments: { n: 2 }, authToken: 'wrong' } })).toMatchObject({ error: { code: -32001 } });
+    expect(
+      await mcp.handle({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'double', arguments: { n: 2 }, authToken: 'wrong' } }),
+    ).toMatchObject({ error: { code: -32001 } });
 
     // calls with the correct token succeed.
     const call = await mcp.handle({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'double', arguments: { n: 2 }, authToken: 'secret' } });

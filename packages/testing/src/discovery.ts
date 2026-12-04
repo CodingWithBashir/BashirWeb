@@ -100,11 +100,7 @@ export function projectForFile(file: DiscoveredFile, projects: TestProjectConfig
 }
 
 /** Resolves the set of projects to run, from `test.projects` and CLI selection. */
-export function resolveProjects(
-  projects: TestProjectConfig[],
-  selection: string | string[] | undefined,
-  fallback: string,
-): TestProjectConfig[] {
+export function resolveProjects(projects: TestProjectConfig[], selection: string | string[] | undefined, fallback: string): TestProjectConfig[] {
   if (!projects.length) return [{ name: fallback }];
   if (!selection) return projects;
   const names = Array.isArray(selection) ? selection : [selection];

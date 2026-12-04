@@ -66,13 +66,13 @@ Each row maps a Playwright member to its BashirWeb story. For example, a Playwri
 - **`limitations`**: anything that differs — a narrower input set, a missing edge case, or a behavioural difference.
 - **`test`**: the integration test file and case that verifies it. If this is empty, the row cannot be `V`.
 
-Reading the `limitations` column is especially important: a `V` row means the *tested* behaviour works, but the limitations field tells you where the implementation stops. A row can be `V` and still have limitations — "verified" means the tested path works, not that every possible input is covered.
+Reading the `limitations` column is especially important: a `V` row means the _tested_ behaviour works, but the limitations field tells you where the implementation stops. A row can be `V` and still have limitations — "verified" means the tested path works, not that every possible input is covered.
 
 **A concrete example.** Imagine a Playwright method like `page.click(selector)`. Its row would read roughly as:
 
 - **`equivalent`**: `page.smart.click(description)` for human-described targets, or `page.click(selector)` for raw selectors — both routed through the policy-checked interaction layer.
 - **`remote`**: `true` (clicks are available through the remote SDK).
-- **`limitations`**: the smart variant ranks candidates and refuses to guess under ambiguity (raising `AmbiguousElementError`), which is *stricter* than raw Playwright; consequential clicks are held behind the approval gate.
+- **`limitations`**: the smart variant ranks candidates and refuses to guess under ambiguity (raising `AmbiguousElementError`), which is _stricter_ than raw Playwright; consequential clicks are held behind the approval gate.
 - **`test`**: `tests/integration/browser.test.ts` — "clicks, fills, selects and checks with CSS selectors" (and the smart-interaction cases).
 
 This row tells you three things at once: what BashirWeb provides, whether it works remotely, and exactly where its behaviour deliberately diverges from Playwright for safety. The divergence is intentional, not a gap.
@@ -111,4 +111,4 @@ This is the same discipline applied to the rest of BashirWeb: deterministic, aud
 
 ## Behavioural parity scenarios
 
-Behavioural scenarios that run the same steps through **raw Playwright** and through the **BashirWeb local, remote and agent APIs** will be added here as the compatibility coverage lands. These scenario tests go beyond the per-member map: they run an identical interaction end-to-end through each API surface and assert the same outcome, proving that BashirWeb is not just API-compatible but *behaviourally* compatible.
+Behavioural scenarios that run the same steps through **raw Playwright** and through the **BashirWeb local, remote and agent APIs** will be added here as the compatibility coverage lands. These scenario tests go beyond the per-member map: they run an identical interaction end-to-end through each API surface and assert the same outcome, proving that BashirWeb is not just API-compatible but _behaviourally_ compatible.

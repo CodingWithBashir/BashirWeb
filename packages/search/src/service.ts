@@ -147,27 +147,27 @@ export function bestPassage(doc: ExtractedDocument, query: string, max = 240): s
  * output is safe to render. Returns the original text when no term matches.
  */
 export function highlightText(text: string, terms: string[]): string {
-  const escaped = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if (!terms.length) return escaped;
   let out = escaped;
   for (const raw of terms) {
     const term = raw.toLowerCase();
     if (!term) continue;
     const lower = out.toLowerCase();
-    let result = "";
+    let result = '';
     let i = 0;
     while (i < lower.length) {
       const at = lower.indexOf(term, i);
-      if (at === -1) { result += out.slice(i); break; }
+      if (at === -1) {
+        result += out.slice(i);
+        break;
+      }
       const before = out.slice(i, at);
       const prev = at > 0 ? lower.charCodeAt(at - 1) : 0;
       const next = at + term.length < lower.length ? lower.charCodeAt(at + term.length) : 0;
       const wordChar = (ch: number): boolean => (ch >= 48 && ch <= 57) || (ch >= 97 && ch <= 122);
       if (!wordChar(prev) && !wordChar(next)) {
-        result += before + "<mark>" + out.slice(at, at + term.length) + "</mark>";
+        result += before + '<mark>' + out.slice(at, at + term.length) + '</mark>';
         i = at + term.length;
       } else {
         result += before + out.slice(at, at + 1);
@@ -457,7 +457,10 @@ export class SearchService {
    */
   suggest(prefix: string, limit = 8): string[] {
     const p = prefix.trim().toLowerCase();
-    const rows = this.db.prepare('SELECT query, created_at FROM search_history ORDER BY id DESC LIMIT 200').all() as Array<{ query: string; created_at: string }>;
+    const rows = this.db.prepare('SELECT query, created_at FROM search_history ORDER BY id DESC LIMIT 200').all() as Array<{
+      query: string;
+      created_at: string;
+    }>;
     const seen = new Set<string>();
     const out: string[] = [];
     for (const r of rows) {
@@ -473,7 +476,12 @@ export class SearchService {
 
   /** Recent search history (most recent first). */
   searchHistory(limit = 20): Array<{ query: string; mode: string; resultCount: number; createdAt: string }> {
-    const rows = this.db.prepare('SELECT query, mode, result_count, created_at FROM search_history ORDER BY id DESC LIMIT ?').all(limit) as Array<{ query: string; mode: string; result_count: number; created_at: string }>;
+    const rows = this.db.prepare('SELECT query, mode, result_count, created_at FROM search_history ORDER BY id DESC LIMIT ?').all(limit) as Array<{
+      query: string;
+      mode: string;
+      result_count: number;
+      created_at: string;
+    }>;
     return rows.map((r) => ({ query: r.query, mode: r.mode, resultCount: r.result_count, createdAt: r.created_at }));
   }
 

@@ -30,31 +30,13 @@ export type { BrowserFixtureOptions } from './browser-fixtures.js';
 export { runTests } from './runner.js';
 export type { RunTestsOptions } from './runner.js';
 
-export {
-  resolveTestConfig,
-  resolveFromBase,
-  TEST_DEFAULTS,
-} from './config.js';
+export { resolveTestConfig, resolveFromBase, TEST_DEFAULTS } from './config.js';
 export type { ResolveTestConfigOptions } from './config.js';
 
-export {
-  discoverFiles,
-  projectForFile,
-  resolveProjects,
-  projectRoot,
-  fileToUrl,
-} from './discovery.js';
+export { discoverFiles, projectForFile, resolveProjects, projectRoot, fileToUrl } from './discovery.js';
 export type { DiscoveredFile } from './discovery.js';
 
-export {
-  createReporters,
-  ListReporter,
-  DotReporter,
-  JsonReporter,
-  HtmlReporter,
-  JUnitReporter,
-  TerminalReporter,
-} from './reporters/index.js';
+export { createReporters, ListReporter, DotReporter, JsonReporter, HtmlReporter, JUnitReporter, TerminalReporter } from './reporters/index.js';
 export type { Reporter, ReporterContext } from './reporters/index.js';
 
 export type {
