@@ -1,5 +1,5 @@
 import type { BashirWebConfig, EventBus, Logger } from '@bashirweb/core';
-import type { ApprovalManager, NetworkPolicy } from '@bashirweb/security';
+import type { ApprovalManager, NetworkPolicy, SecurityPolicyEngine } from '@bashirweb/security';
 import type { LocatorMemory, RecoveryEngine } from './smart/recovery.js';
 import type { ApiCookieJar, ApiRequest } from './api-request.js';
 import type { ArtifactManager } from './artifacts.js';
@@ -23,6 +23,8 @@ export interface BrowserServices {
   events: EventBus;
   logger: Logger;
   approvals: ApprovalManager;
+  /** Security policy engine for consequential-action classification (hint, per-site rules, localisations). */
+  policyEngine: SecurityPolicyEngine;
   recovery: RecoveryEngine;
   memory: LocatorMemory;
   /** Network policy used for navigation pre-checks. Null disables checks (not recommended). */

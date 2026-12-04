@@ -10,7 +10,15 @@ import {
   type BrowserSession,
 } from '@bashirweb/browser';
 import { SearchService, type PageRenderer } from '@bashirweb/search';
-import { ApprovalManager, networkPolicyFromConfig, type ApprovalHandler, type NetworkPolicy } from '@bashirweb/security';
+import {
+  ApprovalManager,
+  SecurityPolicyEngine,
+  DEFAULT_LOCALIZATIONS,
+  networkPolicyFromConfig,
+  type ApprovalHandler,
+  type ConsequentialCategory,
+  type NetworkPolicy,
+} from '@bashirweb/security';
 import { ensureDataDir, type DataDirLayout } from '@bashirweb/storage';
 import { WorkflowEngine, type RunOptions, type WorkflowDefinition, type WorkflowRun, type ResumeOptions } from '@bashirweb/workflow';
 import { BrowserWorkflowHost } from './workflow-host.js';
@@ -34,6 +42,7 @@ export class LocalRuntime {
   readonly logger: Logger;
   readonly approvals: ApprovalManager;
   readonly policy: NetworkPolicy;
+  readonly policyEngine: SecurityPolicyEngine;
   readonly services: BrowserServices;
   readonly browsers: BrowserManager;
   readonly sessions: SessionManager;
@@ -50,12 +59,24 @@ export class LocalRuntime {
       new Logger('bashirweb', { level: this.config.logging.level, sink: this.config.logging.format === 'json' ? jsonStderrSink : prettyStderrSink });
     this.approvals = new ApprovalManager(this.config.security.approval.mode, options.approvalHandler);
     this.policy = networkPolicyFromConfig(this.config, { hosted: options.hosted ?? false });
+    this.policyEngine = new SecurityPolicyEngine({
+      sites: this.config.security.approval.sites.map((site) => ({
+        match: site.match,
+        categories: site.categories as ConsequentialCategory[] | undefined,
+        patterns: site.patterns?.map((p) => ({ category: p.category as ConsequentialCategory, patterns: p.patterns.map((pat) => new RegExp(pat, 'i')) })),
+        note: site.note,
+      })),
+      localizations: this.config.security.approval.localizations
+        ? DEFAULT_LOCALIZATIONS.filter((l) => this.config.security.approval.localizations!.includes(l.locale))
+        : DEFAULT_LOCALIZATIONS,
+    });
     this.paths = ensureDataDir(this.config.runtime.dataDir);
     this.services = {
       config: this.config,
       events: this.events,
       logger: this.logger,
       approvals: this.approvals,
+      policyEngine: this.policyEngine,
       recovery: new RecoveryEngine(this.config.recovery),
       memory: new LocatorMemory(),
       policy: this.policy,

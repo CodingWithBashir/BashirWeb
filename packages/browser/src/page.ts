@@ -12,7 +12,7 @@ import {
   toBashirWebError,
 } from '@bashirweb/core';
 import { extractDocument, type ExtractedDocument, type ExtractOptions } from '@bashirweb/extraction';
-import { checkDownload, classifyAction, sanitizeFilename, validateUploadPath } from '@bashirweb/security';
+import { checkDownload, sanitizeFilename, validateUploadPath } from '@bashirweb/security';
 import type {
   AriaSnapshotOptions,
   ClockAdapter,
@@ -921,13 +921,18 @@ export class BashirPage {
             .join(' ')
         : '';
       const labels = h.labels ? [...h.labels].map((l) => l.textContent ?? '').join(' ') : '';
+      const hint = el.getAttribute('data-bw-consequential') !== null;
       return {
         name: [el.getAttribute('aria-label'), byId, labels, el.getAttribute('title'), el.getAttribute('alt')].filter(Boolean).join(' '),
         text: (h.innerText || el.textContent || '').slice(0, 300),
         value: h.type === 'submit' || h.type === 'button' ? (h.value ?? '') : '',
+        hint,
       };
     }, null);
-    const cls = classifyAction(d.name, d.text, d.value);
+    const cls = this.services.policyEngine.classify([d.name, d.text, d.value], {
+      url: redactUrl(this.adapter.url()),
+      hint: d.hint,
+    });
     if (!cls.consequential) return;
     await this.services.approvals.require({
       action,
@@ -956,7 +961,7 @@ export class BashirPage {
 
   private async requireIfConsequential(action: string, prefix: string, text: string | null): Promise<void> {
     if (!text) return;
-    const cls = classifyAction(text);
+    const cls = this.services.policyEngine.classify([text], { url: redactUrl(this.adapter.url()) });
     if (!cls.consequential) return;
     await this.services.approvals.require({
       action,

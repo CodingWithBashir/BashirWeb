@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventBus, Logger, type BashirWebConfig } from '@bashirweb/core';
-import { ApprovalManager, networkPolicyFromConfig } from '@bashirweb/security';
+import { ApprovalManager, SecurityPolicyEngine, networkPolicyFromConfig, type ConsequentialCategory } from '@bashirweb/security';
 import { ensureDataDir } from '@bashirweb/storage';
 import {
   ArtifactManager,
@@ -61,6 +61,17 @@ function getHost(config: BashirWebConfig, options: BrowserFixtureOptions): Fixtu
     events,
     logger,
     approvals: new ApprovalManager(config.security.approval.mode),
+    policyEngine: new SecurityPolicyEngine({
+      sites: config.security.approval.sites.map((site) => ({
+        match: site.match,
+        categories: site.categories as ConsequentialCategory[] | undefined,
+        patterns: site.patterns?.map((p) => ({
+          category: p.category as ConsequentialCategory,
+          patterns: p.patterns.map((pat) => new RegExp(pat, 'i')),
+        })),
+        note: site.note,
+      })),
+    }),
     recovery: new RecoveryEngine({
       minConfidence: config.recovery.minConfidence,
       consequentialMinConfidence: config.recovery.consequentialMinConfidence,
@@ -102,15 +113,18 @@ function launchConfig(options: BrowserFixtureOptions): LaunchConfig {
  */
 export function createBrowserFixtures(config: BashirWebConfig, options: BrowserFixtureOptions = {}): FixtureMap {
   return {
-    browser: ['worker', async (_deps: Record<string, unknown>, use: (value: BashirBrowser) => Promise<void>) => {
-      const h = getHost(config, options);
-      const browser: BashirBrowser = await h.manager.launch(launchConfig(options));
-      try {
-        await use(browser);
-      } finally {
-        await browser.close().catch(() => undefined);
-      }
-    }],
+    browser: [
+      'worker',
+      async (_deps: Record<string, unknown>, use: (value: BashirBrowser) => Promise<void>) => {
+        const h = getHost(config, options);
+        const browser: BashirBrowser = await h.manager.launch(launchConfig(options));
+        try {
+          await use(browser);
+        } finally {
+          await browser.close().catch(() => undefined);
+        }
+      },
+    ],
     context: async (deps: Record<string, unknown>, use: (value: BashirContext) => Promise<void>) => {
       const browser = (await deps.browser) as BashirBrowser;
       const h = getHost(config, options);

@@ -189,6 +189,18 @@ describe('smart interaction', () => {
     await page.close();
   });
 
+  it('requires approval for an element with an explicit data-bw-consequential hint', async () => {
+    const page = await open('/forms.html');
+    // "Save draft" is harmless by keyword, but carries the explicit hint.
+    await expect(page.click('#hint-action', { guardConsequential: true })).rejects.toBeInstanceOf(ApprovalRequiredError);
+    expect(await page.textContent('#hint-clicked')).toBe('no');
+    // Granting the destructive category (the hint maps to it) allows the action.
+    env.bw.local.approvals.grant('destructive', 1);
+    await page.click('#hint-action', { guardConsequential: true });
+    expect(await page.textContent('#hint-clicked')).toBe('yes');
+    await page.close();
+  });
+
   it('inspects forms and masks password values', async () => {
     const page = await open('/forms.html');
     await page.fill('#password', 'hunter2');

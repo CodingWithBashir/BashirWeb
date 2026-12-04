@@ -3,6 +3,7 @@ export * from './network-policy.js';
 export * from './egress-proxy.js';
 export * from './paths.js';
 export * from './approval.js';
+export * from './policy.js';
 export * from './untrusted.js';
 
 import type { BashirWebConfig } from '@bashirweb/core';

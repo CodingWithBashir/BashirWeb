@@ -50,12 +50,15 @@
     </section>
     <p id="clicks">0</p>
     <button type="button" id="counter" aria-label="Increment counter">+1</button>
+    <button type="button" id="hint-action" data-bw-consequential="confirm">Save draft</button>
+    <p id="hint-clicked">no</p>
   </main>
   <script>
     let n = 0;
     document.getElementById('counter').addEventListener('click', () => { document.getElementById('clicks').textContent = String(++n); });
     for (const b of document.querySelectorAll('.del')) b.addEventListener('click', () => { document.getElementById('deleted').textContent = b.dataset.item; });
     document.getElementById('order').addEventListener('click', () => { document.getElementById('ordered').textContent = 'yes'; });
+    document.getElementById('hint-action').addEventListener('click', () => { document.getElementById('hint-clicked').textContent = 'yes'; });
   </script>
 </body>
 </html>
