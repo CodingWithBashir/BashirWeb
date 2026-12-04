@@ -63,6 +63,16 @@ Each entry in `search.sources`:
 | `search.sources[].weight`      | Multiplier in hybrid fusion (default 1).                                                            |
 | `search.sources[].minInterval` | Minimum ms between requests to this source.                                                         |
 
+## `mcp`
+
+Configuration for the Model Context Protocol server (`bw.mcp()`).
+
+| Key               | Default | Description                                                                                                  |
+| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `mcp.enabled`     | `true`  | When `false`, the MCP server is disabled.                                                                      |
+| `mcp.authToken`   | none    | Token required for `tools/call`, `resources/read` and `prompts/get`. Clients pass it via `params.authToken`. |
+
+
 ## `crawler`
 
 | Key                      | Default                                                             | Description                                                                                |
@@ -218,6 +228,8 @@ Options for the `bw test` command and the `@bashirweb/testing` runner.
 | `BASHIRWEB_SEARXNG_URL`           | adds a SearXNG source named `searxng`                    |
 | `BASHIRWEB_INDEX_BACKEND`         | `search.indexBackend`                                    |
 | `BASHIRWEB_POSTGRES_URL`          | `search.postgresUrl`                                     |
+| `BASHIRWEB_MCP_ENABLED`           | `mcp.enabled`                                           |
+| `BASHIRWEB_MCP_AUTH_TOKEN`       | `mcp.authToken`                                         |
 | `BASHIRWEB_LOG_LEVEL`             | `logging.level`                                          |
 | `BASHIRWEB_LOG_FORMAT`            | `logging.format`                                         |
 | `BASHIRWEB_APPROVAL_MODE`         | `security.approval.mode`                                 |

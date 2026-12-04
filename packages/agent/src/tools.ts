@@ -174,3 +174,94 @@ export class ToolRegistry {
     }
   }
 }
+
+/** A resource the MCP server exposes to clients (read-only data with a URI). */
+export interface McpResource {
+  uri: string;
+  name: string;
+  description?: string;
+  /** MIME type of the resource content, e.g. "text/markdown". */
+  mimeType?: string;
+}
+
+/** Content of a resource as returned by `resources/read`. */
+export interface ResourceContent {
+  uri: string;
+  mimeType: string;
+  /** Base64-encoded bytes when `binary`, raw text otherwise. */
+  text?: string;
+  /** Set when the content is binary (base64-encoded in `text`). */
+  binary?: boolean;
+}
+
+/** A prompt template the MCP server exposes to clients. */
+export interface McpPrompt {
+  name: string;
+  description?: string;
+  /** Argument names the prompt accepts, in order. */
+  arguments?: Array<{ name: string; description?: string; required?: boolean }>;
+}
+
+/** A rendered prompt message returned by `prompts/get`. */
+export interface PromptMessage {
+  role: 'user' | 'assistant';
+  content: { type: 'text'; text: string };
+}
+
+/**
+ * Registry of MCP resources. Resources are read-only data exposed to MCP
+ * clients by URI. The server resolves a URI to its content on demand.
+ */
+export class ResourceRegistry {
+  private readonly resources = new Map<string, { resource: McpResource; read: () => ResourceContent | Promise<ResourceContent> }>();
+
+  register(resource: McpResource, read: () => ResourceContent | Promise<ResourceContent>): this {
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s]+$/.test(resource.uri)) throw new ValidationError(`Invalid resource URI: ${resource.uri}`);
+    if (this.resources.has(resource.uri)) throw new ValidationError(`Resource already registered: ${resource.uri}`);
+    this.resources.set(resource.uri, { resource, read });
+    return this;
+  }
+
+  get(uri: string): McpResource | undefined {
+    return this.resources.get(uri)?.resource;
+  }
+
+  list(): McpResource[] {
+    return [...this.resources.values()].map((r) => r.resource);
+  }
+
+  async read(uri: string): Promise<ResourceContent | null> {
+    const entry = this.resources.get(uri);
+    if (!entry) return null;
+    return entry.read();
+  }
+}
+
+/**
+ * Registry of MCP prompt templates. Prompts are reusable message templates
+ * that clients can invoke by name with arguments.
+ */
+export class PromptRegistry {
+  private readonly prompts = new Map<string, { prompt: McpPrompt; render: (args: Record<string, string>) => PromptMessage[] | Promise<PromptMessage[]> }>();
+
+  register(prompt: McpPrompt, render: (args: Record<string, string>) => PromptMessage[] | Promise<PromptMessage[]>): this {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(prompt.name)) throw new ValidationError(`Invalid prompt name: ${prompt.name}`);
+    if (this.prompts.has(prompt.name)) throw new ValidationError(`Prompt already registered: ${prompt.name}`);
+    this.prompts.set(prompt.name, { prompt, render });
+    return this;
+  }
+
+  get(name: string): McpPrompt | undefined {
+    return this.prompts.get(name)?.prompt;
+  }
+
+  list(): McpPrompt[] {
+    return [...this.prompts.values()].map((p) => p.prompt);
+  }
+
+  async getPrompt(name: string, args: Record<string, string> = {}): Promise<PromptMessage[] | null> {
+    const entry = this.prompts.get(name);
+    if (!entry) return null;
+    return entry.render(args);
+  }
+}

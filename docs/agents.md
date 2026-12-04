@@ -90,9 +90,40 @@ Client configuration (Claude Desktop, Cursor, VS Code and other MCP clients):
 }
 ```
 
-Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05` are supported. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/initialized` and `notifications/cancelled` (which aborts an in-flight call). Tool failures are returned as `isError: true` results with the structured error as JSON text. Screenshots are returned as MCP image content.
+Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05` are supported. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`, `notifications/initialized` and `notifications/cancelled` (which aborts an in-flight call). Tool failures are returned as `isError: true` results with the structured error as JSON text. Screenshots are returned as MCP image content.
 
-Programmatic use: `await bw.mcp().serve()`, or `new McpServer(registry).serve(input, output)` with any streams.
+### Resources and prompts
+
+Beyond tools, the MCP server exposes **resources** (read-only data by URI) and **prompts** (reusable message templates). Built-in resources:
+
+- `bashirweb://version` — version and runtime mode (`text/markdown`)
+- `bashirweb://health` — health status and runtime checks (`text/markdown`)
+- `bashirweb://index/stats` — search index statistics (`application/json`)
+
+Built-in prompts:
+
+- `summarize` — takes `topic`, produces a summarisation request
+- `compare` — takes `a` and `b`, produces a comparison request
+
+Register custom ones programmatically with `ResourceRegistry` and `PromptRegistry`:
+
+```ts nocheck
+const resources = new ResourceRegistry()
+  .register({ uri: 'myapp://config', name: 'config', mimeType: 'application/json' }, () => ({
+    uri: 'myapp://config', mimeType: 'application/json', text: JSON.stringify(myConfig),
+  }));
+const prompts = new PromptRegistry()
+  .register({ name: 'review', description: 'Review a page' }, (args) => [
+    { role: 'user', content: { type: 'text', text: `Review ${args.page}` } },
+  ]);
+const mcp = new McpServer(registry, { resources, prompts });
+```
+
+### Auth
+
+Set `mcp.authToken` (or `BASHIRWEB_MCP_AUTH_TOKEN`) to require a token. When set, `tools/call`, `resources/read` and `prompts/get` reject requests that don't pass `params.authToken` matching the token. `initialize`, `ping` and the list methods (`tools/list`, `resources/list`, `prompts/list`) are not gated, as they reveal only metadata. When the token is omitted, all methods are permitted (the default).
+
+Programmatic use: `await bw.mcp().serve()`, or `new McpServer(registry, { resources, prompts, authToken }).serve(input, output)` with any streams.
 
 Content returned by the tools comes from arbitrary web pages and is **untrusted**. MCP clients should treat it as data. `detectPromptInjection(text)` from `bashirweb` flags common injection phrasing if you post-process content yourself, and `wrapUntrusted(text, source)` adds a delimiter and notice.
 

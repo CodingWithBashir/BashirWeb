@@ -1,7 +1,11 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { VERSION } from '@bashirweb/core';
-import type { ToolRegistry } from './tools.js';
+import type {
+  ResourceRegistry,
+  PromptRegistry,
+  ToolRegistry,
+} from './tools.js';
 
 /** MCP protocol revisions this server understands (newest first). */
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -15,18 +19,51 @@ interface JsonRpcRequest {
 
 type JsonRpcResponse = { jsonrpc: '2.0'; id: string | number | null } & ({ result: unknown } | { error: { code: number; message: string; data?: unknown } });
 
+/** Options for constructing an {@link McpServer}. */
+export interface McpServerOptions {
+  name?: string;
+  version?: string;
+  instructions?: string;
+  /** Resource registry (optional). */
+  resources?: ResourceRegistry;
+  /** Prompt registry (optional). */
+  prompts?: PromptRegistry;
+  /**
+   * Auth token required for `tools/call`, `resources/read` and `prompts/get`.
+   * When set, clients must pass it via `params.authToken`. When omitted, all
+   * methods are permitted (the default, matching the pre-auth behaviour).
+   */
+  authToken?: string;
+}
+
 /**
- * Minimal Model Context Protocol server (JSON-RPC 2.0, newline-delimited stdio transport) exposing a {@link ToolRegistry}.
- * Implements `initialize`, `ping`, `tools/list` and `tools/call`.
+ * Minimal Model Context Protocol server (JSON-RPC 2.0, newline-delimited stdio transport)
+ * exposing a {@link ToolRegistry}, and optionally a {@link ResourceRegistry} and
+ * {@link PromptRegistry}. Implements `initialize`, `ping`, `tools/list`, `tools/call`,
+ * `resources/list`, `resources/read`, `prompts/list` and `prompts/get`.
  */
 export class McpServer {
   private initialized = false;
   private readonly inflight = new Map<string | number, AbortController>();
+  private readonly resources?: ResourceRegistry;
+  private readonly prompts?: PromptRegistry;
+  private readonly authToken?: string;
 
   constructor(
     private readonly registry: ToolRegistry,
-    private readonly info: { name?: string; version?: string; instructions?: string } = {},
-  ) {}
+    private readonly info: McpServerOptions = {},
+  ) {
+    this.resources = info.resources;
+    this.prompts = info.prompts;
+    this.authToken = info.authToken;
+  }
+
+  /** Returns true when the request carries a valid auth token (or auth is disabled). */
+  private authorized(req: JsonRpcRequest): boolean {
+    if (!this.authToken) return true;
+    const token = req.params?.['authToken'];
+    return typeof token === 'string' && token === this.authToken;
+  }
 
   /** Handles one decoded JSON-RPC message; returns the response (or null for notifications). */
   async handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -43,9 +80,12 @@ export class McpServer {
         const requested = String(req.params?.['protocolVersion'] ?? '');
         const protocolVersion = (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested) ? requested : MCP_PROTOCOL_VERSIONS[0];
         this.initialized = true;
+        const capabilities: Record<string, unknown> = { tools: { listChanged: false } };
+        if (this.resources) capabilities.resources = { listChanged: false };
+        if (this.prompts) capabilities.prompts = { listChanged: false };
         return ok({
           protocolVersion,
-          capabilities: { tools: { listChanged: false } },
+          capabilities,
           serverInfo: { name: this.info.name ?? 'bashirweb', version: this.info.version ?? VERSION },
           ...(this.info.instructions ? { instructions: this.info.instructions } : {}),
         });
@@ -63,6 +103,7 @@ export class McpServer {
         return ok({ tools: this.registry.list() });
       case 'tools/call': {
         if (!this.initialized) return fail(-32002, 'Server not initialized');
+        if (!this.authorized(req)) return fail(-32001, 'Unauthorized: missing or invalid auth token');
         const name = req.params?.['name'];
         if (typeof name !== 'string') return fail(-32602, 'Missing tool name');
         if (!this.registry.get(name)) return fail(-32602, `Unknown tool: ${name}`);
@@ -76,6 +117,37 @@ export class McpServer {
         } finally {
           if (id !== null) this.inflight.delete(id);
         }
+      }
+      case 'resources/list': {
+        if (!this.initialized) return fail(-32002, 'Server not initialized');
+        if (!this.resources) return fail(-32601, 'Method not found: resources/list');
+        return ok({ resources: this.resources.list() });
+      }
+      case 'resources/read': {
+        if (!this.initialized) return fail(-32002, 'Server not initialized');
+        if (!this.authorized(req)) return fail(-32001, 'Unauthorized: missing or invalid auth token');
+        if (!this.resources) return fail(-32601, 'Method not found: resources/read');
+        const uri = req.params?.['uri'];
+        if (typeof uri !== 'string') return fail(-32602, 'Missing resource uri');
+        const content = await this.resources.read(uri);
+        if (!content) return fail(-32602, `Unknown resource: ${uri}`);
+        return ok({ contents: [content] });
+      }
+      case 'prompts/list': {
+        if (!this.initialized) return fail(-32002, 'Server not initialized');
+        if (!this.prompts) return fail(-32601, 'Method not found: prompts/list');
+        return ok({ prompts: this.prompts.list() });
+      }
+      case 'prompts/get': {
+        if (!this.initialized) return fail(-32002, 'Server not initialized');
+        if (!this.authorized(req)) return fail(-32001, 'Unauthorized: missing or invalid auth token');
+        if (!this.prompts) return fail(-32601, 'Method not found: prompts/get');
+        const name = req.params?.['name'];
+        if (typeof name !== 'string') return fail(-32602, 'Missing prompt name');
+        const args = (req.params?.['arguments'] as Record<string, string> | undefined) ?? {};
+        const messages = await this.prompts.getPrompt(name, args);
+        if (!messages) return fail(-32602, `Unknown prompt: ${name}`);
+        return ok({ messages });
       }
       default:
         if (req.method.startsWith('notifications/')) return null;

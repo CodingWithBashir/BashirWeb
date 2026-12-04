@@ -48,6 +48,11 @@ export const configSchema = s.object({
     indexBackend: s.enum(['sqlite', 'postgres'] as const),
     postgresUrl: s.optional(s.string({ min: 1 })),
   }),
+  mcp: s.object({
+    enabled: s.boolean(),
+    /** When set, MCP clients must pass this token via `params.authToken` for tools/call, resources/read and prompts/get. */
+    authToken: s.optional(s.string({ min: 1 })),
+  }),
   crawler: s.object({
     enabled: s.boolean(),
     maxDepth: s.int({ min: 0, max: 50 }),
@@ -198,6 +203,7 @@ export function defaultConfig(): BashirWebConfig {
       testIdAttribute: 'data-testid',
     },
     search: { enabled: true, mode: 'hybrid', defaultLimit: 10, cacheTtl: 3600_000, sources: [], indexBackend: 'sqlite' },
+    mcp: { enabled: true, authToken: undefined },
     crawler: {
       enabled: true,
       maxDepth: 3,
@@ -343,6 +349,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): BashirWebUs
   if (env.BASHIRWEB_SEARCH_MODE) set('search', 'mode', env.BASHIRWEB_SEARCH_MODE);
   if (env.BASHIRWEB_INDEX_BACKEND) set('search', 'indexBackend', env.BASHIRWEB_INDEX_BACKEND);
   if (env.BASHIRWEB_POSTGRES_URL) set('search', 'postgresUrl', env.BASHIRWEB_POSTGRES_URL);
+  if (env.BASHIRWEB_MCP_ENABLED) set('mcp', 'enabled', parseBool('BASHIRWEB_MCP_ENABLED', env.BASHIRWEB_MCP_ENABLED));
+  if (env.BASHIRWEB_MCP_AUTH_TOKEN) set('mcp', 'authToken', env.BASHIRWEB_MCP_AUTH_TOKEN);
   if (env.BASHIRWEB_SEARXNG_URL) {
     set('search', 'sources', [{ type: 'searxng', name: 'searxng', url: env.BASHIRWEB_SEARXNG_URL, enabled: true }]);
   }
