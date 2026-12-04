@@ -67,11 +67,10 @@ Each entry in `search.sources`:
 
 Configuration for the Model Context Protocol server (`bw.mcp()`).
 
-| Key               | Default | Description                                                                                                  |
-| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
-| `mcp.enabled`     | `true`  | When `false`, the MCP server is disabled.                                                                      |
-| `mcp.authToken`   | none    | Token required for `tools/call`, `resources/read` and `prompts/get`. Clients pass it via `params.authToken`. |
-
+| Key             | Default | Description                                                                                                  |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `mcp.enabled`   | `true`  | When `false`, the MCP server is disabled.                                                                    |
+| `mcp.authToken` | none    | Token required for `tools/call`, `resources/read` and `prompts/get`. Clients pass it via `params.authToken`. |
 
 ## `crawler`
 
@@ -108,6 +107,8 @@ Configuration for the Model Context Protocol server (`bw.mcp()`).
 | -------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `security.approval.mode`               | `"deny"`                                                                              | Consequential actions: `"deny"` (throw `ApprovalRequiredError`), `"prompt"` (ask `approvalHandler`) or `"allow"` (not recommended).                                                                                                                                                                                                                    |
 | `security.approval.guardSelectors`     | `false`                                                                               | Guard local `page.locator()` / `getBy*()` actions (click, press Enter, check …) like smart actions: consequential elements need approval. Per call: `{ guardConsequential: true }`.                                                                                                                                                                    |
+| `security.approval.sites`              | `[]`                                                                                  | Declarative per-site rules for the policy engine: `{ match, categories?, patterns?, note? }`. Marks categories or extra keyword patterns consequential on a matching origin.                                                                                                                                                                           |
+| `security.approval.localizations`      | _(all)_                                                                               | Locale codes to enable from the built-in localisation tables (`fr`, `es`, `de`, `zh`, `pt`, `it`, `nl`, `ru`, `ja`, `ko`, `ar`). Omit to enable all.                                                                                                                                                                                                   |
 | `security.downloads.enabled`           | `true`                                                                                | Accept downloads. Files are saved under `dataDir/downloads` with sanitized names.                                                                                                                                                                                                                                                                      |
 | `security.downloads.maxBytes`          | `209715200`                                                                           | Maximum download size.                                                                                                                                                                                                                                                                                                                                 |
 | `security.downloads.blockedExtensions` | `.exe .msi .bat .cmd .scr .ps1 .vbs .jar .com .pif .dll .app .dmg .pkg .deb .rpm .sh` | Extensions that are refused.                                                                                                                                                                                                                                                                                                                           |
@@ -136,12 +137,12 @@ Retention and quotas for files under the data directory (see [Artifacts](browser
 
 ## `sessions`
 
-| Key                    | Default   | Description                                                                                     |
-| ---------------------- | --------- | ----------------------------------------------------------------------------------------------- |
-| `sessions.ttl`         | `0`       | Absolute session lifetime (ms); `0` means no limit.                                             |
-| `sessions.idleTimeout` | `1800000` | Expire sessions idle for this long (ms); `0` disables.                                          |
-| `sessions.persist`     | `true`    | Allow `sessions.save()` to write cookies and localStorage to disk (mode 0600). `false` refuses. |
-| `sessions.persistRecords` | `true`  | Automatically persist session metadata (id, name, owner, metadata) so session records survive a restart and can be listed/restored. `false` keeps records in memory only. |
+| Key                       | Default   | Description                                                                                                                                                               |
+| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.ttl`            | `0`       | Absolute session lifetime (ms); `0` means no limit.                                                                                                                       |
+| `sessions.idleTimeout`    | `1800000` | Expire sessions idle for this long (ms); `0` disables.                                                                                                                    |
+| `sessions.persist`        | `true`    | Allow `sessions.save()` to write cookies and localStorage to disk (mode 0600). `false` refuses.                                                                           |
+| `sessions.persistRecords` | `true`    | Automatically persist session metadata (id, name, owner, metadata) so session records survive a restart and can be listed/restored. `false` keeps records in memory only. |
 
 ## `ai` (optional, off by default)
 
@@ -181,69 +182,69 @@ A bearer token for OpenAI-compatible servers is read from `BASHIRWEB_AI_API_KEY`
 
 Options for the `bw test` command and the `@bashirweb/testing` runner.
 
-| Key                       | Default                          | Description                                                                          |
-| -------------------------- | -------------------------------- | ------------------------------------------------------------------------------------ |
-| `test.testDir`             | `"tests"`                        | Directory scanned for test files.                                                    |
-| `test.testMatch`           | `["**/*.test.ts", "**/*.spec.ts"]` | Glob patterns for test files.                                                        |
-| `test.testIgnore`          | `[]`                             | Glob patterns excluded from discovery.                                               |
-| `test.timeout`             | `30000`                          | Per-test timeout (ms).                                                               |
-| `test.expectTimeout`       | `5000`                           | Default `expect` web-matcher timeout (ms).                                           |
-| `test.retries`             | `0`                              | Retries for failed tests.                                                            |
-| `test.workers`             | `1`                              | Worker processes (reserved for future parallel execution).                           |
-| `test.fullyParallel`       | `false`                          | Run all tests in every file in parallel (reserved).                                  |
-| `test.forbidOnly`          | `false`                          | Fail the run when `test.only` is present.                                            |
-| `test.projects`            | `[]`                             | Named projects with their own `testDir`, `testMatch` and `use` overrides.            |
-| `test.browsers`            | `["chromium"]`                   | Engines available to the built-in browser fixtures.                                 |
-| `test.devices`             | `[]`                             | Emulated device names (from `browsers.devices()`) for the browser fixtures.          |
-| `test.outputDir`           | `"test-results"`                 | Directory for reports, traces, screenshots and attachments.                          |
-| `test.reporter`            | `"list"`                         | `"list"` or `"json"`.                                                                |
-| `test.tags`                | `[]`                             | Tags that filter the run when `--tags` is not given.                               |
-| `test.env`                 | `{}`                             | Extra environment variables exposed to tests.                                        |
-| `test.trace`               | `"off"`                          | `"off"`, `"on"` or `"retain-on-failure"`.                                            |
-| `test.screenshot`          | `"only-on-failure"`              | `"off"`, `"on"`, `"only-on-failure"`.                                                |
-| `test.video`               | `"off"`                          | `"off"`, `"on"`, `"retain-on-failure"`.                                              |
-| `test.use`                 | `{}`                             | Fixture overrides applied to every test (e.g. `{ browser: { headless: false } }`).  |
-| `test.baseURL`             | `undefined`                      | Base URL prepended to relative navigation URLs in tests.                           |
-| `test.globalSetup`         | `undefined`                      | Path to a module with a default export run once before the suite.                   |
-| `test.globalTeardown`      | `undefined`                      | Path to a module with a default export run once after the suite.                    |
-| `test.webServer.command`   | `undefined`                      | Command to start before the run (e.g. a dev server).                               |
-| `test.webServer.url`       | `undefined`                      | URL polled until the web server is reachable.                                       |
-| `test.webServer.timeout`   | `60000`                          | Startup timeout for `test.webServer` (ms).                                          |
-| `test.webServer.reuseExistingServer` | `false`                    | Reuse an already-running server instead of starting a new one.                      |
-| `test.webServer.cwd`       | `baseDir`                        | Working directory for `test.webServer.command`.                                      |
-| `test.storageState`        | `undefined`                      | Storage state (object or path) restored into every browser context.                 |
+| Key                                  | Default                            | Description                                                                        |
+| ------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `test.testDir`                       | `"tests"`                          | Directory scanned for test files.                                                  |
+| `test.testMatch`                     | `["**/*.test.ts", "**/*.spec.ts"]` | Glob patterns for test files.                                                      |
+| `test.testIgnore`                    | `[]`                               | Glob patterns excluded from discovery.                                             |
+| `test.timeout`                       | `30000`                            | Per-test timeout (ms).                                                             |
+| `test.expectTimeout`                 | `5000`                             | Default `expect` web-matcher timeout (ms).                                         |
+| `test.retries`                       | `0`                                | Retries for failed tests.                                                          |
+| `test.workers`                       | `1`                                | Worker processes (reserved for future parallel execution).                         |
+| `test.fullyParallel`                 | `false`                            | Run all tests in every file in parallel (reserved).                                |
+| `test.forbidOnly`                    | `false`                            | Fail the run when `test.only` is present.                                          |
+| `test.projects`                      | `[]`                               | Named projects with their own `testDir`, `testMatch` and `use` overrides.          |
+| `test.browsers`                      | `["chromium"]`                     | Engines available to the built-in browser fixtures.                                |
+| `test.devices`                       | `[]`                               | Emulated device names (from `browsers.devices()`) for the browser fixtures.        |
+| `test.outputDir`                     | `"test-results"`                   | Directory for reports, traces, screenshots and attachments.                        |
+| `test.reporter`                      | `"list"`                           | `"list"` or `"json"`.                                                              |
+| `test.tags`                          | `[]`                               | Tags that filter the run when `--tags` is not given.                               |
+| `test.env`                           | `{}`                               | Extra environment variables exposed to tests.                                      |
+| `test.trace`                         | `"off"`                            | `"off"`, `"on"` or `"retain-on-failure"`.                                          |
+| `test.screenshot`                    | `"only-on-failure"`                | `"off"`, `"on"`, `"only-on-failure"`.                                              |
+| `test.video`                         | `"off"`                            | `"off"`, `"on"`, `"retain-on-failure"`.                                            |
+| `test.use`                           | `{}`                               | Fixture overrides applied to every test (e.g. `{ browser: { headless: false } }`). |
+| `test.baseURL`                       | `undefined`                        | Base URL prepended to relative navigation URLs in tests.                           |
+| `test.globalSetup`                   | `undefined`                        | Path to a module with a default export run once before the suite.                  |
+| `test.globalTeardown`                | `undefined`                        | Path to a module with a default export run once after the suite.                   |
+| `test.webServer.command`             | `undefined`                        | Command to start before the run (e.g. a dev server).                               |
+| `test.webServer.url`                 | `undefined`                        | URL polled until the web server is reachable.                                      |
+| `test.webServer.timeout`             | `60000`                            | Startup timeout for `test.webServer` (ms).                                         |
+| `test.webServer.reuseExistingServer` | `false`                            | Reuse an already-running server instead of starting a new one.                     |
+| `test.webServer.cwd`                 | `baseDir`                          | Working directory for `test.webServer.command`.                                    |
+| `test.storageState`                  | `undefined`                        | Storage state (object or path) restored into every browser context.                |
 
 ## Environment variables
 
-| Variable                          | Maps to                                                  |
-| --------------------------------- | -------------------------------------------------------- |
-| `BASHIRWEB_RUNTIME`               | `runtime.mode`                                           |
-| `BASHIRWEB_ENDPOINT`              | `runtime.endpoint`                                       |
-| `BASHIRWEB_TOKEN`                 | `runtime.token`                                          |
-| `BASHIRWEB_DATA_DIR`              | `runtime.dataDir`                                        |
-| `BASHIRWEB_BROWSER`               | `browser.engine`                                         |
-| `BASHIRWEB_HEADLESS`              | `browser.headless` (`true`/`false`/`1`/`0`)              |
-| `BASHIRWEB_CHROMIUM_PATH`         | `browser.executablePath`                                 |
-| `BASHIRWEB_TIMEOUT`               | `browser.timeout`                                        |
-| `BASHIRWEB_SEARCH_MODE`           | `search.mode`                                            |
-| `BASHIRWEB_SEARXNG_URL`           | adds a SearXNG source named `searxng`                    |
-| `BASHIRWEB_INDEX_BACKEND`         | `search.indexBackend`                                    |
-| `BASHIRWEB_POSTGRES_URL`          | `search.postgresUrl`                                     |
-| `BASHIRWEB_MCP_ENABLED`           | `mcp.enabled`                                           |
-| `BASHIRWEB_MCP_AUTH_TOKEN`       | `mcp.authToken`                                         |
-| `BASHIRWEB_LOG_LEVEL`             | `logging.level`                                          |
-| `BASHIRWEB_LOG_FORMAT`            | `logging.format`                                         |
-| `BASHIRWEB_APPROVAL_MODE`         | `security.approval.mode`                                 |
-| `BASHIRWEB_ALLOW_PRIVATE_NETWORK` | `network.allowPrivateNetwork`                            |
-| `BASHIRWEB_ALLOWED_HOSTS`         | `network.allowedHosts` (comma-separated)                 |
-| `BASHIRWEB_BLOCKED_HOSTS`         | `network.blockedHosts` (comma-separated)                 |
-| `BASHIRWEB_SERVER_HOST`           | `server.host`                                            |
-| `BASHIRWEB_SERVER_PORT`           | `server.port`                                            |
-| `BASHIRWEB_SERVER_TOKENS`         | `server.tokens` (comma-separated)                        |
-| `BASHIRWEB_WORKER_CONCURRENCY`    | `server.workerConcurrency`                               |
-| `BASHIRWEB_AI_ENABLED`            | `ai.enabled`                                             |
-| `BASHIRWEB_AI_PROVIDER`           | `ai.provider`                                            |
-| `BASHIRWEB_AI_ENDPOINT`           | `ai.endpoint`                                            |
-| `BASHIRWEB_AI_MODEL`              | `ai.model`                                               |
-| `BASHIRWEB_SESSIONS_PERSIST_RECORDS` | `sessions.persistRecords`                              |
-| `BASHIRWEB_AI_API_KEY`            | bearer token for `bw.ai` (not part of the config object) |
+| Variable                             | Maps to                                                  |
+| ------------------------------------ | -------------------------------------------------------- |
+| `BASHIRWEB_RUNTIME`                  | `runtime.mode`                                           |
+| `BASHIRWEB_ENDPOINT`                 | `runtime.endpoint`                                       |
+| `BASHIRWEB_TOKEN`                    | `runtime.token`                                          |
+| `BASHIRWEB_DATA_DIR`                 | `runtime.dataDir`                                        |
+| `BASHIRWEB_BROWSER`                  | `browser.engine`                                         |
+| `BASHIRWEB_HEADLESS`                 | `browser.headless` (`true`/`false`/`1`/`0`)              |
+| `BASHIRWEB_CHROMIUM_PATH`            | `browser.executablePath`                                 |
+| `BASHIRWEB_TIMEOUT`                  | `browser.timeout`                                        |
+| `BASHIRWEB_SEARCH_MODE`              | `search.mode`                                            |
+| `BASHIRWEB_SEARXNG_URL`              | adds a SearXNG source named `searxng`                    |
+| `BASHIRWEB_INDEX_BACKEND`            | `search.indexBackend`                                    |
+| `BASHIRWEB_POSTGRES_URL`             | `search.postgresUrl`                                     |
+| `BASHIRWEB_MCP_ENABLED`              | `mcp.enabled`                                            |
+| `BASHIRWEB_MCP_AUTH_TOKEN`           | `mcp.authToken`                                          |
+| `BASHIRWEB_LOG_LEVEL`                | `logging.level`                                          |
+| `BASHIRWEB_LOG_FORMAT`               | `logging.format`                                         |
+| `BASHIRWEB_APPROVAL_MODE`            | `security.approval.mode`                                 |
+| `BASHIRWEB_ALLOW_PRIVATE_NETWORK`    | `network.allowPrivateNetwork`                            |
+| `BASHIRWEB_ALLOWED_HOSTS`            | `network.allowedHosts` (comma-separated)                 |
+| `BASHIRWEB_BLOCKED_HOSTS`            | `network.blockedHosts` (comma-separated)                 |
+| `BASHIRWEB_SERVER_HOST`              | `server.host`                                            |
+| `BASHIRWEB_SERVER_PORT`              | `server.port`                                            |
+| `BASHIRWEB_SERVER_TOKENS`            | `server.tokens` (comma-separated)                        |
+| `BASHIRWEB_WORKER_CONCURRENCY`       | `server.workerConcurrency`                               |
+| `BASHIRWEB_AI_ENABLED`               | `ai.enabled`                                             |
+| `BASHIRWEB_AI_PROVIDER`              | `ai.provider`                                            |
+| `BASHIRWEB_AI_ENDPOINT`              | `ai.endpoint`                                            |
+| `BASHIRWEB_AI_MODEL`                 | `ai.model`                                               |
+| `BASHIRWEB_SESSIONS_PERSIST_RECORDS` | `sessions.persistRecords`                                |
+| `BASHIRWEB_AI_API_KEY`               | bearer token for `bw.ai` (not part of the config object) |

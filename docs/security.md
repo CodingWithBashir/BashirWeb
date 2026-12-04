@@ -43,6 +43,29 @@ Before an interaction runs, its target (accessible name, text, and form context)
 | `authentication-change` | change password, disable 2FA                                                               |
 | `form-submission`       | submit, confirm, sign up, register, I agree; Enter in a form; `fillForm({ submit: true })` |
 
+### Policy engine
+
+Classification is performed by a unified `SecurityPolicyEngine` that combines four sources, in priority order:
+
+1. **Explicit hint.** An element carrying the `data-bw-consequential` attribute is always treated as consequential, regardless of its text. Add `data-bw-consequential` (optionally with a value) to mark a control that keyword matching would miss — icon-only buttons, non-English labels, or site-specific actions.
+2. **Per-site rules.** Declarative rules in `security.approval.sites` match the page URL and mark categories (or extra keyword patterns) as consequential on that origin. A bare domain also matches its subdomains.
+3. **Localisation tables.** Built-in keyword tables for `fr`, `es`, `de`, `zh`, `pt`, `it`, `nl`, `ru`, `ja`, `ko` and `ar` cover common non-English consequential terms. The locale is matched against the element's `lang`/page context; a regional tag falls back to its base language (`fr-CA` → `fr`). Enable a subset with `security.approval.localizations`.
+4. **Default English keywords.** The table above.
+
+The engine merges all matching categories and reasons, so a hint, a site rule and a localised keyword can all contribute to one classification.
+
+```jsonc
+// Example per-site rule: mark purchase actions consequential on a shop origin.
+{
+  "security": {
+    "approval": {
+      "sites": [{ "match": "shop.example.com", "categories": ["purchase"], "note": "checkout flow" }],
+      "localizations": ["fr", "es", "de"],
+    },
+  },
+}
+```
+
 Consequential actions go through the `ApprovalManager`. The mode is set with `security.approval.mode`:
 
 - `deny` (default): refused with `ApprovalRequiredError`, and the page is untouched.
