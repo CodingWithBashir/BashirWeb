@@ -128,6 +128,7 @@ The full per-member matrix is in section 8.
 | Network policy (SSRF, private ranges, egress proxy, per-hop redirects) | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, CN, PF |
 | Approval gate | IMPLEMENTED_AND_VERIFIED | `tests/unit/security.test.ts`, BR, WF, SV, MCP (keyword-based, see R8) |
 | Storage state, cookies, sessions save/restore, TTL | IMPLEMENTED_AND_VERIFIED | BR, CN, PF |
+| Credential-based login (human-in-the-loop CAPTCHA) | IMPLEMENTED_AND_VERIFIED | Phase 10 (v0.10): `bw.login()` fills a login form with credentials the caller authorises, submits it, and waits for the logged-in state. A CAPTCHA detected during the login is handed to the authorised user via `onCaptcha` to solve in the browser; BashirWeb never solves CAPTCHAs automatically. Password is held in memory only and never recorded in traces. Evidence: `tests/integration/login.test.ts` (5 tests). |
 | IndexedDB in storage state | IMPLEMENTED_AND_VERIFIED | Phase 2: `storageState({ indexedDB })`, restored by `newContext({ storageState })` (AB) |
 | Service worker inspection | IMPLEMENTED_AND_VERIFIED | Phase 2: `context.serviceWorkers()`, `serviceworker` event (Chromium only, AB). Always blocked on `connect()`ed browsers (CN). |
 | WebAuthn virtual authenticators | IMPLEMENTED_AND_VERIFIED | Phase 2: `context.credentials` (AB) |
@@ -1126,6 +1127,7 @@ phase-oriented notes above where they described older states.
 ### 9.2 Features completed this audit
 
 - **Crawl pause/resume (v0.9):** `CrawlJob.pause()` / `resume()` / `isPaused` / `waitIfPaused()`; the run loop suspends at page boundaries while paused; `Crawler.persist` exposed for status persistence; `startCrawl()` on the `BashirWeb` facade (local-runtime only). Evidence: `tests/integration/crawl-pause.test.ts`.
+- **Credential-based login with human-in-the-loop CAPTCHA (v0.10):** `bw.login()` (facade) / `loginTo()` (browser package) fills a login form with caller-authorised credentials, submits it, and waits for the logged-in state. A CAPTCHA detected during login is handed to the authorised user via `onCaptcha` to solve in the browser; BashirWeb never solves CAPTCHAs automatically and never evades bot detection. The password is held in memory only and never recorded in BashirWeb's traces. Evidence: `tests/integration/login.test.ts` (5 tests).
 - **Incremental crawling + change detection (v0.9):** `crawl_fingerprints` table stores a SHA-256 content hash per URL; `incremental: true` skips pages whose hash matches the stored fingerprint and reports them as `unchanged` (with a `report.unchanged` counter and `'unchanged'` page outcome). Evidence: `tests/integration/crawl-pause.test.ts` (change-detection describe block).
 
 ### 9.3 Tests executed (exact results)

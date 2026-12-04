@@ -131,6 +131,7 @@ Key capabilities beyond navigation:
 - **Dialogs.** Alert, confirm and prompt handlers are first-class, so auto-dialog pages don't hang.
 - **Network monitoring.** Request/response interception with **header and URL redaction** so credentials never leak into logs or traces.
 - **Storage state.** Save and restore cookies, localStorage and IndexedDB — see the sessions example.
+- **Credential-based login.** `bw.login()` fills a login form with credentials you authorise it to use, submits it, and waits for the logged-in state. If a CAPTCHA challenge appears during your own login, it is handed to you to solve in the browser (human-in-the-loop) and the login continues — BashirWeb never solves CAPTCHAs automatically.
 
 ```ts fragment
 const page = await bw.openPage('https://example.com');
@@ -138,6 +139,25 @@ console.log(await page.title());
 await page.goto('https://example.com/next'); // redirect-tracked, SPA-settled
 const popup = await page.waitForPopup(() => page.click('Open help'));
 await popup.goto('https://example.com/help');
+```
+
+Log in with credentials you authorise. If a CAPTCHA appears during your own login, solve it
+in the browser and resolve the callback — BashirWeb waits and continues, never solving it for you:
+
+```ts fragment
+// Local runtime only. The authenticated session is retained on the returned page.
+const { result, page } = await bw.login({
+  url: 'https://example.com/login',
+  username: 'you@example.com',
+  password: 'your-password',
+  successUrl: 'https://example.com/dashboard',
+  onCaptcha: async (challenge) => {
+    // You are present at the browser and authorised for this account:
+    // solve the challenge yourself (interact with challenge.selector in the
+    // browser), then resolve this callback to let the login continue.
+  },
+});
+console.log(result.success, result.captchas);
 ```
 
 ### Playwright feature coverage
@@ -555,6 +575,8 @@ The remote SDK mirrors the local API: `openPage`, `search`, `crawl`, `workflows`
 ## What BashirWeb will not do
 
 BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
+
+The `bw.login()` helper follows the same rule: it logs in with credentials **you** authorise it to use for **your own** account, and if a CAPTCHA challenge appears during that login it is handed to **you** to solve in the browser (a human-in-the-loop handoff) before the login continues. BashirWeb never solves a CAPTCHA automatically, and it never attempts to evade bot detection.
 
 ## Extending BashirWeb
 
