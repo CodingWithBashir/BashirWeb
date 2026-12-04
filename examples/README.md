@@ -131,6 +131,12 @@ Several patterns recur across the examples. Recognising them will help you read 
 4. Typecheck it (`pnpm typecheck`) and run it (`npx tsx --tsconfig tsconfig.tests.json examples/13-your-name.ts`).
 5. Add a row to the table above.
 
+## What BashirWeb will not do
+
+BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
+
+The examples here follow the same rules: they crawl the bundled offline demo site, respect its robots.txt, and never attempt to bypass access controls.
+
 ## Verification
 
 The examples are typechecked by `pnpm typecheck`, and `pnpm examples` runs them all and reports pass/fail. Both are part of the release checks, so an example that breaks the build is caught before release.

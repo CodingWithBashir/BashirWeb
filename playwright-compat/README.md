@@ -109,6 +109,12 @@ Playwright's API is large and evolving. Without a mechanical check, "we support 
 
 This is the same discipline applied to the rest of BashirWeb: deterministic, auditable, and failing loudly when reality and the map disagree.
 
+## What BashirWeb will not do
+
+BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
+
+This is why some Playwright members are classified `UNSUPPORTED_BY_DESIGN`: low-level escape hatches that would let automation slip past BashirWeb's safety layers are intentionally left out, even where Playwright exposes them.
+
 ## Behavioural parity scenarios
 
 Behavioural scenarios that run the same steps through **raw Playwright** and through the **BashirWeb local, remote and agent APIs** will be added here as the compatibility coverage lands. These scenario tests go beyond the per-member map: they run an identical interaction end-to-end through each API surface and assert the same outcome, proving that BashirWeb is not just API-compatible but _behaviourally_ compatible.
