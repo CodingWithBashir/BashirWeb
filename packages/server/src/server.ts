@@ -23,6 +23,8 @@ export interface ServerBackend {
   info(): Promise<Record<string, unknown>>;
   health(): Promise<{ status: 'ok' | 'degraded' | 'error'; checks: Record<string, unknown> }>;
   search(owner: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  searchSuggest(owner: string, body: Record<string, unknown>): Promise<unknown>;
+  searchHistory(owner: string, body: Record<string, unknown>): Promise<unknown>;
   extract(owner: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   crawlJob(owner: string, body: Record<string, unknown>): JobHandler;
   workflowJob(owner: string, body: Record<string, unknown>): JobHandler;
@@ -97,6 +99,8 @@ export class BashirWebServer {
       ),
       route('GET', '/v1/info', async () => ({ ...(await b.info()), version: VERSION })),
       route('POST', '/v1/search', async (c) => b.search(c.owner, obj(c.body), c.signal)),
+      route('GET', '/v1/search/suggest', async (c) => b.searchSuggest(c.owner, { prefix: c.query.get('prefix') ?? '', limit: Number(c.query.get('limit') ?? 8) || 8 })),
+      route('GET', '/v1/search/history', async (c) => b.searchHistory(c.owner, { limit: Number(c.query.get('limit') ?? 20) || 20 })),
       route('POST', '/v1/extract', async (c) => b.extract(c.owner, obj(c.body), c.signal)),
       route('POST', '/v1/crawl', async (c) => q.enqueue(c.owner, 'crawl', b.crawlJob(c.owner, obj(c.body))), { status: 202 }),
       route('POST', '/v1/workflows/run', async (c) => q.enqueue(c.owner, 'workflow', b.workflowJob(c.owner, obj(c.body))), { status: 202 }),

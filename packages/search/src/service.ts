@@ -33,6 +33,11 @@ export interface SearchResult {
   url: string;
   domain: string;
   snippet: string;
+  /**
+   * Title and snippet with query terms wrapped in <mark>...</mark> for display.
+   * Only set when highlighting terms are available; otherwise omitted.
+   */
+  highlights?: { title: string; snippet: string };
   /** How this result was obtained. */
   source: ResultSource;
   /** Original label for cached results. */
@@ -136,6 +141,45 @@ export function bestPassage(doc: ExtractedDocument, query: string, max = 240): s
 }
 
 /**
+ * Wraps occurrences of the query terms in `text` with <mark>...</mark> for
+ * display highlighting. Terms are matched case-insensitively as whole words.
+ * The input text is never mutated; HTML-escaping is applied first so the
+ * output is safe to render. Returns the original text when no term matches.
+ */
+export function highlightText(text: string, terms: string[]): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  if (!terms.length) return escaped;
+  let out = escaped;
+  for (const raw of terms) {
+    const term = raw.toLowerCase();
+    if (!term) continue;
+    const lower = out.toLowerCase();
+    let result = "";
+    let i = 0;
+    while (i < lower.length) {
+      const at = lower.indexOf(term, i);
+      if (at === -1) { result += out.slice(i); break; }
+      const before = out.slice(i, at);
+      const prev = at > 0 ? lower.charCodeAt(at - 1) : 0;
+      const next = at + term.length < lower.length ? lower.charCodeAt(at + term.length) : 0;
+      const wordChar = (ch: number): boolean => (ch >= 48 && ch <= 57) || (ch >= 97 && ch <= 122);
+      if (!wordChar(prev) && !wordChar(next)) {
+        result += before + "<mark>" + out.slice(at, at + term.length) + "</mark>";
+        i = at + term.length;
+      } else {
+        result += before + out.slice(at, at + 1);
+        i = at + 1;
+      }
+    }
+    out = result;
+  }
+  return out;
+}
+
+/**
  * The search subsystem: local FTS index, crawler, external source adapters, hybrid ranking, live verification and caching.
  */
 /** Result of {@link SearchService.fetchDocument}. */
@@ -182,6 +226,10 @@ export class SearchService {
     this.db.exec(
       `CREATE TABLE IF NOT EXISTS search_cache (key TEXT PRIMARY KEY, response TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);`,
     );
+    this.db.exec(
+      `CREATE TABLE IF NOT EXISTS search_history (id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT NOT NULL, mode TEXT NOT NULL, result_count INTEGER NOT NULL, created_at TEXT NOT NULL);`,
+    );
+    this.db.prepare('DELETE FROM search_history WHERE id <= (SELECT MAX(id) - ? FROM search_history)').run(1000);
     this.crawler = new Crawler({
       fetcher: this.fetcher,
       robots: this.robots,
@@ -363,6 +411,13 @@ export class SearchService {
     let results = this.fuse(lists).slice(0, limit);
     if (mode === 'live') results = await this.verifyLive(q, results, options, providers, warnings);
     results = results.map((r, i) => ({ ...r, rank: i + 1 }));
+    const hlTerms = this.highlightTerms(q);
+    if (hlTerms.length) {
+      results = results.map((r) => ({
+        ...r,
+        highlights: { title: highlightText(r.title, hlTerms), snippet: highlightText(r.snippet, hlTerms) },
+      }));
+    }
     const total = lists.length === 1 ? (lists[0]?.total ?? null) : null;
     const response: SearchResponse = {
       query: q,
@@ -383,7 +438,54 @@ export class SearchService {
         .run(key, JSON.stringify(response), Date.now(), Date.now() + ttl);
       this.db.prepare('DELETE FROM search_cache WHERE expires_at < ?').run(Date.now());
     }
+    try {
+      this.db
+        .prepare('INSERT INTO search_history (query, mode, result_count, created_at) VALUES (?, ?, ?, ?)')
+        .run(q, mode, response.results.length, new Date().toISOString());
+      this.db.prepare('DELETE FROM search_history WHERE id <= (SELECT MAX(id) - ? FROM search_history)').run(1000);
+    } catch {
+      // History is best-effort; never fail a search because recording it failed.
+    }
     return response;
+  }
+
+  /**
+   * Returns query suggestions derived from recent search history. When the
+   * prefix is non-empty, only history entries whose query starts with it
+   * (case-insensitive) are considered; otherwise the most recent queries are
+   * returned. Results are de-duplicated, most recent first.
+   */
+  suggest(prefix: string, limit = 8): string[] {
+    const p = prefix.trim().toLowerCase();
+    const rows = this.db.prepare('SELECT query, created_at FROM search_history ORDER BY id DESC LIMIT 200').all() as Array<{ query: string; created_at: string }>;
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of rows) {
+      const q = r.query;
+      if (seen.has(q)) continue;
+      if (p && !q.toLowerCase().startsWith(p)) continue;
+      seen.add(q);
+      out.push(q);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /** Recent search history (most recent first). */
+  searchHistory(limit = 20): Array<{ query: string; mode: string; resultCount: number; createdAt: string }> {
+    const rows = this.db.prepare('SELECT query, mode, result_count, created_at FROM search_history ORDER BY id DESC LIMIT ?').all(limit) as Array<{ query: string; mode: string; result_count: number; created_at: string }>;
+    return rows.map((r) => ({ query: r.query, mode: r.mode, resultCount: r.result_count, createdAt: r.created_at }));
+  }
+
+  /** Extracts highlightable terms (alphanumeric, length > 1) from a query. */
+  private highlightTerms(query: string): string[] {
+    return query
+      .replace(/"([^"]+)"/g, ' $1 ')
+      .replace(/(^|\s)site:([^\s]+)/gi, ' ')
+      .replace(/(^|\s)-(\S+)/g, ' ')
+      .split(/\s+/)
+      .map((t) => t.toLowerCase())
+      .filter((t) => /^[a-z0-9]+$/.test(t) && t.length > 1);
   }
 
   private domainAllowed(url: string, o: SearchOptions): boolean {

@@ -188,6 +188,20 @@ export class BashirWeb {
     return this.local.search.search(query, options);
   }
 
+  /** Returns query suggestions derived from recent search history. */
+  async suggest(prefix: string, limit = 8): Promise<string[]> {
+    this.ready();
+    if (this.remote) return this.remote.request('GET', 'v1/search/suggest', { prefix, limit });
+    return this.local.search.suggest(prefix, limit);
+  }
+
+  /** Returns recent search history (most recent first). */
+  async searchHistory(limit = 20): Promise<Array<{ query: string; mode: string; resultCount: number; createdAt: string }>> {
+    this.ready();
+    if (this.remote) return this.remote.request('GET', 'v1/search/history', { limit });
+    return this.local.search.searchHistory(limit);
+  }
+
   /**
    * Fetches a URL and extracts its content (title, text, Markdown, metadata, tables, links, JSON-LD...).
    * Plain HTTP by default (network policy and robots.txt apply); `render: true` loads it in the browser first.

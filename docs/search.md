@@ -107,6 +107,21 @@ console.log(res.warnings); // e.g. a source that failed
 
 Other options: `domains`, `excludeDomains`, `language`, `timeRange`, `sources` (restrict to named sources), `cache: false`, `perDomainLimit` and `signal`.
 
+### Highlights
+
+Each result carries an optional `highlights` field with `<mark>…</mark>`-wrapped copies of the title and snippet, matching the query terms case-insensitively on word boundaries. The raw `title` and `snippet` fields are never modified — `highlights` is a display-ready copy. HTML in the source text is escaped first, so the output is safe to render.
+
+### Suggestions and history
+
+Every search is recorded in a bounded history (1000 entries, most recent first). Two helpers read it:
+
+```ts fragment
+const suggestions = await bw.suggest('pumped'); // queries starting with "pumped", most recent first
+const recent = await bw.searchHistory(20);        // Array<{ query, mode, resultCount, createdAt }>
+```
+
+`suggest(prefix)` filters history by prefix (case-insensitive) and de-duplicates; `searchHistory(limit)` returns the recent searches in reverse chronological order. Both are served over HTTP at `GET /v1/search/suggest` and `GET /v1/search/history` (see [server](server.md)).
+
 ## SearXNG (optional, keyless)
 
 [SearXNG](https://docs.searxng.org/) is a self-hostable metasearch engine. BashirWeb uses its JSON API.

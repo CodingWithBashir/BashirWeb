@@ -47,6 +47,17 @@ export class LocalServerBackend implements ServerBackend {
     return this.runtime.search.search(str(query, 'query'), { ...(options as object), signal });
   }
 
+  async searchSuggest(_owner: string, body: Record<string, unknown>): Promise<unknown> {
+    const prefix = (body['prefix'] as string | undefined) ?? '';
+    const limit = Number(body['limit'] ?? 8) || 8;
+    return this.runtime.search.suggest(prefix, limit);
+  }
+
+  async searchHistory(_owner: string, body: Record<string, unknown>): Promise<unknown> {
+    const limit = Number(body['limit'] ?? 20) || 20;
+    return this.runtime.search.searchHistory(limit);
+  }
+
   async extract(_owner: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const url = str(body['url'], 'url');
     const format = (body['format'] as string | undefined) ?? 'json';

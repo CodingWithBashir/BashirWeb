@@ -3,6 +3,7 @@ import {
   SearxngSource,
   SqliteSearchIndex,
   crawlDelayFor,
+  highlightText,
   isPathAllowed,
   parseQuery,
   parseRobotsTxt,
@@ -53,6 +54,27 @@ describe('query parsing', () => {
     expect(fts).toContain('"pumped storage"');
     expect(fts).toContain('NOT');
     expect(toFtsQuery(parseQuery('a" OR 1=1 --'))).not.toMatch(/(^|\s)OR(\s|$)/);
+  });
+});
+
+describe('highlightText', () => {
+  it('wraps whole-word occurrences case-insensitively and escapes HTML', () => {
+    expect(highlightText('Solar panels convert sunlight', ['solar'])).toBe('<mark>Solar</mark> panels convert sunlight');
+    expect(highlightText('Sunlight and solar energy', ['solar'])).toBe('Sunlight and <mark>solar</mark> energy');
+    expect(highlightText('A solarpanel is not solar', ['solar'])).toBe('A solarpanel is not <mark>solar</mark>');
+    expect(highlightText('2 solar panels', ['2'])).toBe('<mark>2</mark> solar panels');
+    expect(highlightText('<script>solar</script>', ['solar'])).toBe('&lt;script&gt;<mark>solar</mark>&lt;/script&gt;');
+  });
+
+  it('returns escaped text when no terms are given or none match', () => {
+    expect(highlightText('plain text', [])).toBe('plain text');
+    expect(highlightText('no match here', ['zzz'])).toBe('no match here');
+    expect(highlightText('a & b < c', ['zzz'])).toBe('a &amp; b &lt; c');
+  });
+
+  it('handles multiple terms and partial-word boundaries', () => {
+    expect(highlightText('wind and solar energy', ['wind', 'solar'])).toBe('<mark>wind</mark> and <mark>solar</mark> energy');
+    expect(highlightText('windy solar', ['wind'])).toBe('windy solar');
   });
 });
 

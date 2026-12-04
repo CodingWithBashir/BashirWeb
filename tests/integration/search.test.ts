@@ -123,3 +123,42 @@ describe('operator feature switches', () => {
     }
   });
 });
+
+describe('search highlighting, suggestions and history', () => {
+  it('adds <mark> highlights to result titles and snippets', async () => {
+    const r = await env.bw.search('solar', { mode: 'local', cache: false });
+    const top = r.results[0];
+    expect(top?.highlights?.title).toContain('<mark>');
+    expect(top?.highlights?.title.toLowerCase()).toContain('solar');
+    // The raw title is untouched; only the highlight copy is marked up.
+    expect(top?.title).not.toContain('<mark>');
+  });
+
+  it('records searches in history and returns recent history', async () => {
+    await env.bw.search('wind energy', { mode: 'local', cache: false });
+    await env.bw.search('solar panels', { mode: 'local', cache: false });
+    const hist = await env.bw.searchHistory(10);
+    expect(hist.length).toBeGreaterThanOrEqual(2);
+    const queries = hist.map((h) => h.query);
+    expect(queries).toContain('wind energy');
+    expect(queries).toContain('solar panels');
+    // Most recent first.
+    expect(queries[0]).toBe('solar panels');
+    expect(hist[0]).toMatchObject({ mode: 'local', resultCount: expect.any(Number) });
+    expect(typeof hist[0]?.createdAt).toBe('string');
+  });
+
+  it('suggests queries from history, filtered by prefix', async () => {
+    await env.bw.search('photovoltaic efficiency', { mode: 'local', cache: false });
+    await env.bw.search('hydroelectric power', { mode: 'local', cache: false });
+    const all = await env.bw.suggest('');
+    expect(all.length).toBeGreaterThanOrEqual(2);
+    expect(all).toContain('photovoltaic efficiency');
+    expect(all).toContain('hydroelectric power');
+    const filtered = await env.bw.suggest('photo');
+    expect(filtered).toContain('photovoltaic efficiency');
+    expect(filtered).not.toContain('hydroelectric power');
+    const none = await env.bw.suggest('zzzznotaquery');
+    expect(none).toEqual([]);
+  });
+});
