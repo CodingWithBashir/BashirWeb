@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   verify:
-    # Browser-free verification: the release must build and pass the unit suite on
-    # every supported Node before anything is published. No Chromium download needed,
-    # so this job is not affected by runner CDN access.
+    # Browser-free verification: the release must build and pass the unit suite before
+    # anything is published. No Chromium download needed, so this job is not affected by
+    # runner CDN access.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -33,9 +33,10 @@ jobs:
       - run: pnpm exec vitest run --project unit
 
   publish-npm:
-    # Publishes every non-private package (@bashirweb/* and bashirweb) to the public
-    # npm registry in dependency order. pnpm converts `workspace:*` internal deps to the
-    # real version and publishes topologically. Skipped unless NPM_TOKEN is configured.
+    # Publishes every non-private package (@bashirweb/* and bashirweb) to the public npm
+    # registry in dependency order. pnpm converts `workspace:*` internal deps to the real
+    # version and publishes topologically. The publish step is gated on the NPM_TOKEN secret;
+    # without it the job still succeeds (skipping publish) so the workflow stays valid.
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,43 +49,15 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # Scoped packages need --access public to be visible. The publish step is gated on the
-      # token being present (step-level `if` with `env`), so the workflow stays valid when the
-      # NPM_TOKEN secret is not configured.
+      # Scoped packages need --access public to be visible. Write the auth token to .npmrc
+      # only inside this step, so install/build run without any (possibly empty) token config.
       - name: Publish to npm
         if: ${{ env.NODE_AUTH_TOKEN != '' }}
-        run: pnpm -r publish --access public
+        run: |
+          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > .npmrc
+          pnpm -r publish --access public
       - name: Skip npm publish (no token)
         if: ${{ env.NODE_AUTH_TOKEN == '' }}
         run: echo "::warning::NPM_TOKEN secret is not set; skipping npm publish."
-
-
-  artifacts:
-    # Attach a source + built-dist archive to the GitHub Release as a downloadable
-    # artifact (independent of npm auth).
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: Package source + dist
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          tar czf "bashirweb-${tag}.tar.gz" \
-            --exclude='node_modules' --exclude='.git' \
-            --exclude='.cache' --exclude='coverage' \
-            .
-      - name: Upload to release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: bashirweb-${{ github.ref_name }}.tar.gz
