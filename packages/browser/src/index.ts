@@ -31,7 +31,7 @@ export {
   type PageEvents,
 } from './page.js';
 export { loginTo, type LoginOptions, type LoginResult, type CaptchaChallenge, type CaptchaKind } from './login.js';
-export { BrowserManager, type LaunchConfig } from './manager.js';
+export { BrowserManager, cleanupStaleProfileLocks, type LaunchConfig } from './manager.js';
 export {
   parseTrace,
   readZip,

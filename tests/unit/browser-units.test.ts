@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   annotateScreenshot,
+  cleanupStaleProfileLocks,
   portableFunction,
   compareScreenshots,
   decodePng,
@@ -77,5 +82,69 @@ describe('portableFunction (bundler keepNames compatibility)', () => {
     expect(fixed(2)).toBe(4);
     // The rebuilt function is still self-contained when serialized, as Playwright does.
     expect(new Function(`return (${fixed.toString()})`)()(5)).toBe(10);
+  });
+});
+
+describe('cleanupStaleProfileLocks', () => {
+  function makeDir(): string {
+    return mkdtempSync(join(tmpdir(), 'bw-locks-'));
+  }
+
+  // lstatSync does not follow symlinks, so it detects the SingletonLock symlink even though its
+  // target name ("<host>-<pid>") is never a real file (existsSync would follow it and return false).
+  function lockExists(p: string): boolean {
+    try {
+      lstatSync(p);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it('removes nothing when there are no locks', () => {
+    const dir = makeDir();
+    expect(cleanupStaleProfileLocks(dir)).toEqual([]);
+    expect(existsSync(join(dir, 'SingletonLock'))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('removes stale singleton locks left by a dead PID', () => {
+    const dir = makeDir();
+    // Spawn a child that exits immediately; its PID is now dead and reaped.
+    const child = spawnSync(process.execPath, ['-e', '']);
+    const deadPid = child.pid!;
+    symlinkSync('host-' + deadPid, join(dir, 'SingletonLock'));
+    writeFileSync(join(dir, 'SingletonCookie'), 'x');
+    writeFileSync(join(dir, 'SingletonSocket'), 'x');
+
+    const removed = cleanupStaleProfileLocks(dir);
+    expect(removed).toHaveLength(3);
+    expect(existsSync(join(dir, 'SingletonLock'))).toBe(false);
+    expect(existsSync(join(dir, 'SingletonCookie'))).toBe(false);
+    expect(existsSync(join(dir, 'SingletonSocket'))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('leaves locks held by a live PID untouched', () => {
+    const dir = makeDir();
+    symlinkSync('host-' + process.pid, join(dir, 'SingletonLock'));
+    writeFileSync(join(dir, 'SingletonCookie'), 'x');
+
+    const removed = cleanupStaleProfileLocks(dir);
+    expect(removed).toEqual([]);
+    expect(lockExists(join(dir, 'SingletonLock'))).toBe(true);
+    expect(existsSync(join(dir, 'SingletonCookie'))).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('removes orphaned cookie/socket locks without a SingletonLock', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'SingletonCookie'), 'x');
+    writeFileSync(join(dir, 'SingletonSocket'), 'x');
+
+    const removed = cleanupStaleProfileLocks(dir);
+    expect(removed).toHaveLength(2);
+    expect(existsSync(join(dir, 'SingletonCookie'))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

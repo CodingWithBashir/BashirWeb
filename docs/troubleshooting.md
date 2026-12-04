@@ -106,6 +106,21 @@ Use `frameLocator` / `frame()` to scope into an iframe, and the smart interactio
 roots automatically. For a specific iframe, `page.frame('name-or-url')` returns a `BashirFrame` you
 can interact with.
 
+### Persistent profile: "profile is already in use" / "Opening in existing browser session"
+
+A persistent profile (`browsers.launchPersistent(dir)`) refuses to start when Chromium thinks the
+profile is already in use. This happens when a previous run crashed or was killed and left a stale
+singleton lock (`SingletonLock`, `SingletonCookie`, `SingletonSocket`) in the profile directory.
+
+BashirWeb clears stale locks automatically before each launch: locks whose owning PID is no longer
+alive are removed and the launch proceeds. If the lock is held by a **live** concurrent instance, the
+launch is retried once after cleanup and then fails with a clear error. In that case:
+
+- Stop the other BashirWeb/Chromium process using the same profile, then retry.
+- Or launch against a different profile directory.
+- Or call `cleanupStaleProfileLocks(dir)` (exported from `bashirweb`) to inspect and clear dead locks
+  yourself before launching.
+
 ## Search and crawling
 
 ### Search returns nothing locally

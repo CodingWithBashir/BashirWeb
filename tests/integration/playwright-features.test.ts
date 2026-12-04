@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -446,6 +447,25 @@ describe('persistent profiles', () => {
     await p2.goto(`${fx.url}/features.html`);
     expect(await p2.evaluate(() => localStorage.getItem('persisted'))).toBe('yes');
     await second.browser.close();
+  });
+
+  it('recovers from a stale profile lock left by a crashed run', async () => {
+    const profile = join(env.dataDir, 'stale-lock-profile');
+    mkdirSync(profile, { recursive: true });
+    // Simulate a crashed/killed previous run: Chromium's singleton lock points at a dead PID.
+    const child = spawnSync(process.execPath, ['-e', '']);
+    const deadPid = child.pid!;
+    symlinkSync('host-' + deadPid, join(profile, 'SingletonLock'));
+    writeFileSync(join(profile, 'SingletonCookie'), 'x');
+    writeFileSync(join(profile, 'SingletonSocket'), 'x');
+
+    // Before the fix this threw "profile is already in use"; it must now clear the stale lock
+    // and launch successfully.
+    const { browser, context } = await env.bw.local.browsers.launchPersistent(profile);
+    const page = await context.newPage();
+    await page.goto(`${fx.url}/features.html`);
+    expect(page.url()).toContain('features.html');
+    await browser.close();
   });
 });
 

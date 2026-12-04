@@ -1,5 +1,7 @@
 import { BrowserLaunchError, InflightDeduper, ValidationError } from '@bashirweb/core';
 import { EgressProxy } from '@bashirweb/security';
+import { lstatSync, readlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { PlaywrightEngineAdapter } from './adapter/playwright.js';
 import type { BrowserEngineAdapter, ContextOptions, DeviceDescriptor, EngineName, LaunchOptions, StorageState } from './adapter/types.js';
 import { ApiRequest, type ApiCookieJar } from './api-request.js';
@@ -22,13 +24,75 @@ function launchError(error: unknown, options: LaunchOptions): BrowserLaunchError
   const engine = options.engine;
   const message = (error as Error).message ?? String(error);
   const missing = /Executable doesn't exist|executable.*not found|ENOENT|Failed to launch/i.test(message);
+  const locked = /already in use|existing browser session|profile.*(lock|in use)|SingletonLock/i.test(message);
   return new BrowserLaunchError(`Failed to launch ${engine}: ${message.split('\n')[0]}`, {
     cause: error,
     details: { engine, headless: options.headless },
     hint: missing
       ? `Install the browser with "npx playwright-core install ${engine}" (add --with-deps on Linux), or set browser.executablePath / BASHIRWEB_CHROMIUM_PATH to an existing Chromium.`
-      : 'Run "bashirweb doctor" for diagnostics.',
+      : locked
+        ? 'The profile directory is locked: another browser instance is using it, or a stale lock was left by a crashed/killed run. Stop any running BashirWeb/Chromium using this profile, or point BashirWeb at a different profile directory.'
+        : 'Run "bashirweb doctor" for diagnostics.',
   });
+}
+
+/** The singleton lock files Chromium writes into a profile directory to mark it "in use". */
+const SINGLETON_LOCK_FILES = ['SingletonLock', 'SingletonCookie', 'SingletonSocket'] as const;
+
+/**
+ * Returns true if a PID is a live process. `process.kill(pid, 0)` sends no signal but
+ * throws ESRCH when the process is gone and EPERM when it exists but is not ours.
+ */
+function pidIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code !== 'ESRCH';
+  }
+}
+
+/**
+ * Chromium marks a profile directory as "in use" with singleton lock files
+ * (`SingletonLock`, `SingletonCookie`, `SingletonSocket`). `SingletonLock` is a symlink whose
+ * target is `<hostname>-<pid>`. When a previous run crashed or was killed, the lock is left
+ * behind pointing at a dead PID, and the next `launchPersistentContext` refuses to start with
+ * "profile is already in use". This removes locks whose owning PID is not alive so a crashed run
+ * does not poison the profile. Locks held by a live process are left untouched.
+ *
+ * Returns the paths of the lock files removed.
+ */
+export function cleanupStaleProfileLocks(userDataDir: string): string[] {
+  const removed: string[] = [];
+  const lockPath = join(userDataDir, 'SingletonLock');
+  let stale = true;
+  // lstatSync does not follow symlinks, so it detects the SingletonLock symlink even when its
+  // target name ("<host>-<pid>") is not a real file — which is always the case.
+  try {
+    lstatSync(lockPath);
+    const target = readlinkSync(lockPath);
+    const match = target.match(/(\d+)\s*$/);
+    const pidStr = match?.[1];
+    if (pidStr) {
+      const pid = Number.parseInt(pidStr, 10);
+      if (Number.isFinite(pid) && pid > 0 && pidIsAlive(pid)) stale = false;
+    }
+  } catch {
+    // No SingletonLock, or it is not a readable symlink: treat as stale.
+    stale = true;
+  }
+  if (!stale) return removed;
+  for (const name of SINGLETON_LOCK_FILES) {
+    const p = join(userDataDir, name);
+    try {
+      lstatSync(p);
+      unlinkSync(p);
+      removed.push(p);
+    } catch {
+      // Does not exist (or cannot be stat'd): nothing to remove.
+    }
+  }
+  return removed;
 }
 
 /**
@@ -118,11 +182,21 @@ export class BrowserManager {
     if (cfg.locale && !context.locale) context.locale = cfg.locale;
     const { mkdirSync } = await import('node:fs');
     mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+    // A crashed or killed previous run can leave a stale singleton lock that makes Chromium
+    // refuse to open the profile ("profile is already in use"). Clear dead locks first.
+    cleanupStaleProfileLocks(userDataDir);
     let launched;
     try {
       launched = await this.engineAdapter.launchPersistent({ ...options, userDataDir, context });
     } catch (error) {
-      throw launchError(error, options);
+      // Still locked? Clear locks again and retry once. A live concurrent instance will still
+      // fail, and launchError reports the profile-lock case with a clear hint.
+      cleanupStaleProfileLocks(userDataDir);
+      try {
+        launched = await this.engineAdapter.launchPersistent({ ...options, userDataDir, context });
+      } catch (retryError) {
+        throw launchError(retryError, options);
+      }
     }
     const browser = new BashirBrowser(launched.browser, this.services, (b) => this.forget(b), Boolean(options.proxy));
     this.browsers.add(browser);
