@@ -577,6 +577,7 @@ The remote SDK mirrors the local API: `openPage`, `search`, `crawl`, `workflows`
 - [API reference](docs/api-reference.md) — the full public API surface
 - [Security model](docs/security.md) — SSRF, approval gates, untrusted content, safety stance
 - [Migrating from Playwright](docs/migrating-from-playwright.md) — porting existing Playwright code
+- [Migration guide](docs/migration.md) — from Playwright/Puppeteer/CDP, runtime, and version migrations
 
 **Developing and contributing**
 
