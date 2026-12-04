@@ -150,3 +150,28 @@ jobs:
       - name: Server logs (PostgreSQL)
         if: failure()
         run: docker logs bw-postgres 2>&1 | tail -n 10 | cut -c1-400 | sed 's/^/::warning title=bw-postgres::/'
+
+  package-verify:
+    # Cross-platform package verification (R8): the built CLI and the
+    # browser-free test suite must work on Windows, macOS and Linux.
+    name: package verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The CLI must run and report its version on every platform.
+      - run: node packages/bashirweb/dist/cli/main.js version
+      # Typecheck and the browser-free unit suite (no Chromium needed).
+      - run: pnpm typecheck
+      - run: pnpm exec vitest run --project unit tests/unit/core.test.ts tests/unit/security.test.ts tests/unit/policy-engine.test.ts tests/unit/agent-server.test.ts tests/unit/ws-stream.test.ts tests/unit/session-persistence.test.ts tests/unit/search.test.ts tests/unit/artifacts.test.ts tests/unit/testing.test.ts tests/unit/workflow.test.ts tests/unit/trace-parser.test.ts tests/unit/playwright-parity.test.ts tests/unit/browser-units.test.ts tests/unit/local-model.test.ts tests/unit/storage-extraction.test.ts tests/unit/postgres-index.test.ts
