@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dynamic fixture</title></head>
+<body><main><h1>Dynamic content</h1>
+<button type="button" id="load">Load results</button>
+<div id="results" aria-live="polite"></div>
+<div id="spinner" hidden>Loading…</div>
+</main>
+<script>
+  document.getElementById('load').addEventListener('click', () => {
+    document.getElementById('spinner').hidden = false;
+    setTimeout(() => {
+      document.getElementById('spinner').hidden = true;
+      document.getElementById('results').innerHTML = '<p class="result">Result one</p><p class="result">Result two</p><button type="button" id="more">Show more</button>';
+    }, 700);
+  });
+  setTimeout(() => { const b = document.createElement('button'); b.textContent = 'Late button'; b.id = 'late'; document.querySelector('main').appendChild(b); }, 400);
+</script></body></html>

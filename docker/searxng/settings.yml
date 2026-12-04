@@ -1,0 +1,11 @@
+# Minimal SearXNG settings for BashirWeb: enables the JSON output format the adapter uses.
+use_default_settings: true
+server:
+  # Replace with a random value: openssl rand -hex 32
+  secret_key: 'change-me'
+  limiter: false
+  image_proxy: false
+search:
+  formats:
+    - html
+    - json

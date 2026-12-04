@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/security" },
+    { "path": "packages/storage" },
+    { "path": "packages/extraction" },
+    { "path": "packages/browser" },
+    { "path": "packages/search" },
+    { "path": "packages/workflow" },
+    { "path": "packages/testing" },
+    { "path": "packages/agent" },
+    { "path": "packages/server" },
+    { "path": "packages/bashirweb" }
+  ]
+}

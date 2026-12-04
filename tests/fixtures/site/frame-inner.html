@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inner frame</title></head>
+<body><label for="city">City</label><input id="city" name="city"><p id="echo"></p>
+<script>document.getElementById('city').addEventListener('input', (e) => { document.getElementById('echo').textContent = e.target.value; });</script>
+</body></html>

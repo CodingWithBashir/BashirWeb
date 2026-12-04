@@ -1,0 +1,51 @@
+{
+  "name": "bashirweb-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "BashirWeb \u2014 universal browser automation, web search, crawling and AI-ready web interaction infrastructure.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16.0 <23 || >=24"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json && pnpm --filter @bashirweb/dashboard build",
+    "build:dashboard": "pnpm --filter @bashirweb/dashboard build",
+    "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo apps/dashboard/dist",
+    "typecheck": "tsc -b tsconfig.build.json && tsc -p tsconfig.tests.json --noEmit && pnpm --filter @bashirweb/dashboard typecheck",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "vitest run --project integration --project e2e",
+    "test:package": "vitest run --project e2e",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "docs": "node scripts/check-docs.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
+    "compat": "node playwright-compat/audit.mjs",
+    "setup:chromium-fallback": "node scripts/install-fallback-chromium.mjs",
+    "bench": "node benchmarks/run.mjs",
+    "bashirweb": "node packages/bashirweb/dist/cli/main.js",
+    "examples": "node scripts/run-examples.mjs",
+    "build:packages": "tsc -b tsconfig.build.json",
+    "dashboard:dev": "pnpm --filter @bashirweb/dashboard dev"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@eslint/js": "^9",
+    "@sparticuz/chromium": "^158.0.0",
+    "@types/node": "^22",
+    "@types/ws": "^8.5.13",
+    "@types/pngjs": "^6.0.5",
+    "eslint": "^9",
+    "pg": "^8.23.1",
+    "prettier": "^3",
+    "tsx": "^4.23.15",
+    "ws": "^8.18.0",
+    "typescript": "~5.9",
+    "typescript-eslint": "^8",
+    "vitest": "^3"
+  }
+}

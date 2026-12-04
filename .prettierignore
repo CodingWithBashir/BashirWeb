@@ -1,0 +1,8 @@
+dist
+node_modules
+.cache
+.bashirweb
+pnpm-lock.yaml
+tests/fixtures/site
+# Generated compatibility matrix (playwright-compat/audit.mjs checks it byte-for-byte)
+AUDIT_REPORT.md

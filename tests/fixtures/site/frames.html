@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Frames fixture</title></head>
+<body><main><h1>Frames and shadow DOM</h1>
+<iframe name="inner" title="Inner form" src="/frame-inner.html" width="400" height="200"></iframe>
+<shadow-card></shadow-card>
+</main>
+<script>
+  customElements.define('shadow-card', class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = '<p>Inside shadow</p><button type="button" id="shadow-btn">Shadow action</button><span id="shadow-out">idle</span>';
+      root.getElementById('shadow-btn').addEventListener('click', () => { root.getElementById('shadow-out').textContent = 'done'; });
+    }
+  });
+</script></body></html>

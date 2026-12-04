@@ -1,0 +1,654 @@
+{
+  "$comment": "Playwright \u2192 BashirWeb compatibility map. Rows: [status, BashirWeb API, remote, limitations, test evidence, browsers?]. Status codes: V=IMPLEMENTED_AND_VERIFIED, I=IMPLEMENTED_BUT_INCOMPLETE, U=IMPLEMENTED_BUT_UNTESTED, P=PARTIALLY_IMPLEMENTED, M=MISSING, X=UNSUPPORTED_BY_DESIGN, N=NOT_APPLICABLE. remote: Y=hosted API/RemotePage, N=local only, -=n/a. Evidence keys are defined in evidence. browsers defaults to CFW (Chromium, Firefox, WebKit, all run in CI).",
+  "playwrightVersion": "1.65.2",
+  "evidence": {
+    "BR": "tests/integration/browser.test.ts",
+    "PF": "tests/integration/playwright-features.test.ts",
+    "SV": "tests/integration/server.test.ts",
+    "MCP": "tests/integration/mcp.test.ts",
+    "WF": "tests/integration/workflow.test.ts",
+    "CN": "tests/integration/connect.test.ts",
+    "PU": "tests/unit/playwright-parity.test.ts",
+    "E2E": "tests/e2e/package.test.ts",
+    "LE": "tests/integration/locators-events.test.ts",
+    "AB": "tests/integration/advanced-browser.test.ts",
+    "AU": "tests/unit/artifacts.test.ts"
+  },
+  "classes": {
+    "Browser": {
+      "members": {
+        "bind": ["M", "", "-", "1.65 browser sharing endpoint; covered by BrowserType.launchServer gap", ""],
+        "browserType": ["P", "browser.engine", "-", "engine name only, no BrowserType object", "BR"],
+        "close": ["V", "browser.close()", "Y", "remote: session delete", "BR"],
+        "contexts": ["V", "browser.contexts()", "-", "", "BR"],
+        "isConnected": ["V", "browser.isConnected()", "-", "", "BR"],
+        "newBrowserCDPSession": ["X", "", "-", "raw CDP bypasses the network policy and approval layer", ""],
+        "newContext": ["V", "browser.newContext(options)", "Y", "remote: sessions are contexts", "BR,PF"],
+        "newPage": ["V", "browser.newPage()", "Y", "", "BR"],
+        "removeAllListeners": ["N", "", "-", "events are delivered through the BashirWeb event bus (bw.events), not EventEmitters", ""],
+        "startTracing": ["V", "browser.startPerformanceTrace()", "N", "Chromium only", "PF", "C"],
+        "stopTracing": ["V", "browser.stopPerformanceTrace()", "N", "Chromium only", "PF", "C"],
+        "unbind": ["M", "", "-", "see bind", ""],
+        "version": ["V", "browser.version", "-", "", "BR"]
+      },
+      "events": {
+        "context": ["V", "browser.on('context')", "-", "", "LE"],
+        "disconnected": ["V", "browser.on('disconnected')", "-", "also event bus browser:closed", "BR,LE"]
+      }
+    },
+    "BrowserType": {
+      "members": {
+        "connect": ["V", "bw.connect(wsEndpoint)", "-", "network policy applied per request", "CN"],
+        "connectOverCDP": ["V", "bw.connect(httpEndpoint) (Chromium)", "-", "policy enforced via routing", "CN", "C"],
+        "executablePath": ["U", "manager.detectEngines()", "-", "", ""],
+        "launch": ["V", "manager.launch(options)", "-", "headless default; slowMo, args, proxy, channel", "BR"],
+        "launchPersistentContext": ["V", "manager.launchPersistent(dir, options)", "N", "profile dir confined to the data directory", "PF"],
+        "launchServer": ["M", "", "-", "BashirWeb's hosted server is the remote story; raw browser servers are not exposed", ""],
+        "name": ["V", "browser.engine", "-", "", "BR"]
+      }
+    },
+    "BrowserContext": {
+      "members": {
+        "addCookies": ["V", "context.addCookies()", "N", "", "PF"],
+        "addInitScript": ["V", "context.addInitScript()", "N", "local only (code execution)", "PF"],
+        "backgroundPages": ["N", "", "-", "deprecated in Playwright (MV2 extensions)", ""],
+        "browser": ["P", "context is owned by BashirBrowser", "-", "no back-reference accessor", ""],
+        "clearCookies": ["V", "context.clearCookies({ name, domain, path })", "N", "filters accept strings or RegExps", "LE"],
+        "clearPermissions": ["V", "context.clearPermissions()", "N", "", "PF"],
+        "clock": ["P", "page.clock (per page)", "N", "context-level clock not exposed", "PF"],
+        "close": ["V", "context.close()", "Y", "", "BR"],
+        "cookies": ["V", "context.cookies(urls?)", "N", "", "PF,BR"],
+        "credentials": ["V", "context.credentials (install/create/get/delete)", "N", "virtual WebAuthn; credentials include private keys (local only)", "AB"],
+        "debugger": ["M", "", "-", "1.65 JS debugger API", ""],
+        "exposeBinding": ["M", "", "-", "local-only when added", ""],
+        "exposeFunction": ["V", "context.exposeFunction()", "N", "local only", "PF"],
+        "grantPermissions": ["V", "context.grantPermissions()", "N", "", "PF"],
+        "isClosed": ["V", "context.isClosed()", "-", "", "BR"],
+        "newCDPSession": ["X", "", "-", "raw CDP bypasses the policy layer", ""],
+        "newPage": ["V", "context.newPage()", "Y", "", "BR"],
+        "pages": ["V", "context.pages()", "Y", "", "BR"],
+        "removeAllListeners": ["N", "", "-", "event bus", ""],
+        "request": [
+          "V",
+          "await context.request()",
+          "N",
+          "policy-checked client (egress proxy, per-hop policy) sharing the cookie jar; Set-Cookie that a browser would reject is dropped",
+          "LE"
+        ],
+        "route": ["V", "context.mock(match, handler)", "N", "page mocks take precedence; policy and blocks run first; URL never rewritten", "LE"],
+        "routeFromHAR": ["V", "context.routeFromHAR()", "N", "replay sits behind the policy route", "PF"],
+        "routeWebSocket": ["P", "page.mockWebSocket()", "N", "per page only", "PF"],
+        "serviceWorkers": [
+          "V",
+          "context.serviceWorkers() (URLs only, redacted)",
+          "N",
+          "Chromium only; no Worker handle (no evaluate); blocked on connect()ed browsers",
+          "AB,CN",
+          "C"
+        ],
+        "setDefaultNavigationTimeout": ["P", "config browser.navigationTimeout / per-call timeout", "Y", "", ""],
+        "setDefaultTimeout": ["P", "config browser.timeout / per-call timeout", "Y", "", ""],
+        "setExtraHTTPHeaders": ["V", "context.setExtraHTTPHeaders()", "N", "", "PF"],
+        "setGeolocation": ["V", "context.setGeolocation()", "N", "", "PF"],
+        "setHTTPCredentials": ["V", "context.setHTTPCredentials(creds | null)", "N", "origin must be a bare origin", "LE"],
+        "setOffline": ["V", "context.setOffline()", "N", "", "PF"],
+        "setStorageState": ["V", "context.setStorageState()", "N", "", "PF"],
+        "storageState": [
+          "V",
+          "context.storageState({ indexedDB }) / saveStorageState(path, { indexedDB })",
+          "Y",
+          "sessions save/restore; path confined by security.outputs.allowedDirs",
+          "BR,PF,AB"
+        ],
+        "tracing": ["V", "context.tracing / context.har", "N", "files under the data directory", "PF"],
+        "unroute": ["V", "context.unmock(match, handler?)", "N", "", "LE"],
+        "unrouteAll": ["V", "context.clearMocks()", "N", "", "LE"],
+        "waitForEvent": ["V", "context.waitForEvent('page' | 'close')", "-", "", "LE"]
+      },
+      "events": {
+        "backgroundpage": ["N", "", "-", "deprecated", ""],
+        "close": ["V", "context.on('close')", "-", "", "LE"],
+        "console": ["P", "page.consoleMessages() per page", "Y", "", "PF"],
+        "dialog": ["P", "page.dialogs (auto policy) per page", "N", "", ""],
+        "dialogclosed": ["M", "", "-", "", ""],
+        "download": ["V", "event bus 'download:*', page.waitForDownload()", "N", "", "BR,PF"],
+        "frameattached": ["M", "", "-", "", ""],
+        "framedetached": ["M", "", "-", "", ""],
+        "framenavigated": ["P", "event bus 'navigation:*' (main frame)", "-", "", "BR"],
+        "page": ["V", "context.on('page')", "-", "includes popups", "LE"],
+        "pageclose": ["P", "event bus 'page:closed'", "-", "", ""],
+        "pageload": ["M", "", "-", "", ""],
+        "request": ["V", "event bus 'network:request', page.network.list()", "Y", "", "BR,PF"],
+        "requestfailed": ["V", "page.network.failures()", "Y", "", "BR"],
+        "requestfinished": ["P", "page.network.list() entries", "Y", "", "BR"],
+        "response": ["V", "event bus 'network:response'", "Y", "", "BR,PF"],
+        "serviceworker": ["V", "context.on('serviceworker') / waitForEvent('serviceworker')", "N", "Chromium only; payload { url }", "AB", "C"],
+        "weberror": ["P", "page.consoleMessages() type 'pageerror'", "Y", "", ""]
+      }
+    },
+    "Page": {
+      "members": {
+        "$": ["X", "page.locator(selector)", "-", "ElementHandle API is discouraged by Playwright; use locators", ""],
+        "$$": ["X", "page.locator(selector).count()/nth()", "-", "see $", ""],
+        "$$eval": ["U", "page.locator(selector).evaluateAll()", "N", "local only (code execution)", ""],
+        "$eval": ["U", "page.locator(selector).evaluate()", "N", "local only", ""],
+        "addInitScript": ["V", "page.addInitScript()", "N", "local only", "PF"],
+        "addLocatorHandler": ["V", "page.addLocatorHandler()", "N", "", "PF"],
+        "addScriptTag": ["V", "page.addScriptTag()", "N", "local only", "PF"],
+        "addStyleTag": ["V", "page.addStyleTag()", "N", "local only", "PF"],
+        "ariaSnapshot": ["V", "page.ariaSnapshot({ mode })", "Y", "", "PF,SV,MCP"],
+        "ariaSnapshotJSON": ["M", "", "-", "", ""],
+        "bringToFront": ["U", "page.bringToFront()", "N", "", ""],
+        "cancelPickLocator": ["M", "", "-", "interactive picking belongs to Codegen/Studio (Phase 4)", ""],
+        "check": ["V", "page.check(selector)", "Y", "remote: approval-guarded", "BR,SV"],
+        "clearConsoleMessages": ["M", "", "-", "", ""],
+        "clearPageErrors": ["M", "", "-", "", ""],
+        "click": ["V", "page.click(selector, { button, position, force })", "Y", "strict; remote/agent/workflow: approval-guarded", "BR,SV,MCP"],
+        "clock": ["V", "page.clock", "N", "", "PF"],
+        "close": ["V", "page.close()", "Y", "", "BR"],
+        "consoleMessages": ["V", "page.consoleMessages()", "Y", "includes page errors", "PF"],
+        "content": ["V", "page.content()", "Y", "", "BR,SV"],
+        "context": ["V", "page.context", "-", "", "BR"],
+        "coverage": ["V", "page.coverage", "N", "Chromium only (null elsewhere)", "PF", "C"],
+        "dblclick": ["V", "page.doubleClick(selector) / locator.dblclick()", "Y", "", "LE"],
+        "dispatchEvent": ["V", "page.dispatchEvent()", "N", "", "PF"],
+        "dragAndDrop": ["U", "page.dragAndDrop(source, target)", "N", "", ""],
+        "emulateMedia": ["V", "page.emulateMedia()", "Y", "", "PF,SV"],
+        "evaluate": ["V", "page.evaluate()", "N", "local only by design", "BR,PF"],
+        "evaluateHandle": ["X", "", "-", "JSHandles are not exposed (unsafe live objects)", ""],
+        "exposeBinding": ["M", "", "-", "", ""],
+        "exposeFunction": ["V", "page.exposeFunction()", "N", "local only", "PF"],
+        "fill": ["V", "page.fill(selector, value)", "Y", "", "BR,SV"],
+        "focus": ["U", "page.focus(selector)", "Y", "", ""],
+        "frame": ["V", "page.frame(nameOrUrl)", "N", "", "BR"],
+        "frameLocator": ["V", "page.frameLocator(selector)", "N", "", "LE"],
+        "frames": ["V", "page.frames()", "N", "", "LE,BR"],
+        "getAttribute": ["V", "page.getAttribute()", "Y", "", "PF,SV"],
+        "getByAltText": ["V", "page.getByAltText() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "getByLabel": ["V", "page.getByLabel() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "getByPlaceholder": ["V", "page.getByPlaceholder() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "getByRef": ["V", "by.ref() / [ref=eN]", "Y", "", "PF,MCP,SV"],
+        "getByRole": ["V", "page.getByRole() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "getByTestId": [
+          "V",
+          "page.getByTestId() (browser.testIdAttribute / setTestIdAttribute) \u2192 BashirLocator",
+          "Y",
+          "remote/agent: by.* selector strings",
+          "LE,PU,PF"
+        ],
+        "getByText": ["V", "page.getByText() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "getByTitle": ["V", "page.getByTitle() \u2192 BashirLocator", "Y", "remote/agent: by.* selector strings", "LE,PU,PF"],
+        "goBack": ["V", "page.back()", "Y", "", "LE"],
+        "goForward": ["V", "page.forward()", "Y", "", "LE"],
+        "goto": ["V", "page.goto(url, { waitUntil, timeout, referer })", "Y", "SSRF policy checked", "BR,SV"],
+        "hideHighlight": ["M", "", "-", "", ""],
+        "hover": ["V", "page.hover(selector) / locator.hover()", "Y", "", "LE"],
+        "innerHTML": ["V", "page.innerHTML()", "Y", "", "PF,SV"],
+        "innerText": ["V", "page.innerText()", "Y", "", "PF,SV"],
+        "inputValue": ["V", "page.inputValue()", "Y", "", "PF,SV"],
+        "isChecked": ["V", "page.isChecked()", "Y", "", "PF,SV"],
+        "isClosed": ["U", "page.isClosed()", "-", "", ""],
+        "isDisabled": ["V", "page.isDisabled()", "Y", "", "PF,SV"],
+        "isEditable": ["V", "page.isEditable()", "Y", "", "PF"],
+        "isEnabled": ["V", "page.isEnabled()", "Y", "", "PF"],
+        "isHidden": ["V", "page.isHidden()", "Y", "", "PF"],
+        "isVisible": ["V", "page.isVisible()", "Y", "", "PF,SV"],
+        "keyboard": ["V", "page.keyboard (press/type/down/up/insertText)", "N", "raw input; not approval-guarded", "LE"],
+        "localStorage": ["V", "page.localStorage", "N", "current origin; works with codeExecution off", "AB"],
+        "locator": [
+          "V",
+          "page.locator(selector, { hasText, hasNotText, has, hasNot, visible }) \u2192 BashirLocator",
+          "N",
+          "strict; local actions opt-in approval-guarded (guardConsequential / security.approval.guardSelectors)",
+          "LE,BR"
+        ],
+        "mainFrame": ["V", "page.mainFrame()", "N", "", "LE"],
+        "mouse": ["V", "page.mouse (move/click/dblclick/down/up/wheel)", "N", "raw input; not approval-guarded", "LE"],
+        "opener": ["M", "", "-", "", ""],
+        "pageErrors": ["P", "page.consoleMessages() type 'pageerror'", "Y", "", ""],
+        "pause": ["V", "page.pause()", "N", "headed only; refused when headless", "PF"],
+        "pdf": ["V", "page.pdf()", "Y", "Chromium only; remote returns bytes inline", "PF,SV", "C"],
+        "pickLocator": ["M", "", "-", "Phase 4 (Codegen)", ""],
+        "press": ["V", "page.press(key, { selector })", "Y", "Enter/Space activation approval-guarded for remote/agent/workflow", "BR,SV,MCP"],
+        "reload": ["V", "page.reload()", "Y", "", "LE"],
+        "removeAllListeners": ["N", "", "-", "event bus", ""],
+        "removeLocatorHandler": ["V", "page.removeLocatorHandler()", "N", "", "PF"],
+        "request": ["V", "await page.request()", "N", "shares the context cookie jar", "LE"],
+        "requestGC": ["U", "page.requestGC()", "N", "", ""],
+        "requests": ["P", "page.network.list()", "Y", "", "BR,PF"],
+        "route": ["V", "page.mock() / block()", "N", "runs after the policy check; request.fetch() for passthrough edits", "LE,PF"],
+        "routeFromHAR": ["V", "page.routeFromHAR()", "N", "", "PF"],
+        "routeWebSocket": ["P", "page.mockWebSocket()", "N", "no connectToServer proxying", "PF"],
+        "screencast": ["P", "page.startScreencast()/stopScreencast()", "N", "frames and file output only; no overlays/chapters", "PF"],
+        "screenshot": ["V", "page.screenshot({ fullPage, clip, mask, caret, ... })", "Y", "", "BR,PF,SV"],
+        "selectOption": ["V", "page.select(selector, values)", "Y", "", "BR,SV"],
+        "sessionStorage": ["V", "page.sessionStorage", "N", "current origin", "AB"],
+        "setChecked": ["V", "page.setChecked()", "Y", "remote: approval-guarded", "PF,SV"],
+        "setContent": ["U", "page.setContent()", "N", "", ""],
+        "setDefaultNavigationTimeout": ["P", "config / per-call timeout", "Y", "", ""],
+        "setDefaultTimeout": ["P", "config / per-call timeout", "Y", "", ""],
+        "setExtraHTTPHeaders": ["V", "page.setExtraHTTPHeaders()", "N", "", "PF"],
+        "setInputFiles": ["V", "page.uploadFile() / chooseFiles() / dropFiles()", "N", "allowed directories only", "BR,PF"],
+        "setViewportSize": ["V", "page.setViewport()", "Y", "", "PF,SV"],
+        "tap": ["U", "page.tap(selector)", "N", "needs hasTouch", ""],
+        "textContent": ["V", "page.textContent()", "N", "", "BR,PF"],
+        "title": ["V", "page.title()", "Y", "", "BR,SV"],
+        "touchscreen": ["U", "page.touchscreen.tap()", "N", "", ""],
+        "type": ["U", "page.type(selector, text)", "Y", "deprecated in Playwright", ""],
+        "uncheck": ["U", "page.uncheck(selector)", "Y", "", ""],
+        "unroute": ["V", "page.unmock(match, handler?) or the remover returned by mock()", "N", "", "LE,PF"],
+        "unrouteAll": ["P", "page.network.clearMocks()", "N", "", "PF"],
+        "url": ["V", "page.url()", "Y", "", "BR,SV"],
+        "video": ["V", "page.video()", "N", "requires ffmpeg", "PF"],
+        "viewportSize": ["V", "page.viewport()", "N", "", "PF"],
+        "waitForEvent": ["V", "page.waitForEvent(event, { predicate, timeout })", "N", "", "LE"],
+        "waitForFunction": ["V", "page.waitForFunction()", "N", "local only", "PF"],
+        "waitForLoadState": ["V", "page.waitForLoadState(state) / page.waitFor({ loadState })", "Y", "", "LE"],
+        "waitForNavigation": ["N", "", "-", "deprecated in Playwright; use waitFor({ url })", ""],
+        "waitForRequest": ["V", "page.waitForRequest()", "N", "", "PF"],
+        "waitForResponse": ["V", "page.waitForResponse()", "N", "", "PF"],
+        "waitForSelector": ["V", "page.waitFor({ selector, state })", "Y", "", "BR"],
+        "waitForTimeout": ["P", "page.waitFor({ time })", "Y", "", ""],
+        "waitForURL": ["P", "page.waitFor({ url })", "Y", "", "BR"],
+        "webmcp": ["M", "", "-", "1.65 experimental WebMCP", ""],
+        "workers": ["V", "page.workers()", "N", "", "PF"]
+      },
+      "events": {
+        "close": ["V", "page.on('close')", "-", "", "LE"],
+        "console": ["V", "page.on('console') / consoleMessages()", "-", "", "LE"],
+        "crash": ["U", "page.on('crash')", "-", "wired like the verified events; no dedicated test", ""],
+        "dialog": ["V", "page.on('dialog') \u2014 listener accepts/dismisses; unhandled \u2192 safe default", "-", "", "LE"],
+        "dialogclosed": ["M", "", "-", "", ""],
+        "domcontentloaded": ["U", "page.on('domcontentloaded')", "-", "wired like the verified events; no dedicated test", ""],
+        "download": ["V", "page.on('download') / waitForDownload()", "-", "", "LE"],
+        "filechooser": ["V", "page.chooseFiles()", "N", "", "PF"],
+        "frameattached": ["V", "page.on('frameattached')", "-", "", "LE"],
+        "framedetached": ["U", "page.on('framedetached')", "-", "wired like the verified events; no dedicated test", ""],
+        "framenavigated": ["V", "page.on('framenavigated') (all frames)", "-", "", "LE"],
+        "load": ["V", "page.on('load')", "-", "", "LE"],
+        "pageerror": ["U", "page.on('pageerror')", "-", "wired like the verified events; no dedicated test", ""],
+        "popup": ["V", "page.on('popup') / waitForPopup()", "-", "", "LE"],
+        "request": ["V", "page.on('request') / page.network", "-", "", "LE"],
+        "requestfailed": ["V", "page.network.failures()", "Y", "", "BR"],
+        "requestfinished": ["U", "page.on('requestfinished')", "-", "wired like the verified events; no dedicated test", ""],
+        "response": ["V", "page.on('response') / page.network", "-", "", "LE"],
+        "websocket": ["V", "page.network.webSockets()", "Y", "", "PF"],
+        "worker": ["V", "page.workers()", "N", "", "PF"]
+      }
+    },
+    "Frame": {
+      "default": ["M", "", "-", "frame navigation (goto/setContent/waitForURL), frameElement and script tags are not exposed on frames", ""],
+      "members": {
+        "click": ["V", "frame.click(selector) \u2192 guarded BashirLocator", "N", "", "LE,BR"],
+        "content": ["U", "frame.content()", "N", "", ""],
+        "evaluate": ["V", "frame.evaluate()", "N", "local only", "LE,BR"],
+        "fill": ["V", "frame.fill()", "N", "", "LE,BR"],
+        "isDetached": ["U", "frame.isDetached()", "N", "", ""],
+        "locator": ["V", "frame.locator() \u2192 BashirLocator", "N", "", "LE,BR"],
+        "name": ["V", "frame.name", "N", "", "BR"],
+        "parentFrame": ["V", "frame.parentFrame()", "N", "", "LE"],
+        "textContent": ["V", "frame.textContent()", "N", "", "BR"],
+        "title": ["V", "frame.title()", "N", "", "LE"],
+        "url": ["V", "frame.url", "N", "", "BR"],
+        "$": ["X", "", "-", "ElementHandle API", ""],
+        "$$": ["X", "", "-", "ElementHandle API", ""],
+        "evaluateHandle": ["X", "", "-", "JSHandles are not exposed", ""],
+        "waitForNavigation": ["N", "", "-", "deprecated", ""],
+        "webmcp": ["M", "", "-", "experimental", ""],
+        "childFrames": ["V", "frame.childFrames()", "N", "", "LE"],
+        "frameLocator": ["U", "frame.frameLocator()", "N", "same class as page.frameLocator (verified)", ""],
+        "getByRole": ["V", "frame.getByRole()", "N", "", "LE"],
+        "getByLabel": ["U", "frame.getByLabel()", "N", "same implementation as page.getByLabel", ""],
+        "getByAltText": ["U", "frame.getByAltText()", "N", "same implementation as page.getByAltText", ""],
+        "getByPlaceholder": ["U", "frame.getByPlaceholder()", "N", "same implementation as page.getByPlaceholder", ""],
+        "getByTestId": ["U", "frame.getByTestId()", "N", "same implementation as page.getByTestId", ""],
+        "getByText": ["U", "frame.getByText()", "N", "same implementation as page.getByText", ""],
+        "getByTitle": ["U", "frame.getByTitle()", "N", "same implementation as page.getByTitle", ""],
+        "waitForLoadState": ["V", "frame.waitForLoadState()", "N", "", "LE"],
+        "focus": ["V", "frame.focus(selector)", "N", "", "LE"],
+        "type": ["V", "frame.type(selector, text) (pressSequentially)", "N", "", "LE"],
+        "press": ["V", "frame.press(selector, key)", "N", "", "LE"],
+        "inputValue": ["V", "frame.inputValue(selector)", "N", "", "LE"],
+        "innerText": ["V", "frame.innerText(selector)", "N", "", "LE"],
+        "getAttribute": ["V", "frame.getAttribute(selector, name)", "N", "", "LE"],
+        "isVisible": ["V", "frame.isVisible(selector)", "N", "", "LE"],
+        "isEditable": ["V", "frame.isEditable(selector)", "N", "", "LE"],
+        "isHidden": ["V", "frame.isHidden(selector)", "N", "", "LE"],
+        "waitForSelector": ["V", "frame.waitForSelector(selector, { state }) (no handle)", "N", "", "LE"],
+        "hover": ["V", "frame.hover(selector)", "N", "", "LE"],
+        "dispatchEvent": ["V", "frame.dispatchEvent(selector, type)", "N", "", "LE"],
+        "waitForTimeout": ["V", "frame.waitForTimeout(ms)", "N", "", "LE"],
+        "check": ["U", "frame.check(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "uncheck": ["U", "frame.uncheck(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "setChecked": ["U", "frame.setChecked(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "dblclick": ["U", "frame.dblclick(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "tap": ["U", "frame.tap(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "selectOption": ["U", "frame.selectOption(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "setInputFiles": ["U", "frame.setInputFiles(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "dragAndDrop": ["U", "frame.dragAndDrop(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "innerHTML": ["U", "frame.innerHTML(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "isChecked": ["U", "frame.isChecked(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "isDisabled": ["U", "frame.isDisabled(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "isEnabled": ["U", "frame.isEnabled(selector) \u2192 BashirLocator", "N", "delegates to the verified locator action", ""],
+        "goto": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "setContent": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "waitForURL": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "frameElement": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "addScriptTag": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "addStyleTag": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "$eval": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "$$eval": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "waitForFunction": ["M", "", "-", "not exposed on frames yet; use the page API", ""],
+        "page": ["M", "", "-", "not exposed on frames yet; use the page API", ""]
+      }
+    },
+    "Locator": {
+      "default": ["M", "", "-", "not implemented", ""],
+      "members": {
+        "allInnerTexts": ["V", "page.allInnerTexts() / locator.allInnerTexts()", "N", "", "PF"],
+        "allTextContents": ["V", "page.allTextContents()", "Y", "", "PF,SV"],
+        "and": ["V", "locator.and()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "ariaSnapshot": ["V", "locator.ariaSnapshot()", "N", "", "PF"],
+        "blur": ["V", "page.blur()", "N", "", "PF"],
+        "boundingBox": ["V", "visual.getBoundingBox() / locator.boundingBox()", "Y", "", "PF"],
+        "check": ["V", "locator.check()", "N", "opt-in approval guard", "BR"],
+        "clear": ["V", "locator.clear()", "N", "", "LE"],
+        "click": ["V", "locator.click()", "N", "strict; opt-in approval guard (guardConsequential / guardSelectors)", "LE,BR"],
+        "count": ["V", "page.count() / locator.count()", "Y", "", "PF,SV"],
+        "dblclick": ["V", "locator.dblclick()", "N", "", "LE"],
+        "dispatchEvent": ["V", "locator.dispatchEvent()", "N", "", "PF"],
+        "dragTo": ["U", "locator.dragTo()", "N", "", ""],
+        "drop": ["V", "page.dropFiles()", "N", "", "PF"],
+        "evaluate": ["U", "locator.evaluate()", "N", "local only", ""],
+        "evaluateAll": ["U", "locator.evaluateAll()", "N", "local only", ""],
+        "evaluateHandle": ["X", "", "-", "JSHandles are not exposed", ""],
+        "elementHandle": ["X", "", "-", "ElementHandle API", ""],
+        "elementHandles": ["X", "", "-", "ElementHandle API", ""],
+        "fill": ["V", "locator.fill()", "N", "", "BR"],
+        "filter": ["V", "locator.filter()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "focus": ["V", "locator.focus()", "N", "", "LE"],
+        "getAttribute": ["V", "locator.getAttribute()", "N", "", "PF"],
+        "getByAltText": ["V", "locator.getByAltText()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByLabel": ["V", "locator.getByLabel()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByPlaceholder": ["V", "locator.getByPlaceholder()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByRole": ["V", "locator.getByRole()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByTestId": ["V", "locator.getByTestId()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByText": ["V", "locator.getByText()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "getByTitle": ["V", "locator.getByTitle()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "highlight": ["V", "page.highlight()", "N", "", "PF"],
+        "hover": ["V", "locator.hover()", "N", "", "LE"],
+        "innerHTML": ["V", "locator.innerHTML()", "N", "", "PF"],
+        "innerText": ["V", "locator.innerText()", "N", "", "PF"],
+        "inputValue": ["V", "locator.inputValue()", "N", "", "PF"],
+        "isChecked": ["V", "locator.isChecked()", "N", "", "LE"],
+        "isDisabled": ["V", "locator.isDisabled()", "N", "", "LE"],
+        "isEditable": ["V", "locator.isEditable()", "N", "", "LE"],
+        "isEnabled": ["V", "locator.isEnabled()", "N", "", "LE"],
+        "isHidden": ["V", "locator.isHidden()", "N", "", "LE"],
+        "isVisible": ["V", "locator.isVisible()", "N", "", "LE"],
+        "locator": ["V", "locator.locator()", "N", "", "BR"],
+        "nth": ["V", "locator.nth() / { index }", "Y", "", "PF,SV"],
+        "or": ["V", "locator.or()", "Y", "remote/agent: by.* selector builder", "LE,PU"],
+        "press": ["V", "locator.press()", "N", "", "BR"],
+        "pressSequentially": ["V", "locator.pressSequentially()", "N", "", "LE"],
+        "screenshot": ["V", "page.screenshot({ selector }) / locator.screenshot()", "Y", "", "BR"],
+        "scrollIntoViewIfNeeded": ["U", "locator.scrollIntoViewIfNeeded()", "N", "", ""],
+        "selectOption": ["V", "locator.selectOption()", "N", "", "BR"],
+        "selectText": ["V", "page.selectText()", "N", "", "PF"],
+        "setChecked": ["V", "locator.setChecked()", "N", "", "PF"],
+        "setInputFiles": ["V", "locator.setInputFiles() via page.uploadFile()", "N", "allowed directories only", "BR"],
+        "tap": ["U", "locator.tap()", "N", "", ""],
+        "textContent": ["V", "locator.textContent()", "N", "", "BR,PF"],
+        "toString": ["V", "String(locator)", "-", "", "LE"],
+        "type": ["U", "locator.type()", "N", "", ""],
+        "uncheck": ["U", "locator.uncheck()", "N", "", ""],
+        "waitFor": ["V", "locator.waitFor()", "N", "", "BR"],
+        "first": ["V", "locator.first()", "N", "", "LE"],
+        "last": ["V", "locator.last()", "N", "", "LE"],
+        "all": ["V", "locator.all()", "N", "", "LE"],
+        "contentFrame": ["V", "locator.contentFrame()", "N", "", "LE"],
+        "frameLocator": ["V", "locator.frameLocator()", "N", "", "LE"],
+        "ariaSnapshotJSON": ["M", "", "-", "not implemented", ""],
+        "describe": ["M", "", "-", "not implemented", ""],
+        "description": ["M", "", "-", "not implemented", ""],
+        "hideHighlight": ["M", "", "-", "not implemented", ""],
+        "normalize": ["M", "", "-", "not implemented", ""],
+        "page": ["M", "", "-", "not implemented", ""],
+        "visible": ["M", "", "-", "not implemented", ""],
+        "waitForFunction": ["M", "", "-", "not implemented", ""],
+        "within": ["M", "", "-", "not implemented", ""]
+      }
+    },
+    "FrameLocator": {
+      "default": ["U", "page.frameLocator(selector).<method>()", "N", "", ""],
+      "members": {
+        "locator": ["V", "frameLocator.locator()", "N", "", "LE"],
+        "getByLabel": ["V", "frameLocator.getByLabel()", "N", "", "LE"],
+        "owner": ["V", "frameLocator.owner()", "N", "", "LE"]
+      }
+    },
+    "ElementHandle": {
+      "default": ["X", "", "-", "ElementHandle is discouraged by Playwright; BashirWeb exposes locators only", ""]
+    },
+    "JSHandle": {
+      "default": ["X", "", "-", "live JS object handles are not exposed (safety, remote parity)", ""]
+    },
+    "CDPSession": {
+      "default": ["X", "", "-", "raw CDP would bypass the network policy and approval layer", ""]
+    },
+    "Keyboard": {
+      "default": ["V", "page.keyboard.<method>()", "N", "", "LE"]
+    },
+    "Mouse": {
+      "default": ["V", "page.mouse.<method>()", "N", "move/down/up verified; click/wheel share the adapter", "LE"]
+    },
+    "Touchscreen": {
+      "default": ["U", "page.touchscreen.tap()", "N", "", ""]
+    },
+    "Request": {
+      "default": ["P", "RequestInfo in page.network.list() / waitForRequest()", "Y", "plain data snapshot, not a live object", "PF"],
+      "members": {
+        "existingResponse": ["M", "", "-", "", ""],
+        "frame": ["P", "RequestInfo.frameUrl", "Y", "", ""],
+        "postDataBuffer": ["M", "", "-", "", ""],
+        "postDataJSON": ["M", "", "-", "", ""],
+        "redirectedTo": ["M", "", "-", "", ""],
+        "response": ["P", "matched by requestId in network.list()", "Y", "", ""],
+        "serviceWorker": ["M", "", "-", "Phase 2", ""],
+        "sizes": ["P", "postDataSize only", "Y", "", ""],
+        "timing": ["P", "ResponseEvent.timing", "Y", "", ""]
+      }
+    },
+    "Response": {
+      "default": ["P", "ResponseEvent / waitForResponse()", "N", "plain data with optional body()", "PF"],
+      "members": {
+        "finished": ["M", "", "-", "", ""],
+        "frame": ["M", "", "-", "", ""],
+        "headerValues": ["M", "", "-", "", ""],
+        "httpVersion": ["M", "", "-", "", ""],
+        "request": ["P", "requestId", "-", "", ""],
+        "securityDetails": ["M", "", "-", "", ""]
+      }
+    },
+    "Route": {
+      "members": {
+        "abort": ["V", "mock handler \u2192 { abort }", "N", "", "PF"],
+        "continue": ["V", "mock handler \u2192 { continue: { headers, method, postData } }", "N", "URL rewriting refused (policy)", "PF"],
+        "fallback": ["V", "mock handler returns undefined", "N", "", "PF"],
+        "fetch": [
+          "V",
+          "request.fetch(overrides?) inside a mock handler",
+          "N",
+          "policy-checked API client sharing the context cookies; fulfill({ response }) to patch",
+          "LE"
+        ],
+        "fulfill": ["V", "mock handler \u2192 { fulfill }", "N", "", "PF"],
+        "request": ["V", "handler argument (RequestInfo)", "N", "", "PF"]
+      }
+    },
+    "WebSocket": {
+      "default": ["V", "page.network.webSockets()", "Y", "frames recorded as summaries", "PF"]
+    },
+    "WebSocketRoute": {
+      "default": ["P", "page.mockWebSocket() connection", "N", "", "PF"],
+      "members": {
+        "close": ["V", "ws.close()", "N", "", "PF"],
+        "connectToServer": ["M", "", "-", "would need policy checks on the upstream", ""],
+        "onClose": ["V", "ws.onClose()", "N", "", "PF"],
+        "onMessage": ["V", "ws.onMessage()", "N", "", "PF"],
+        "protocols": ["M", "", "-", "", ""],
+        "send": ["V", "ws.send()", "N", "", "PF"],
+        "url": ["V", "ws.url", "N", "", "PF"]
+      }
+    },
+    "APIRequest": {
+      "members": {
+        "newContext": ["V", "manager.newApiRequest(options)", "N", "per-hop SSRF checks", "PF"]
+      }
+    },
+    "APIRequestContext": {
+      "default": ["V", "ApiRequest.<method>()", "N", "", "PF"],
+      "members": {
+        "addCookies": ["U", "apiRequest.addCookies()", "N", "standalone clients", ""],
+        "clearCookies": ["U", "apiRequest.clearCookies(filter?)", "N", "standalone clients", ""],
+        "cookies": ["P", "apiRequest.cookies(urls?)", "N", "standalone clients only; context clients use context.cookies()", "LE"],
+        "tracing": ["M", "", "-", "", ""]
+      }
+    },
+    "APIResponse": {
+      "default": ["V", "ApiResponse fields (status, headers, body, json, text)", "N", "buffered response", "PF"],
+      "members": {
+        "dispose": ["N", "", "-", "bodies are buffered", ""],
+        "headersArray": ["M", "", "-", "", ""],
+        "securityDetails": ["M", "", "-", "", ""],
+        "serverAddr": ["M", "", "-", "", ""],
+        "timing": ["M", "", "-", "", ""]
+      }
+    },
+    "Download": {
+      "default": ["P", "DownloadRecord from page.waitForDownload()", "N", "saved automatically after policy checks", "BR,PF"],
+      "members": {
+        "cancel": ["P", "policy cancels disallowed downloads", "N", "no user-facing cancel", ""],
+        "createReadStream": ["M", "", "-", "", ""],
+        "delete": ["V", "page.downloads.delete(id)", "N", "", "LE"],
+        "failure": ["V", "record.status / reason", "N", "", "BR"],
+        "path": ["V", "record.path", "N", "", "BR"],
+        "saveAs": ["V", "page.downloads.saveAs(id, path)", "N", "local only (caller path)", "LE"],
+        "suggestedFilename": ["V", "record.suggestedFilename", "N", "", "BR"],
+        "url": ["V", "record.url", "N", "", "BR"]
+      }
+    },
+    "Dialog": {
+      "default": ["V", "page.on('dialog') DialogEvent accept/dismiss; dialogs.history / handleNext()", "N", "", "LE"],
+      "members": {
+        "page": ["N", "", "-", "records are per page", ""]
+      }
+    },
+    "FileChooser": {
+      "default": ["V", "page.chooseFiles(trigger, files)", "N", "allowed directories only", "PF"],
+      "members": {
+        "element": ["N", "", "-", "", ""],
+        "page": ["N", "", "-", "", ""]
+      }
+    },
+    "Tracing": {
+      "members": {
+        "group": ["V", "context.tracing.group()", "N", "", "PF"],
+        "groupEnd": ["V", "context.tracing.groupEnd()", "N", "", "PF"],
+        "start": ["V", "context.tracing.start()", "N", "", "PF"],
+        "startChunk": ["U", "context.tracing.startChunk()", "N", "", ""],
+        "startHar": ["V", "context.har.start()", "N", "", "PF"],
+        "stop": ["V", "context.tracing.stop()", "N", "path confined to the data directory", "PF"],
+        "stopChunk": ["U", "context.tracing.stopChunk()", "N", "", ""],
+        "stopHar": ["V", "context.har.stop()", "N", "", "PF"]
+      }
+    },
+    "Coverage": {
+      "default": ["V", "page.coverage.<method>()", "N", "Chromium only", "PF", "C"]
+    },
+    "Clock": {
+      "default": ["U", "page.clock.<method>()", "N", "", ""],
+      "members": {
+        "fastForward": ["V", "page.clock.fastForward()", "N", "", "PF"],
+        "install": ["V", "page.clock.install()", "N", "", "PF"],
+        "setFixedTime": ["V", "page.clock.setFixedTime()", "N", "", "PF"]
+      }
+    },
+    "Video": {
+      "members": {
+        "delete": ["U", "page.video().delete()", "N", "", ""],
+        "path": ["V", "page.video().path()", "N", "", "PF"],
+        "saveAs": ["U", "page.video().saveAs()", "N", "path not confined yet", ""]
+      }
+    },
+    "Screencast": {
+      "default": ["M", "", "-", "1.65 overlay/chapter APIs", ""],
+      "members": {
+        "start": ["V", "page.startScreencast()", "N", "", "PF"],
+        "stop": ["V", "page.stopScreencast()", "N", "", "PF"]
+      }
+    },
+    "Worker": {
+      "default": ["P", "page.workers() \u2192 { url }", "N", "no evaluate in workers", "PF"],
+      "members": {
+        "evaluate": ["M", "", "-", "", ""],
+        "evaluateHandle": ["X", "", "-", "JSHandles", ""],
+        "waitForEvent": ["M", "", "-", "", ""]
+      }
+    },
+    "ConsoleMessage": {
+      "default": ["P", "page.consoleMessages() \u2192 { type, text, location }", "Y", "", "PF"],
+      "members": {
+        "args": ["X", "", "-", "JSHandles", ""],
+        "page": ["N", "", "-", "", ""],
+        "worker": ["M", "", "-", "", ""],
+        "timestamp": ["M", "", "-", "", ""]
+      }
+    },
+    "WebError": {
+      "default": ["P", "page.consoleMessages() type 'pageerror'", "Y", "", ""]
+    },
+    "WebStorage": {
+      "default": ["V", "page.localStorage / page.sessionStorage: getItem, setItem, removeItem, clear, items", "N", "", "AB"]
+    },
+    "Selectors": {
+      "members": {
+        "register": ["X", "", "-", "custom selector engines run arbitrary page code", ""],
+        "setTestIdAttribute": ["V", "setTestIdAttribute(attr) / browser.testIdAttribute", "N", "process-wide; config value wins", "LE"]
+      }
+    },
+    "Credentials": {
+      "default": ["V", "context.credentials: install, create, get, delete", "N", "private keys are secrets", "AB"]
+    },
+    "Debugger": {
+      "default": ["M", "", "-", "1.65 JS debugger", ""]
+    },
+    "WebMCP": {
+      "default": ["M", "", "-", "1.65 experimental WebMCP", ""]
+    },
+    "BrowserServer": {
+      "default": ["M", "", "-", "see BrowserType.launchServer", ""]
+    },
+    "Android": {
+      "default": ["N", "", "-", "experimental target: investigation only", ""]
+    },
+    "AndroidDevice": {
+      "default": ["N", "", "-", "experimental target", ""]
+    },
+    "AndroidInput": {
+      "default": ["N", "", "-", "experimental target", ""]
+    },
+    "AndroidSocket": {
+      "default": ["N", "", "-", "experimental target", ""]
+    },
+    "AndroidWebView": {
+      "default": ["N", "", "-", "experimental target", ""]
+    },
+    "Electron": {
+      "default": ["N", "", "-", "experimental target", ""]
+    },
+    "ElectronApplication": {
+      "default": ["N", "", "-", "experimental target", ""]
+    }
+  }
+}

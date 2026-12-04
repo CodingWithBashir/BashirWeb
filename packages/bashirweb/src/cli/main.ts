@@ -1,0 +1,528 @@
+#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { VERSION, BashirWebError, CONFIG_FILE_NAMES, serializeError, type BashirWebUserConfig } from '@bashirweb/core';
+import { hasFts5, openDatabase } from '@bashirweb/storage';
+import type { ArtifactKind } from '@bashirweb/browser';
+import { BashirWeb } from '../bashirweb.js';
+import { startServer } from '../serve.js';
+import { startTraceViewer } from '../trace-viewer.js';
+
+const HELP = `bashirweb ${VERSION} — browser automation, search and crawling
+
+Usage: bashirweb <command> [options]
+
+Commands:
+  init [--force]                         Create bashirweb.config.json in the current directory
+  version                                Print the version
+  config [--json]                        Print the resolved configuration (secrets redacted)
+  doctor                                 Check Node.js, SQLite FTS5, browsers, data dir and sources
+  status [--json]                        Show index, crawl history and server status
+  search <query> [--mode local|sources|hybrid|live] [--limit n] [--page n] [--json]
+  crawl <url...> [--depth n] [--max-pages n] [--delay ms] [--no-sitemaps] [--render] [--json]
+  index add <url> | index stats          Manage the local search index
+  extract <url> [--format markdown|text|html|json] [--render]
+  browser list                           List detected browser engines
+  browser launch [url] [--engine e] [--headed]   Launch a browser and keep it open until Ctrl+C
+  browser install [engine...] [--with-deps]      Download browsers (and ffmpeg, for video) for the bundled Playwright
+  artifacts list [kind] | artifacts stats       Files under the data directory (screenshots, traces, HAR ...)
+  artifacts prune | artifacts delete <id>       Apply the artifacts.* limits now / delete one artifact by id
+  workflow validate <file>               Validate a workflow JSON file
+  workflow run <file|id> [--input k=v]...        Run a workflow
+  workflow list | workflow history       List saved workflows / recent runs
+  test [files...] [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>]
+                                          Run tests (see @bashirweb/testing)
+                                          [--bail] [--list] [--timeout ms] [--retries n]
+                                          [--workers n] [--reporter r] [--browser e]
+  server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
+  server stop                            Stop a server started from this data directory
+  mcp                                    Serve the agent tools over MCP (stdio)
+  trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer for a recorded trace
+
+Global options:
+  --config <file>     Use a specific config file
+  --data-dir <dir>    Override the data directory
+  --remote <url>      Use a remote BashirWeb server (token from BASHIRWEB_TOKEN)
+  --json              Machine-readable output
+  -h, --help          Show help
+`;
+
+const OPTIONS = {
+  help: { type: 'boolean', short: 'h' },
+  json: { type: 'boolean' },
+  config: { type: 'string' },
+  'data-dir': { type: 'string' },
+  remote: { type: 'string' },
+  force: { type: 'boolean' },
+  mode: { type: 'string' },
+  limit: { type: 'string' },
+  page: { type: 'string' },
+  depth: { type: 'string' },
+  'max-pages': { type: 'string' },
+  delay: { type: 'string' },
+  'no-sitemaps': { type: 'boolean' },
+  render: { type: 'boolean' },
+  format: { type: 'string' },
+  engine: { type: 'string' },
+  headed: { type: 'boolean' },
+  'with-deps': { type: 'boolean' },
+  input: { type: 'string', multiple: true },
+  host: { type: 'string' },
+  port: { type: 'string' },
+  // test command
+  grep: { type: 'string' },
+  'grep-invert': { type: 'boolean' },
+  tags: { type: 'string' },
+  project: { type: 'string' },
+  bail: { type: 'boolean' },
+  list: { type: 'boolean' },
+  timeout: { type: 'string' },
+  retries: { type: 'string' },
+  workers: { type: 'string' },
+  reporter: { type: 'string' },
+  browser: { type: 'string' },
+} satisfies ParseArgsConfig['options'];
+
+type Values = Record<string, string | boolean | string[] | undefined>;
+
+function int(v: unknown, name: string): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`--${name} must be a non-negative integer`);
+  return n;
+}
+
+function out(values: Values, data: unknown, human: () => void): void {
+  if (values['json']) process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+  else human();
+}
+
+function baseConfig(values: Values): BashirWebUserConfig {
+  return values['data-dir'] ? { runtime: { dataDir: resolve(String(values['data-dir'])) } } : {};
+}
+
+async function withBw<T>(values: Values, fn: (bw: BashirWeb) => Promise<T>): Promise<T> {
+  const remote = values['remote'] ? String(values['remote']) : undefined;
+  const bw = new BashirWeb({
+    config: baseConfig(values),
+    ...(values['config'] ? { configFile: String(values['config']) } : {}),
+    ...(remote ? { runtime: 'remote' as const, endpoint: remote } : {}),
+  });
+  await bw.initialize();
+  try {
+    return await fn(bw);
+  } finally {
+    await bw.shutdown();
+  }
+}
+
+function pidFile(dataDir: string): string {
+  return join(dataDir, 'server.json');
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function main(argv: string[]): Promise<number> {
+  const parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+  const values = parsed.values as Values;
+  const positionals = parsed.positionals;
+  const [cmd, sub, ...rest] = positionals;
+  if (values['help'] || !cmd || cmd === 'help') {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  switch (cmd) {
+    case 'version':
+      process.stdout.write(`${VERSION}\n`);
+      return 0;
+
+    case 'init': {
+      const existing = CONFIG_FILE_NAMES.find((n) => existsSync(join(process.cwd(), n)));
+      if (existing && !values['force']) throw new Error(`${existing} already exists (use --force to overwrite bashirweb.config.json)`);
+      const config = {
+        browser: { engine: 'chromium', headless: true },
+        search: { mode: 'hybrid', sources: [] as unknown[] },
+        crawler: { maxDepth: 2, maxPages: 100, perDomainDelay: 500, respectRobots: true },
+        security: { approval: { mode: 'deny' } },
+      };
+      writeFileSync(join(process.cwd(), 'bashirweb.config.json'), `${JSON.stringify(config, null, 2)}\n`);
+      const gi = join(process.cwd(), '.gitignore');
+      if (!existsSync(gi) || !readFileSync(gi, 'utf8').split('\n').includes('.bashirweb/')) appendFileSync(gi, `${existsSync(gi) ? '\n' : ''}.bashirweb/\n`);
+      process.stdout.write('Created bashirweb.config.json and added .bashirweb/ to .gitignore\n');
+      return 0;
+    }
+
+    case 'config':
+      return withBw(values, async (bw) => {
+        process.stdout.write(`${JSON.stringify(bw.getConfig(), null, 2)}\n`);
+        return 0;
+      });
+
+    case 'doctor': {
+      const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+      const [major, minor] = process.versions.node.split('.').map(Number) as [number, number];
+      // node:sqlite bundles FTS5 from 22.16.0 and 24.0.0; no 23.x release has it.
+      checks.push({ name: 'Node.js 22.16+ or 24+', ok: major >= 24 || (major === 22 && minor >= 16), detail: process.versions.node });
+      try {
+        const db = openDatabase(':memory:');
+        checks.push({ name: 'SQLite FTS5 (node:sqlite)', ok: hasFts5(db), detail: hasFts5(db) ? 'available' : 'missing' });
+        db.close();
+      } catch (error) {
+        checks.push({ name: 'SQLite FTS5 (node:sqlite)', ok: false, detail: (error as Error).message });
+      }
+      await withBw(values, async (bw) => {
+        checks.push({ name: 'Configuration', ok: true, detail: `runtime=${bw.runtime}, dataDir=${bw.getConfig().runtime.dataDir}` });
+        if (bw.runtime === 'remote') {
+          const h = await bw.health();
+          checks.push({ name: 'Remote server', ok: h.status !== 'error', detail: h.status });
+          return;
+        }
+        for (const e of bw.local.browsers.detectEngines())
+          checks.push({
+            name: `Browser: ${e.engine}`,
+            ok: e.source !== 'missing',
+            detail: e.executablePath ?? 'not installed (npx playwright install ' + e.engine + ')',
+          });
+        try {
+          const t0 = Date.now();
+          const browser = await bw.local.browsers.launch();
+          checks.push({ name: 'Browser launch', ok: true, detail: `${browser.engine} ${browser.version()} in ${Date.now() - t0}ms` });
+          await browser.close();
+        } catch (error) {
+          checks.push({ name: 'Browser launch', ok: false, detail: (error as Error).message.split('\n')[0] ?? '' });
+        }
+        for (const s of await bw.local.search.sourceHealth()) checks.push({ name: `Search source: ${s.name}`, ok: s.ok, detail: s.message });
+      });
+      out(values, checks, () => {
+        for (const c of checks) process.stdout.write(`${c.ok ? '✔' : '✖'} ${c.name}: ${c.detail}\n`);
+      });
+      return checks.every((c) => c.ok || c.name.startsWith('Browser: ')) ? 0 : 1;
+    }
+
+    case 'status':
+      return withBw(values, async (bw) => {
+        const dataDir = bw.getConfig().runtime.dataDir;
+        let server: unknown = { running: false };
+        if (existsSync(pidFile(dataDir))) {
+          const info = JSON.parse(readFileSync(pidFile(dataDir), 'utf8')) as { pid: number; url: string };
+          server = { running: isAlive(info.pid), ...info };
+        }
+        const status =
+          bw.runtime === 'local'
+            ? { runtime: 'local', dataDir, index: await bw.index.stats(), recentCrawls: bw.index.crawlHistory(5), server }
+            : { runtime: 'remote', health: await bw.health() };
+        out(values, status, () => process.stdout.write(`${JSON.stringify(status, null, 2)}\n`));
+        return 0;
+      });
+
+    case 'search': {
+      const query = [sub, ...rest].filter(Boolean).join(' ');
+      if (!query) throw new Error('Usage: bashirweb search <query>');
+      return withBw(values, async (bw) => {
+        const r = await bw.search(query, {
+          ...(values['mode'] ? { mode: String(values['mode']) as 'local' } : {}),
+          ...(values['limit'] ? { limit: int(values['limit'], 'limit')! } : {}),
+          ...(values['page'] ? { page: int(values['page'], 'page')! } : {}),
+        });
+        out(values, r, () => {
+          process.stdout.write(`${r.results.length} result(s) for "${r.query}" [${r.mode}${r.cached ? ', cached' : ''}] in ${r.durationMs}ms\n\n`);
+          for (const x of r.results) {
+            process.stdout.write(
+              `${x.rank}. ${x.title}\n   ${x.url}\n   [${x.source}${x.source === 'cache' ? `:${x.origin}` : ''}] ${x.providers.join(', ')}${x.publishedAt ? ` · published ${x.publishedAt.slice(0, 10)}` : ''}\n   ${x.snippet}\n\n`,
+            );
+          }
+          for (const w of r.warnings) process.stdout.write(`warning: ${w}\n`);
+          if (r.results.length === 0 && r.providers.every((p) => p.kind === 'index'))
+            process.stdout.write('Tip: the local index may be empty. Run `bashirweb crawl <url>` or configure a SearXNG source.\n');
+        });
+        return 0;
+      });
+    }
+
+    case 'crawl': {
+      const seeds = [sub, ...rest].filter((s): s is string => Boolean(s));
+      if (!seeds.length) throw new Error('Usage: bashirweb crawl <url...>');
+      return withBw(values, async (bw) => {
+        if (bw.runtime === 'local' && !values['json']) {
+          bw.events.on('crawler:progress', (p) => process.stderr.write(`\rvisited ${p.visited} · queued ${p.queued} · failed ${p.failed}   `));
+        }
+        const report = await bw.crawl({
+          seeds,
+          ...(values['depth'] !== undefined ? { maxDepth: int(values['depth'], 'depth')! } : {}),
+          ...(values['max-pages'] !== undefined ? { maxPages: int(values['max-pages'], 'max-pages')! } : {}),
+          ...(values['delay'] !== undefined ? { perDomainDelay: int(values['delay'], 'delay')! } : {}),
+          ...(values['no-sitemaps'] ? { useSitemaps: false } : {}),
+          ...(values['render'] ? { render: true } : {}),
+        });
+        out(values, report, () => {
+          process.stderr.write('\n');
+          process.stdout.write(
+            `Crawl ${report.status}: ${report.fetched} fetched, ${report.skipped} skipped, ${report.failed} failed, ${report.blocked} blocked in ${report.durationMs}ms\n`,
+          );
+          for (const p of report.pages.filter((x) => x.outcome !== 'fetched').slice(0, 20)) process.stdout.write(`  ${p.outcome}: ${p.url} (${p.reason})\n`);
+        });
+        return report.status === 'completed' ? 0 : 1;
+      });
+    }
+
+    case 'index':
+      return withBw(values, async (bw) => {
+        if (sub === 'add' && rest[0]) {
+          const r = await bw.index.addUrl(rest[0]);
+          out(values, r, () => process.stdout.write(`${r.status}: ${r.title} (${r.url})\n`));
+        } else if (sub === 'stats') {
+          const s = await bw.index.stats();
+          out(values, s, () => process.stdout.write(`${JSON.stringify(s, null, 2)}\n`));
+        } else throw new Error('Usage: bashirweb index add <url> | index stats');
+        return 0;
+      });
+
+    case 'extract': {
+      if (!sub) throw new Error('Usage: bashirweb extract <url> [--format markdown|text|html|json] [--render]');
+      const format = String(values['format'] ?? 'markdown');
+      if (!['markdown', 'text', 'html', 'json'].includes(format)) throw new Error('--format must be markdown, text, html or json');
+      return withBw(values, async (bw) => {
+        // Plain HTTP unless --render: network policy and robots.txt apply (see crawler.respectRobots). Works with --remote.
+        const doc = await bw.extract(sub, { render: Boolean(values['render']) });
+        process.stdout.write(
+          `${format === 'json' ? JSON.stringify(doc, null, 2) : format === 'text' ? doc.text : format === 'html' ? doc.html : doc.markdown}\n`,
+        );
+        return 0;
+      });
+    }
+
+    case 'browser':
+      if (sub === 'install') {
+        // Delegates to the playwright-core version BashirWeb is built against.
+        const { playwrightCliPath } = await import('@bashirweb/browser');
+        const { spawnSync } = await import('node:child_process');
+        const engines = rest.length ? rest : ['chromium'];
+        const bad = engines.filter((e) => !['chromium', 'firefox', 'webkit', 'ffmpeg'].includes(e));
+        if (bad.length) throw new Error(`Unknown engine(s): ${bad.join(', ')} (expected chromium, firefox, webkit or ffmpeg)`);
+        const r = spawnSync(process.execPath, [playwrightCliPath(), 'install', ...(values['with-deps'] ? ['--with-deps'] : []), ...engines], {
+          stdio: 'inherit',
+        });
+        return r.status ?? 1;
+      }
+      return withBw(values, async (bw) => {
+        if (sub === 'list') {
+          const engines = bw.local.browsers.detectEngines();
+          out(values, engines, () => {
+            for (const e of engines)
+              process.stdout.write(`${e.engine.padEnd(9)} ${e.source === 'missing' ? 'not installed' : `${e.executablePath} (${e.source})`}\n`);
+          });
+          return 0;
+        }
+        if (sub === 'launch') {
+          const browser = await bw.local.browsers.launch({
+            ...(values['engine'] ? { engine: String(values['engine']) as 'chromium' } : {}),
+            headless: !values['headed'],
+          });
+          const ctx = await browser.newContext();
+          const page = await ctx.newPage();
+          if (rest[0]) await page.goto(rest[0]);
+          process.stdout.write(`${browser.engine} ${browser.version()} running${values['headed'] ? '' : ' (headless)'}. Press Ctrl+C to close.\n`);
+          await new Promise<void>((r) => {
+            process.once('SIGINT', r);
+            process.once('SIGTERM', r);
+            browser.adapter.onDisconnected(() => r());
+          });
+          return 0;
+        }
+        throw new Error('Usage: bashirweb browser list | browser launch [url] | browser install [engine...] [--with-deps]');
+      });
+
+    case 'artifacts':
+      return withBw(values, async (bw) => {
+        const a = bw.artifacts;
+        if (!sub || sub === 'list') {
+          const list = a.list(rest[0] ? { kind: rest[0] as ArtifactKind } : {});
+          out(values, list, () => {
+            if (!list.length) process.stdout.write('No artifacts.\n');
+            for (const x of list) process.stdout.write(`${x.modifiedAt}  ${String(x.bytes).padStart(10)}  ${x.id}\n`);
+          });
+        } else if (sub === 'stats') {
+          const st = a.stats();
+          out(values, st, () => {
+            process.stdout.write(`${st.files} files, ${st.bytes} bytes\n`);
+            for (const [k, v] of Object.entries(st.byKind)) if (v.files) process.stdout.write(`  ${k.padEnd(12)} ${v.files} files, ${v.bytes} bytes\n`);
+          });
+        } else if (sub === 'prune') {
+          const r = await a.prune();
+          out(values, r, () => process.stdout.write(`Deleted ${r.deleted.length} files (${r.freedBytes} bytes).\n`));
+        } else if (sub === 'delete' && rest[0]) {
+          const ok = a.delete(rest[0]);
+          out(values, { deleted: ok }, () => process.stdout.write(ok ? 'Deleted.\n' : 'Not found.\n'));
+          return ok ? 0 : 1;
+        } else throw new Error('Usage: bashirweb artifacts list [kind] | stats | prune | delete <id>');
+        return 0;
+      });
+
+    case 'workflow':
+      return withBw(values, async (bw) => {
+        if (sub === 'validate' && rest[0]) {
+          const def = JSON.parse(readFileSync(rest[0], 'utf8')) as unknown;
+          const r = bw.workflows.validate(def);
+          out(values, r, () =>
+            process.stdout.write(r.valid ? 'Workflow is valid\n' : `Invalid workflow:\n${r.issues.map((i) => `  ${i.path}: ${i.message}`).join('\n')}\n`),
+          );
+          return r.valid ? 0 : 1;
+        }
+        if (sub === 'run' && rest[0]) {
+          const inputs: Record<string, string> = {};
+          for (const kv of (values['input'] as string[] | undefined) ?? []) {
+            const i = kv.indexOf('=');
+            if (i < 1) throw new Error(`--input must be key=value (got "${kv}")`);
+            inputs[kv.slice(0, i)] = kv.slice(i + 1);
+          }
+          const ref = existsSync(rest[0]) ? (JSON.parse(readFileSync(rest[0], 'utf8')) as never) : rest[0];
+          const record = await bw.workflows.run(ref, { inputs });
+          out(values, record, () => {
+            process.stdout.write(`Run ${record.runId}: ${record.status} in ${record.durationMs}ms (${record.executedSteps} steps)\n`);
+            for (const s of record.steps)
+              process.stdout.write(
+                `  ${s.status === 'completed' ? '✔' : s.status === 'failed' ? '✖' : '-'} ${s.path} ${s.type}${s.name ? ` "${s.name}"` : ''}${s.error ? ` — ${s.error.message}` : ''}\n`,
+              );
+          });
+          return record.status === 'completed' ? 0 : 1;
+        }
+        if (sub === 'list') {
+          const list = bw.workflows.list();
+          out(values, list, () => list.forEach((w) => process.stdout.write(`${w.id}  v${w.version}  ${w.name} (${w.steps} steps)\n`)));
+          return 0;
+        }
+        if (sub === 'history') {
+          const h = bw.workflows.history({ limit: 20 });
+          out(values, h, () =>
+            h.forEach((r) => process.stdout.write(`${r.runId}  ${r.status.padEnd(9)} ${r.workflowName} v${r.workflowVersion}  ${r.startedAt}\n`)),
+          );
+          return 0;
+        }
+        throw new Error('Usage: bashirweb workflow validate <file> | run <file|id> | list | history');
+      });
+
+    case 'server': {
+      if (sub === 'start') {
+        const cfg: BashirWebUserConfig = {
+          ...baseConfig(values),
+          server: { ...(values['host'] ? { host: String(values['host']) } : {}), ...(values['port'] ? { port: int(values['port'], 'port')! } : {}) },
+        };
+        const { server, url, config } = await startServer({ config: cfg, ...(values['config'] ? { configFile: String(values['config']) } : {}) });
+        writeFileSync(pidFile(config.runtime.dataDir), JSON.stringify({ pid: process.pid, url, startedAt: new Date().toISOString() }));
+        process.stdout.write(`BashirWeb server listening on ${url}${config.server.tokens.length ? '' : ' (no auth — loopback only)'}\n`);
+        await new Promise<void>((r) => {
+          process.once('SIGINT', r);
+          process.once('SIGTERM', r);
+        });
+        process.stdout.write('Shutting down...\n');
+        await server.close();
+        rmSync(pidFile(config.runtime.dataDir), { force: true });
+        return 0;
+      }
+      if (sub === 'stop') {
+        return withBw(values, async (bw) => {
+          const file = pidFile(bw.getConfig().runtime.dataDir);
+          if (!existsSync(file)) throw new Error('No server is recorded for this data directory');
+          const info = JSON.parse(readFileSync(file, 'utf8')) as { pid: number };
+          if (!isAlive(info.pid)) {
+            rmSync(file, { force: true });
+            process.stdout.write('Server was not running (stale record removed)\n');
+            return 0;
+          }
+          process.kill(info.pid, 'SIGTERM');
+          for (let i = 0; i < 100 && isAlive(info.pid); i++) await new Promise((r) => setTimeout(r, 100));
+          process.stdout.write(isAlive(info.pid) ? 'Sent SIGTERM; server is still shutting down\n' : 'Server stopped\n');
+          return 0;
+        });
+      }
+      throw new Error('Usage: bashirweb server start | server stop');
+    }
+
+    case 'test': {
+      const { runTests } = await import('@bashirweb/testing');
+      const summary = await runTests({
+        ...(values['config'] ? { configFile: String(values['config']) } : {}),
+        files: rest.length ? rest : undefined,
+        grep: values['grep'] ? String(values['grep']) : undefined,
+        grepInvert: Boolean(values['grep-invert']),
+        tags: values['tags']
+          ? String(values['tags'])
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : undefined,
+        project: values['project'] ? String(values['project']) : undefined,
+        bail: Boolean(values['bail']),
+        list: Boolean(values['list']),
+        overrides: {
+          ...(values['timeout'] ? { timeout: int(values['timeout'], 'timeout')! } : {}),
+          ...(values['retries'] !== undefined ? { retries: int(values['retries'], 'retries')! } : {}),
+          ...(values['workers'] ? { workers: int(values['workers'], 'workers')! } : {}),
+          ...(values['reporter'] ? { reporter: String(values['reporter']) } : {}),
+          ...(values['browser'] ? { browsers: [String(values['browser']) as 'chromium' | 'firefox' | 'webkit'] } : {}),
+        },
+      });
+      if (values['json']) process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+      return summary.exitCode;
+    }
+
+    case 'trace': {
+      const traceSub = sub;
+      if (traceSub !== 'view') {
+        process.stderr.write('Usage: bashirweb trace view <file.zip> [--host h] [--port p]\n');
+        return 1;
+      }
+      const traceFile = rest[0];
+      if (!traceFile) {
+        process.stderr.write('Usage: bashirweb trace view <file.zip> [--host h] [--port p]\n');
+        return 1;
+      }
+      const handle = await startTraceViewer(resolve(traceFile), {
+        host: values['host'] ? String(values['host']) : undefined,
+        port: values['port'] ? int(values['port'], 'port')! : undefined,
+      });
+      const message = `Trace viewer serving ${handle.url} (trace: ${traceFile})\nPress Ctrl+C to stop.\n`;
+      process.stdout.write(message);
+      await new Promise<void>((resolvePromise) => {
+        const stop = (): void => {
+          void handle.close().then(() => resolvePromise());
+        };
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+      });
+      return 0;
+    }
+
+    case 'mcp':
+      return withBw(values, async (bw) => {
+        await bw.mcp().serve();
+        return 0;
+      });
+
+    default:
+      throw new Error(`Unknown command "${cmd}". Run "bashirweb --help".`);
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    const json = process.argv.includes('--json');
+    if (json) process.stdout.write(`${JSON.stringify({ error: serializeError(error) }, null, 2)}\n`);
+    else {
+      process.stderr.write(`Error: ${(error as Error).message}\n`);
+      if (error instanceof BashirWebError && error.hint) process.stderr.write(`Hint: ${error.hint}\n`);
+    }
+    process.exitCode = 1;
+  },
+);

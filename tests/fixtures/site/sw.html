@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Service worker fixture</title></head>
+<body>
+  <h1>Service worker</h1>
+  <p id="sw-status">pending</p>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(
+        () => { document.getElementById('sw-status').textContent = 'registered'; },
+        (e) => { document.getElementById('sw-status').textContent = 'failed: ' + e.message; },
+      );
+    } else {
+      document.getElementById('sw-status').textContent = 'unsupported';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SPA fixture</title></head>
+<body><nav><a href="/spa/about" data-route>About</a> <a href="/spa/contact" data-route>Contact</a></nav>
+<main id="view"><h1>Home view</h1></main>
+<script>
+  for (const a of document.querySelectorAll('[data-route]')) a.addEventListener('click', (e) => {
+    e.preventDefault();
+    history.pushState({}, '', a.getAttribute('href'));
+    document.getElementById('view').innerHTML = '<h1>' + a.textContent + ' view</h1>';
+    document.title = a.textContent + ' - SPA fixture';
+  });
+</script></body></html>

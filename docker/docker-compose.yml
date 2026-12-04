@@ -1,0 +1,61 @@
+# BashirWeb server with an optional self-hosted SearXNG for keyless web search.
+#
+#   export BASHIRWEB_SERVER_TOKENS="$(openssl rand -hex 24)"
+#   docker compose -f docker/docker-compose.yml up --build
+#   # with SearXNG:
+#   docker compose -f docker/docker-compose.yml --profile searxng up --build
+#   # with PostgreSQL as the search index (set the two BASHIRWEB_* lines below as well):
+#   export BASHIRWEB_POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+#   docker compose -f docker/docker-compose.yml --profile postgres up --build
+services:
+  bashirweb:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: bashirweb:local
+    ports:
+      - '127.0.0.1:7070:7070'
+    environment:
+      BASHIRWEB_SERVER_TOKENS: ${BASHIRWEB_SERVER_TOKENS:?set BASHIRWEB_SERVER_TOKENS}
+      # Uncomment both when running the searxng profile. The hosted server blocks private
+      # addresses, so the SearXNG container must be trusted explicitly:
+      # BASHIRWEB_SEARXNG_URL: http://searxng:8080
+      # BASHIRWEB_ALLOWED_HOSTS: searxng
+      # Uncomment both when running the postgres profile (the index connects directly, so no
+      # allowlist entry is needed; the network policy only governs fetching web content):
+      # BASHIRWEB_INDEX_BACKEND: postgres
+      # BASHIRWEB_POSTGRES_URL: postgres://bashirweb:${BASHIRWEB_POSTGRES_PASSWORD}@postgres:5432/bashirweb
+    volumes:
+      - bashirweb-data:/data
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: '1gb'
+    restart: unless-stopped
+
+  searxng:
+    profiles: ['searxng']
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    restart: unless-stopped
+
+  postgres:
+    profiles: ['postgres']
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bashirweb
+      POSTGRES_DB: bashirweb
+      POSTGRES_PASSWORD: ${BASHIRWEB_POSTGRES_PASSWORD:-} # the postgres image refuses to start if empty
+    volumes:
+      - bashirweb-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bashirweb -d bashirweb']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  bashirweb-data:
+  bashirweb-pg:

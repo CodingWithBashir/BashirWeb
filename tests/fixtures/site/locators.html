@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Locators fixture</title></head>
+<body>
+  <main>
+    <h1>Locators</h1>
+    <section class="card" data-testid="card-apple"><h2>Apple</h2><p>Fruit</p><button type="button" class="buy">Add to list</button></section>
+    <section class="card" data-testid="card-carrot"><h2>Carrot</h2><p>Vegetable</p><button type="button" class="buy">Add to list</button><span class="badge">new</span></section>
+    <section class="card" data-testid="card-pear"><h2>Pear</h2><p>Fruit</p><button type="button" class="buy">Add to list</button></section>
+    <p id="picked">none</p>
+    <input placeholder="Search produce" id="q">
+    <img alt="Basket logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">
+    <span title="Total count" id="total">3</span>
+    <div data-qa="custom-id">Custom attribute</div>
+    <button type="button" id="dbl">Double 0</button>
+    <button type="button" id="hover-target">Hover me</button>
+    <p id="hover-out">-</p>
+    <button type="button" id="say">Log to console</button>
+    <button type="button" id="ask">Ask</button>
+    <p id="answer">-</p>
+    <button type="button" id="alerting">Alert</button>
+    <button type="button" id="popup">Open popup</button>
+    <button type="button" id="add-frame">Add frame</button>
+    <button type="button" id="delete-btn">Delete everything</button>
+    <p id="kb-out">-</p>
+    <input id="kb" aria-label="Keyboard input">
+    <canvas id="pad" width="200" height="100" style="border:1px solid #888"></canvas>
+    <p id="pad-out">-</p>
+    <a id="dl" href="/files/report.csv" download="report.csv">Download report</a>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    for (const b of document.querySelectorAll('.buy')) b.addEventListener('click', () => { $('picked').textContent = b.closest('.card').querySelector('h2').textContent; });
+    let d = 0;
+    $('dbl').addEventListener('dblclick', () => { d += 1; $('dbl').textContent = 'Double ' + d; });
+    $('hover-target').addEventListener('mouseenter', () => { $('hover-out').textContent = 'hovered'; });
+    $('say').addEventListener('click', () => console.log('hello from page'));
+    $('ask').addEventListener('click', () => { const r = confirm('Proceed?'); $('answer').textContent = r ? 'yes' : 'no'; });
+    $('alerting').addEventListener('click', () => { alert('Heads up'); $('answer').textContent = 'alerted'; });
+    $('popup').addEventListener('click', () => window.open('/frame-inner.html', '_blank'));
+    $('add-frame').addEventListener('click', () => { const f = document.createElement('iframe'); f.name = 'late'; f.src = '/frame-inner.html'; document.body.appendChild(f); });
+    $('delete-btn').addEventListener('click', () => { $('picked').textContent = 'deleted'; });
+    $('kb').addEventListener('keydown', (e) => { $('kb-out').textContent = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + e.key; });
+    $('pad').addEventListener('mousedown', (e) => { $('pad-out').textContent = 'down:' + e.offsetX + ',' + e.offsetY; });
+    $('pad').addEventListener('mouseup', () => { $('pad-out').textContent += ' up'; });
+  </script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # Real PostgreSQL for tests/unit/postgres-index.test.ts (otherwise those tests use embedded PGlite only).
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bw
+          POSTGRES_PASSWORD: bw-ci-only
+          POSTGRES_DB: bwtest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bw -d bwtest" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      BASHIRWEB_TEST_POSTGRES_URL: postgres://bw:bw-ci-only@127.0.0.1:5432/bwtest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds the packages and the dashboard (tests/integration/dashboard.test.ts needs it).
+      - run: pnpm build
+      - run: chmod +x packages/bashirweb/dist/cli/main.js
+      # Playwright-managed Chromium matching the bundled playwright-core version (no system Chromium needed).
+      # ffmpeg is needed for video recording (recordVideo / startScreencast with a path).
+      - run: node packages/bashirweb/dist/cli/main.js browser install chromium ffmpeg --with-deps
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm run docs
+      - run: pnpm run compat
+      - run: pnpm test
+      - run: pnpm examples
+
+  node-floor:
+    # The oldest supported Node: node:sqlite first bundles FTS5 in 22.16.0 (and 24.0.0).
+    name: node 22.16.0 (floor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node packages/bashirweb/dist/cli/main.js version
+      # Unit tests plus the browser-free integration suites (crawl, index, search, CLI).
+      - run: pnpm exec vitest run --project unit --project integration tests/unit tests/integration/search.test.ts tests/integration/cli.test.ts
+
+  engines:
+    # The integration suites against Firefox and WebKit via the normal config path (BASHIRWEB_BROWSER).
+    # connect.test.ts is excluded: it attaches over the Chrome DevTools Protocol, which is Chromium-only.
+    name: engines (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    env:
+      BASHIRWEB_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: chmod +x packages/bashirweb/dist/cli/main.js
+      - run: node packages/bashirweb/dist/cli/main.js browser install ${{ matrix.engine }} ffmpeg --with-deps
+      - run: node packages/bashirweb/dist/cli/main.js doctor
+      - run: pnpm exec vitest run --project integration --exclude tests/integration/connect.test.ts
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BW_TOKEN: ci-smoke-token-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: bashirweb:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start fixture site and PostgreSQL
+        run: |
+          docker network create bw
+          docker run -d --name fixtures --network bw -v "$PWD/tests/fixtures/site:/srv:ro" -w /srv python:3.12-alpine python -m http.server 8080
+          docker run -d --name postgres --network bw -e POSTGRES_USER=bw -e POSTGRES_PASSWORD=bw-ci-only -e POSTGRES_DB=bashirweb postgres:16-alpine
+          for i in $(seq 1 30); do docker exec postgres pg_isready -U bw -d bashirweb && break; sleep 2; done
+      - name: Start servers (SQLite and PostgreSQL index)
+        # The hosted policy blocks private addresses, so the fixture container is trusted explicitly.
+        run: |
+          docker run -d --name bw-sqlite --network bw -p 127.0.0.1:7070:7070 --shm-size 1g \
+            -e BASHIRWEB_SERVER_TOKENS="$BW_TOKEN" -e BASHIRWEB_ALLOWED_HOSTS=fixtures bashirweb:ci
+          docker run -d --name bw-postgres --network bw -p 127.0.0.1:7071:7070 --shm-size 1g \
+            -e BASHIRWEB_SERVER_TOKENS="$BW_TOKEN" -e BASHIRWEB_ALLOWED_HOSTS=fixtures \
+            -e BASHIRWEB_INDEX_BACKEND=postgres -e BASHIRWEB_POSTGRES_URL=postgres://bw:bw-ci-only@postgres:5432/bashirweb bashirweb:ci
+      - name: Smoke test (SQLite index)
+        run: node scripts/docker-smoke.mjs
+        env:
+          BW_URL: http://127.0.0.1:7070
+          FIXTURES_URL: http://fixtures:8080
+      - name: Smoke test (PostgreSQL index)
+        run: node scripts/docker-smoke.mjs
+        env:
+          BW_URL: http://127.0.0.1:7071
+          FIXTURES_URL: http://fixtures:8080
+          EXPECT_BACKEND: postgres
+      - name: Container health and user
+        run: |
+          for i in $(seq 1 20); do s=$(docker inspect -f '{{.State.Health.Status}}' bw-sqlite); [ "$s" = healthy ] && break; sleep 3; done
+          docker inspect -f '{{.State.Health.Status}}' bw-sqlite | grep -x healthy
+          docker exec bw-sqlite id -un | grep -x bashirweb
+          docker exec bw-sqlite node /app/dist/cli/main.js version
+      - name: Server logs (SQLite)
+        if: failure()
+        run: docker logs bw-sqlite 2>&1 | tail -n 10 | cut -c1-400 | sed 's/^/::warning title=bw-sqlite::/'
+      - name: Server logs (PostgreSQL)
+        if: failure()
+        run: docker logs bw-postgres 2>&1 | tail -n 10 | cut -c1-400 | sed 's/^/::warning title=bw-postgres::/'
+
+  package-verify:
+    # Cross-platform package verification (R8): the built CLI and the
+    # browser-free test suite must work on Windows, macOS and Linux.
+    name: package verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The CLI must run and report its version on every platform.
+      - run: node packages/bashirweb/dist/cli/main.js version
+      # Typecheck and the browser-free unit suite (no Chromium needed).
+      - run: pnpm typecheck
+      - run: pnpm exec vitest run --project unit tests/unit/core.test.ts tests/unit/security.test.ts tests/unit/policy-engine.test.ts tests/unit/agent-server.test.ts tests/unit/ws-stream.test.ts tests/unit/session-persistence.test.ts tests/unit/search.test.ts tests/unit/artifacts.test.ts tests/unit/testing.test.ts tests/unit/workflow.test.ts tests/unit/trace-parser.test.ts tests/unit/playwright-parity.test.ts tests/unit/browser-units.test.ts tests/unit/local-model.test.ts tests/unit/storage-extraction.test.ts tests/unit/postgres-index.test.ts

@@ -1,0 +1,38 @@
+{
+  "name": "@bashirweb/testing",
+  "version": "0.1.0",
+  "description": "BashirWeb Test — a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CodingWithBashir/BashirWeb.git",
+    "directory": "packages/testing"
+  },
+  "engines": {
+    "node": ">=22.16.0 <23 || >=24"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@bashirweb/core": "workspace:*",
+    "@bashirweb/security": "workspace:*",
+    "@bashirweb/browser": "workspace:*",
+    "@bashirweb/storage": "workspace:*"
+  }
+}

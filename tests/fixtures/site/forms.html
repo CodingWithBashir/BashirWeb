@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Forms fixture</title></head>
+<body>
+  <main>
+    <h1>Account forms</h1>
+    <section aria-labelledby="login-h">
+      <h2 id="login-h">Sign in</h2>
+      <form id="login" action="/echo" method="post">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required>
+        <label><input type="checkbox" name="remember" value="yes"> Remember me</label>
+        <button type="submit">Sign in</button>
+      </form>
+    </section>
+    <section aria-labelledby="profile-h">
+      <h2 id="profile-h">Profile</h2>
+      <form id="profile" action="/echo" method="post">
+        <label for="fullname">Full name</label>
+        <input id="fullname" name="fullname" placeholder="Jane Doe">
+        <label for="country">Country</label>
+        <select id="country" name="country">
+          <option value="">Choose…</option>
+          <option value="rw">Rwanda</option>
+          <option value="ke">Kenya</option>
+          <option value="ug">Uganda</option>
+        </select>
+        <fieldset>
+          <legend>Plan</legend>
+          <label><input type="radio" name="plan" value="free" checked> Free</label>
+          <label><input type="radio" name="plan" value="pro"> Pro</label>
+        </fieldset>
+        <label for="bio">Short bio</label>
+        <textarea id="bio" name="bio"></textarea>
+        <label><input type="checkbox" name="newsletter" value="yes"> Subscribe to newsletter</label>
+        <button type="submit">Save profile</button>
+      </form>
+    </section>
+    <section aria-label="Items">
+      <h2>Items</h2>
+      <ul>
+        <li>Report A <button type="button" class="del" data-item="a">Delete</button></li>
+        <li>Report B <button type="button" class="del" data-item="b">Delete</button></li>
+      </ul>
+      <p id="deleted">none</p>
+      <button type="button" id="order">Place order</button>
+      <p id="ordered">no</p>
+    </section>
+    <p id="clicks">0</p>
+    <button type="button" id="counter" aria-label="Increment counter">+1</button>
+    <button type="button" id="hint-action" data-bw-consequential="confirm">Save draft</button>
+    <p id="hint-clicked">no</p>
+  </main>
+  <script>
+    let n = 0;
+    document.getElementById('counter').addEventListener('click', () => { document.getElementById('clicks').textContent = String(++n); });
+    for (const b of document.querySelectorAll('.del')) b.addEventListener('click', () => { document.getElementById('deleted').textContent = b.dataset.item; });
+    document.getElementById('order').addEventListener('click', () => { document.getElementById('ordered').textContent = 'yes'; });
+    document.getElementById('hint-action').addEventListener('click', () => { document.getElementById('hint-clicked').textContent = 'yes'; });
+  </script>
+</body>
+</html>
