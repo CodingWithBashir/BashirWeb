@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   CancelledError,
   CrawlError,
@@ -46,6 +47,8 @@ export interface CrawlOptions {
   signal?: AbortSignal;
   /** Called for every successfully processed HTML page. */
   onPage?: (page: CrawledPage) => void | Promise<void>;
+  /** Skip re-indexing pages whose content is unchanged (change detection via content hash). */
+  incremental?: boolean;
 }
 
 export interface CrawledPage {
@@ -66,7 +69,7 @@ export interface CrawlPageRecord {
   url: string;
   depth: number;
   status: number | null;
-  outcome: 'fetched' | 'skipped' | 'failed' | 'blocked';
+  outcome: 'fetched' | 'skipped' | 'failed' | 'blocked' | 'unchanged';
   reason: string | null;
   title: string | null;
   durationMs: number | null;
@@ -76,7 +79,7 @@ export interface CrawlPageRecord {
 export interface CrawlReport {
   id: string;
   seeds: string[];
-  status: 'running' | 'completed' | 'cancelled' | 'failed';
+  status: 'running' | 'paused' | 'completed' | 'cancelled' | 'failed';
   startedAt: string;
   finishedAt: string | null;
   durationMs: number;
@@ -85,6 +88,7 @@ export interface CrawlReport {
   failed: number;
   skipped: number;
   blocked: number;
+  unchanged: number;
   queued: number;
   pages: CrawlPageRecord[];
   robots: Array<{ origin: string; status: string }>;
@@ -98,12 +102,14 @@ function matches(patterns: Array<string | RegExp>, url: string): boolean {
 const NON_HTML_EXT =
   /\.(jpg|jpeg|png|gif|webp|svg|ico|pdf|zip|gz|tgz|rar|7z|exe|dmg|msi|mp3|mp4|avi|mov|webm|woff2?|ttf|eot|css|js|json|xml|rss|atom|csv|xlsx?|docx?|pptx?)(\?|$)/i;
 
-/** A running crawl. Await `done` for the final report; call `cancel()` to stop early. */
+/** A running crawl. Await `done` for the final report; call `cancel()` to stop early, `pause()`/`resume()` to suspend and restart. */
 export class CrawlJob {
   readonly id = createId('crawl');
   readonly report: CrawlReport;
   readonly done: Promise<CrawlReport>;
   private readonly controller = new AbortController();
+  private paused = false;
+  private readonly resumeWaiters: Array<() => void> = [];
 
   constructor(
     private readonly crawler: Crawler,
@@ -121,6 +127,7 @@ export class CrawlJob {
       failed: 0,
       skipped: 0,
       blocked: 0,
+      unchanged: 0,
       queued: 0,
       pages: [],
       robots: [],
@@ -135,6 +142,33 @@ export class CrawlJob {
 
   cancel(): void {
     this.controller.abort();
+  }
+
+  /** Suspends the crawl at the next page boundary. In-flight pages finish; no new pages start until `resume()`. */
+  async pause(): Promise<void> {
+    if (this.paused || this.report.status !== 'running') return;
+    this.paused = true;
+    this.report.status = 'paused';
+    this.crawler.persist(this.report);
+  }
+
+  /** Resumes a paused crawl. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.report.status = 'running';
+    const waiters = this.resumeWaiters.splice(0);
+    for (const w of waiters) w();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  async waitIfPaused(): Promise<void> {
+    if (this.paused) {
+      await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
+    }
   }
 
   get signal(): AbortSignal {
@@ -183,6 +217,9 @@ export class Crawler {
         visited INTEGER NOT NULL DEFAULT 0, fetched INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
         skipped INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, report TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS crawl_fingerprints (
+        url TEXT PRIMARY KEY, content_hash TEXT NOT NULL, fetched_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -224,7 +261,7 @@ export class Crawler {
     return row ? (JSON.parse(row.report) as CrawlReport) : null;
   }
 
-  private persist(report: CrawlReport): void {
+  persist(report: CrawlReport): void {
     this.deps.db
       ?.prepare(
         'INSERT INTO crawl_history (id, seeds, status, started_at, finished_at, visited, fetched, failed, skipped, blocked, report) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, finished_at=excluded.finished_at, visited=excluded.visited, fetched=excluded.fetched, failed=excluded.failed, skipped=excluded.skipped, blocked=excluded.blocked, report=excluded.report',
@@ -245,6 +282,29 @@ export class Crawler {
   }
 
   /** Waits until the host may be requested again (per-domain rate limiting, serialized per host). */
+  /** Stable content fingerprint for change detection. */
+  private fingerprint(html: string): string {
+    return createHash('sha256').update(html).digest('hex');
+  }
+
+  /** Returns the stored fingerprint hash for a URL, or null. */
+  private getFingerprint(url: string): string | null {
+    const row = this.deps.db?.prepare('SELECT content_hash FROM crawl_fingerprints WHERE url = ?').get(url) as { content_hash: string } | undefined;
+    return row?.content_hash ?? null;
+  }
+
+  /** Records the fingerprint for a URL (change detection). */
+  private setFingerprint(url: string, hash: string): void {
+    this.deps.db
+      ?.prepare('INSERT INTO crawl_fingerprints (url, content_hash, fetched_at) VALUES (?,?,?) ON CONFLICT(url) DO UPDATE SET content_hash=excluded.content_hash, fetched_at=excluded.fetched_at')
+      .run(url, hash, new Date().toISOString());
+  }
+
+  /** Drops fingerprints (e.g. for a full re-crawl). */
+  clearFingerprints(): void {
+    this.deps.db?.exec('DELETE FROM crawl_fingerprints');
+  }
+
   private async throttle(host: string, delay: number, signal: AbortSignal): Promise<void> {
     const prev = this.hostLocks.get(host) ?? Promise.resolve();
     let release!: () => void;
@@ -318,13 +378,24 @@ export class Crawler {
       }
       let active = 0;
       let processed = 0;
-      await new Promise<void>((resolve, reject) => {
-        const pump = () => {
+      await new Promise<void>(async (resolve, reject) => {
+        let settled = false;
+        const finish = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        const pump = async () => {
+          if (settled) return;
           if (signal.aborted) {
-            if (active === 0) resolve();
+            if (active === 0) finish();
             return;
           }
-          while (active < concurrency && queue.length && processed < maxPages) {
+          // Pause gate: suspend at a page boundary until resume() is called.
+          await job.waitIfPaused();
+          if (settled || signal.aborted) return;
+          while (!settled && active < concurrency && queue.length && processed < maxPages) {
             const item = queue.shift()!;
             processed++;
             active++;
@@ -339,16 +410,19 @@ export class Crawler {
                 active--;
                 report.queued = queue.length;
                 this.deps.events.emit('crawler:progress', { crawlId: job.id, visited: report.visited, queued: queue.length, failed: report.failed });
-                if ((queue.length === 0 || processed >= maxPages || signal.aborted) && active === 0) resolve();
-                else pump();
+                if ((queue.length === 0 || processed >= maxPages || signal.aborted) && active === 0) finish();
+                else void pump();
               });
           }
-          if (active === 0 && (queue.length === 0 || processed >= maxPages)) resolve();
+          if (active === 0 && (queue.length === 0 || processed >= maxPages)) finish();
         };
         try {
-          pump();
+          await pump();
         } catch (error) {
-          reject(error);
+          if (!settled) {
+            settled = true;
+            reject(error);
+          }
         }
       });
       report.status = signal.aborted ? 'cancelled' : 'completed';
@@ -447,6 +521,18 @@ export class Crawler {
         report.skipped++;
         return;
       }
+      // Change detection: compare the content hash against the stored fingerprint.
+      const hash = this.fingerprint(html);
+      const previous = this.getFingerprint(finalUrl);
+      if (options.incremental && previous === hash) {
+        record.outcome = 'unchanged';
+        record.reason = 'content unchanged since last crawl';
+        record.title = extractDocument(html, { url: finalUrl }).title || null;
+        report.unchanged++;
+        // Fingerprints are still refreshed so the next crawl has a recent baseline.
+        this.setFingerprint(finalUrl, hash);
+        return;
+      }
       const document = extractDocument(html, { url: finalUrl });
       record.title = document.title || null;
       const robotsMeta = `${document.metadata.robots ?? ''} ${headers['x-robots-tag'] ?? ''}`.toLowerCase();
@@ -462,6 +548,7 @@ export class Crawler {
       }
       record.links = links.length;
       report.fetched++;
+      this.setFingerprint(finalUrl, hash);
       if (finalUrl !== item.url) onLinks([finalUrl]);
       onLinks(links);
       await options.onPage?.({

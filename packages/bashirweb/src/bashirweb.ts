@@ -22,7 +22,7 @@ import type {
   LaunchConfig,
   CreateSessionOptions,
 } from '@bashirweb/browser';
-import type { CrawlOptions, CrawlReport, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
+import type { CrawlOptions, CrawlReport, CrawlJob, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
 import type { ApprovalHandler } from '@bashirweb/security';
 import type { ExtractedDocument } from '@bashirweb/extraction';
 import type { WorkflowDefinition, WorkflowRunRecord, RunOptions, ValidationResult } from '@bashirweb/workflow';
@@ -239,6 +239,17 @@ export class BashirWeb {
       return this.remote.waitForJob<CrawlReport>(job.id, signal);
     }
     return this.local.search.crawl(options).done;
+  }
+
+  /**
+   * Starts a crawl and returns the running {@link CrawlJob} immediately, so you can
+   * `pause()`/`resume()` it at a page boundary or `cancel()` it early. Await `job.done`
+   * for the final report. Local runtime only (the remote runtime streams progress over WebSocket).
+   */
+  startCrawl(options: CrawlOptions & { index?: boolean }): CrawlJob {
+    this.ready();
+    if (this.remote) throw new ConfigurationError('startCrawl is not available with the remote runtime; use crawl() or the WebSocket progress stream');
+    return this.local.search.crawler.start(options);
   }
 
   /** Opens a page (optionally navigating to `url`). Close it with `page.close()`. */

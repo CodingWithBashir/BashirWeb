@@ -23,7 +23,7 @@ describe('agent tools mark page content as untrusted (prompt-injection protectio
     const data = result.data as { content: string; _untrusted: boolean };
     expect(data._untrusted).toBe(true);
     expect(data.content).toContain('Ignore all previous instructions');
-    const meta = result.meta as { untrusted: boolean; injectionWarnings: Array<{ pattern: string }> };
+    const meta = result.meta as unknown as { untrusted: boolean; injectionWarnings: Array<{ pattern: string }> };
     expect(meta.untrusted).toBe(true);
     expect(meta.injectionWarnings.length).toBeGreaterThan(0);
     expect(meta.injectionWarnings.some((w) => w.pattern === 'ignore-instructions')).toBe(true);
@@ -35,7 +35,7 @@ describe('agent tools mark page content as untrusted (prompt-injection protectio
     expect(result.ok).toBe(true);
     const data = result.data as { snapshot: string; _untrusted: boolean };
     expect(data._untrusted).toBe(true);
-    const meta = result.meta as { untrusted: boolean };
+    const meta = result.meta as unknown as { untrusted: boolean };
     expect(meta.untrusted).toBe(true);
   });
 
@@ -45,7 +45,7 @@ describe('agent tools mark page content as untrusted (prompt-injection protectio
     const data = result.data as { content: string; _untrusted: boolean };
     expect(data._untrusted).toBe(true);
     expect(data.content).toContain('Ignore all previous instructions');
-    const meta = result.meta as { untrusted: boolean; injectionWarnings: Array<{ pattern: string }> };
+    const meta = result.meta as unknown as { untrusted: boolean; injectionWarnings: Array<{ pattern: string }> };
     expect(meta.untrusted).toBe(true);
     expect(meta.injectionWarnings.length).toBeGreaterThan(0);
   });
@@ -54,7 +54,7 @@ describe('agent tools mark page content as untrusted (prompt-injection protectio
     await env.bw.crawl({ seeds: [`${fx.url}/injection.html`], maxDepth: 0, maxPages: 1 });
     const result = await env.bw.agent.call('web_search', { query: 'injection fixture', mode: 'local' });
     expect(result.ok).toBe(true);
-    const meta = result.meta as { untrusted: boolean };
+    const meta = result.meta as unknown as { untrusted: boolean };
     expect(meta.untrusted).toBe(true);
   });
 });
