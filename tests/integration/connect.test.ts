@@ -112,7 +112,8 @@ describe('connecting to an existing browser', () => {
     await new Promise((r) => setTimeout(r, 300));
     // Playwright stubs register() in block mode: nothing is fetched and no worker runs.
     expect(page.network.list({ urlIncludes: '/sw.js' })).toEqual([]);
-    expect(ctx.serviceWorkers()).toEqual([]);
+    // Only the page's worker matters: full Chrome builds also run built-in extension workers (chrome-extension://).
+    expect(ctx.serviceWorkers().filter((w) => w.url.includes('/sw.js'))).toEqual([]);
     await ctx.close();
     await browser.close();
   });
