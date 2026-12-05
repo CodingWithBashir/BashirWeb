@@ -45,19 +45,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # registry-url writes a complete .npmrc (registry, _authToken, always-auth) that pnpm
+      # reliably uses for publish auth. NODE_AUTH_TOKEN supplies the token.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
+          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # Scoped packages need --access public to be visible. Write the auth token to .npmrc
-      # only inside this step, so install/build run without any (possibly empty) token config.
+      # Scoped packages need --access public to be visible. Surface the failure reason in the
+      # step output (logs are otherwise only visible in the Actions UI).
       - name: Publish to npm
         if: ${{ env.NODE_AUTH_TOKEN != '' }}
+        shell: bash
         run: |
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > .npmrc
-          pnpm -r publish --access public
+          set -o pipefail
+          if pnpm -r publish --access public 2>&1 | tee /tmp/npm-publish.log; then
+            echo "npm publish succeeded"
+          else
+            echo "::error::npm publish failed. Last 30 lines:"
+            tail -n 30 /tmp/npm-publish.log | sed 's/^/    /'
+            exit 1
+          fi
       - name: Skip npm publish (no token)
         if: ${{ env.NODE_AUTH_TOKEN == '' }}
         run: echo "::warning::NPM_TOKEN secret is not set; skipping npm publish."
