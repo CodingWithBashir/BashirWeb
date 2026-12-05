@@ -1,4 +1,6 @@
+k
 name: Release
+
 # Triggers on a published GitHub Release or a pushed v* tag.
 on:
   release:
@@ -80,8 +82,9 @@ jobs:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
         run: |
           printf "//registry.npmjs.org/:_authToken=%s\n" "$NODE_AUTH_TOKEN" > "$NPM_CONFIG_USERCONFIG"
-          pnpm -r publish --access public
+          pnpm -r publish --access public --no-git-checks
 
       - name: Skip npm publish (no token)
         if: ${{ env.NODE_AUTH_TOKEN == '' }}
         run: echo "::warning::NPM_TOKEN secret is not set; skipping npm publish."
+
