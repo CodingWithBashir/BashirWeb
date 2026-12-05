@@ -1,5 +1,5 @@
-import { BrowserLaunchError, InflightDeduper, ValidationError } from '@bashirweb/core';
-import { EgressProxy } from '@bashirweb/security';
+import { BrowserLaunchError, InflightDeduper, ValidationError } from '@dream_engine/core';
+import { EgressProxy } from '@dream_engine/security';
 import { lstatSync, readlinkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlaywrightEngineAdapter } from './adapter/playwright.js';

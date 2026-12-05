@@ -1,6 +1,6 @@
-import { RuntimeError, ValidationError } from '@bashirweb/core';
-import { ToolRegistry, defineTool, type ToolContext } from '@bashirweb/agent';
-import type { BashirPage, BashirContext, BashirBrowser } from '@bashirweb/browser';
+import { RuntimeError, ValidationError } from '@dream_engine/core';
+import { ToolRegistry, defineTool, type ToolContext } from '@dream_engine/agent';
+import type { BashirPage, BashirContext, BashirBrowser } from '@dream_engine/browser';
 import type { BrowserSessionManager } from './browser-operator.js';
 
 /**

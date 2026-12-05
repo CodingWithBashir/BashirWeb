@@ -1,7 +1,7 @@
-import type { NetworkPolicy, PolicyDecision } from '@bashirweb/security';
-import { redactHeaders, redactUrl, type EventBus } from '@bashirweb/core';
+import type { NetworkPolicy, PolicyDecision } from '@dream_engine/security';
+import { redactHeaders, redactUrl, type EventBus } from '@dream_engine/core';
 import { readFileSync } from 'node:fs';
-import { TimeoutError, ValidationError } from '@bashirweb/core';
+import { TimeoutError, ValidationError } from '@dream_engine/core';
 import type { PageAdapter, RequestInfo, ResponseEvent, RouteDecision } from './adapter/types.js';
 
 export interface NetworkEntry {

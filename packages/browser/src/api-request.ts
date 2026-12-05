@@ -1,5 +1,5 @@
-import { NavigationError, SecurityError, TimeoutError, ValidationError, redactUrl } from '@bashirweb/core';
-import type { NetworkPolicy } from '@bashirweb/security';
+import { NavigationError, SecurityError, TimeoutError, ValidationError, redactUrl } from '@dream_engine/core';
+import type { NetworkPolicy } from '@dream_engine/security';
 import type { ApiRequestAdapter, Cookie, CookieFilter, CookieInput, StorageState } from './adapter/types.js';
 
 export interface ApiRequestOptions {

@@ -1,7 +1,7 @@
-import { BrowserConnectionError, RuntimeError, createId } from '@bashirweb/core';
+import { BrowserConnectionError, RuntimeError, createId } from '@dream_engine/core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { SecurityError, ValidationError } from '@bashirweb/core';
+import { SecurityError, ValidationError } from '@dream_engine/core';
 import type { BrowserAdapter, BrowserContextAdapter, ContextOptions, DeviceDescriptor, EngineName, StorageState } from './adapter/types.js';
 import { artifactsDir } from './context.js';
 import { confineOutput, noteArtifact } from './artifacts.js';

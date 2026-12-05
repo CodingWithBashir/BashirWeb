@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { RuntimeError } from '@bashirweb/core';
+import { RuntimeError } from '@dream_engine/core';
 
 const execFileAsync = promisify(execFile);
 

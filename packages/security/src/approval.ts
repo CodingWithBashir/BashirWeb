@@ -1,4 +1,4 @@
-import { ApprovalRequiredError, normalizeText, createId } from '@bashirweb/core';
+import { ApprovalRequiredError, normalizeText, createId } from '@dream_engine/core';
 
 export type ConsequentialCategory =
   'purchase' | 'financial' | 'account-deletion' | 'destructive' | 'messaging' | 'publishing' | 'form-submission' | 'authentication-change';

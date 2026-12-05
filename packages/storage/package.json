@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/storage",
+  "name": "@dream_engine/storage",
   "version": "0.1.1",
   "description": "Local storage for BashirWeb: SQLite (node:sqlite), JSON documents and guarded file storage.",
   "type": "module",
@@ -30,7 +30,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/security": "workspace:*"
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/security": "workspace:*"
   }
 }

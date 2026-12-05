@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { SecurityError, ValidationError, type BashirWebConfig, type EventBus } from '@bashirweb/core';
-import { isPathInside, validateOutputPath } from '@bashirweb/security';
+import { SecurityError, ValidationError, type BashirWebConfig, type EventBus } from '@dream_engine/core';
+import { isPathInside, validateOutputPath } from '@dream_engine/security';
 
 /** Kinds of files BashirWeb writes into the data directory. */
 export type ArtifactKind = 'downloads' | 'screenshots' | 'traces' | 'har' | 'videos' | 'pdf' | 'coverage' | 'storage';

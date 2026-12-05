@@ -1,4 +1,4 @@
-import { ValidationError } from '@bashirweb/core';
+import { ValidationError } from '@dream_engine/core';
 import { resolve as resolvePathImpl, sep as pathSep, basename as pathBasename } from 'node:path';
 
 /**

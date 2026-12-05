@@ -32,6 +32,9 @@
       "path": "../agent"
     },
     {
+      "path": "../computer"
+    },
+    {
       "path": "../server"
     }
   ]

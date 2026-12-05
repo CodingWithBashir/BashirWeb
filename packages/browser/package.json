@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/browser",
+  "name": "@dream_engine/browser",
   "version": "0.1.1",
   "description": "Browser automation for BashirWeb: adapter abstraction, Playwright adapter, navigation, network monitoring, smart locators, forms, recovery and visual perception.",
   "type": "module",
@@ -30,10 +30,10 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/security": "workspace:*",
-    "@bashirweb/extraction": "workspace:*",
-    "@bashirweb/storage": "workspace:*",
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/security": "workspace:*",
+    "@dream_engine/extraction": "workspace:*",
+    "@dream_engine/storage": "workspace:*",
     "playwright-core": "^1.50.0",
     "pngjs": "^7.0.0"
   }

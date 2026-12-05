@@ -11,8 +11,8 @@ import {
   type BashirWebConfig,
   type BashirWebUserConfig,
   type Logger,
-} from '@bashirweb/core';
-import { loginTo } from '@bashirweb/browser';
+} from '@dream_engine/core';
+import { loginTo } from '@dream_engine/browser';
 import type {
   ArtifactManager,
   BashirBrowser,
@@ -24,11 +24,11 @@ import type {
   CreateSessionOptions,
   LoginOptions,
   LoginResult,
-} from '@bashirweb/browser';
-import type { CrawlOptions, CrawlReport, CrawlJob, SearchOptions, SearchResponse, IndexQueryResult } from '@bashirweb/search';
-import type { ApprovalHandler } from '@bashirweb/security';
-import type { ExtractedDocument } from '@bashirweb/extraction';
-import type { WorkflowDefinition, WorkflowRunRecord, RunOptions, ValidationResult } from '@bashirweb/workflow';
+} from '@dream_engine/browser';
+import type { CrawlOptions, CrawlReport, CrawlJob, SearchOptions, SearchResponse, IndexQueryResult } from '@dream_engine/search';
+import type { ApprovalHandler } from '@dream_engine/security';
+import type { ExtractedDocument } from '@dream_engine/extraction';
+import type { WorkflowDefinition, WorkflowRunRecord, RunOptions, ValidationResult } from '@dream_engine/workflow';
 import {
   McpServer,
   AgentEngine,
@@ -40,8 +40,8 @@ import {
   type ToolRegistry,
   ResourceRegistry,
   PromptRegistry,
-} from '@bashirweb/agent';
-import { validateWorkflow } from '@bashirweb/workflow';
+} from '@dream_engine/agent';
+import { validateWorkflow } from '@dream_engine/workflow';
 import { LocalRuntime } from './local.js';
 import { RemoteClient, RemotePage, RemoteSession, type WebPage } from './remote.js';
 import { createAgentTools } from './tools.js';

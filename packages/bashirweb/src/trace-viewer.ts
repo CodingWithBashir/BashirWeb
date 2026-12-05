@@ -9,7 +9,7 @@
  * Binds to 0.0.0.0 so it works in preview/container environments.
  */
 import { createServer, type Server } from 'node:http';
-import { readFrameImage, parseTrace, type TraceModel } from '@bashirweb/browser';
+import { readFrameImage, parseTrace, type TraceModel } from '@dream_engine/browser';
 
 export interface TraceViewerOptions {
   /** Bind host (default 0.0.0.0). */

@@ -1,4 +1,4 @@
-import { isPlainObject, type SchemaIssue } from '@bashirweb/core';
+import { isPlainObject, type SchemaIssue } from '@dream_engine/core';
 import type { Condition, WorkflowDefinition, WorkflowStep } from './types.js';
 
 export const ACTION_TYPES = [

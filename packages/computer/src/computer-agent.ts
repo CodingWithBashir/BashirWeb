@@ -1,7 +1,7 @@
-import { ConfigurationError, RuntimeError, serializeError, type SerializedError } from '@bashirweb/core';
-import { ToolRegistry, type AgentResult } from '@bashirweb/agent';
-import { CollaborationOrchestrator, type ReasoningModel, type ProgressCallback, type StepRecord } from '@bashirweb/agent';
-import { TaskStore, type AgentTask } from '@bashirweb/agent';
+import { ConfigurationError, RuntimeError, serializeError, type SerializedError } from '@dream_engine/core';
+import { ToolRegistry, type AgentResult } from '@dream_engine/agent';
+import { CollaborationOrchestrator, type ReasoningModel, type ProgressCallback, type StepRecord } from '@dream_engine/agent';
+import { TaskStore, type AgentTask } from '@dream_engine/agent';
 import { PermissionGate, type PermissionLevel } from './permission.js';
 import { AuditedGate } from './security-review.js';
 import { createFilesystemTools, type FilesystemHost } from './filesystem.js';
@@ -164,5 +164,3 @@ export function mergeRegistries(a: ToolRegistry, b: ToolRegistry): ToolRegistry 
 }
 
 // Re-export for convenience.
-export type { AgentResult };
-export { serializeError, type SerializedError };

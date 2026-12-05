@@ -5,7 +5,7 @@ const pkg = (name: string) => fileURLToPath(new URL(`./packages/${name}/src/inde
 const names = ['core', 'security', 'storage', 'extraction', 'browser', 'search', 'workflow', 'agent', 'server', 'testing'];
 
 // Tests run against the TypeScript sources (no build required).
-const alias = [...names.map((n) => ({ find: `@bashirweb/${n}`, replacement: pkg(n) })), { find: /^bashirweb$/, replacement: pkg('bashirweb') }];
+const alias = [...names.map((n) => ({ find: `@dream_engine/${n}`, replacement: pkg(n) })), { find: /^bashirweb$/, replacement: pkg('bashirweb') }];
 
 export default defineConfig({
   resolve: { alias },

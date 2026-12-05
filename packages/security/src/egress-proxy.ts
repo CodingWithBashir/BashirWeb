@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net, { type AddressInfo, type Socket } from 'node:net';
-import { type Logger, SecurityError, silentLogger } from '@bashirweb/core';
+import { type Logger, SecurityError, silentLogger } from '@dream_engine/core';
 import type { NetworkPolicy } from './network-policy.js';
 
 export interface EgressProxyOptions {

@@ -12,10 +12,10 @@ import {
   type BashirWebConfig,
   type EventBus,
   type Logger,
-} from '@bashirweb/core';
-import { extractDocument, type ExtractedDocument } from '@bashirweb/extraction';
-import type { NetworkPolicy } from '@bashirweb/security';
-import { openDatabase, type Database } from '@bashirweb/storage';
+} from '@dream_engine/core';
+import { extractDocument, type ExtractedDocument } from '@dream_engine/extraction';
+import type { NetworkPolicy } from '@dream_engine/security';
+import { openDatabase, type Database } from '@dream_engine/storage';
 import { Crawler, type CrawlJob, type CrawlOptions, type CrawlReport, type PageRenderer } from './crawler.js';
 import { SafeFetcher } from './fetcher.js';
 import { PostgresSearchIndex } from './postgres-index.js';

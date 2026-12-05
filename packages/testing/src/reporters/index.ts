@@ -2,7 +2,7 @@
  * Reporter factory and the common reporter interface.
  */
 import { mkdirSync } from 'node:fs';
-import type { EventBus, Logger } from '@bashirweb/core';
+import type { EventBus, Logger } from '@dream_engine/core';
 import type { RunSummary, TestConfig, TestResult } from '../types.js';
 import { ListReporter } from './list.js';
 import { DotReporter } from './dot.js';

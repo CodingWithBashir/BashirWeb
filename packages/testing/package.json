@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/testing",
+  "name": "@dream_engine/testing",
   "version": "0.1.1",
   "description": "BashirWeb Test \u2014 a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
   "type": "module",
@@ -30,9 +30,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/security": "workspace:*",
-    "@bashirweb/browser": "workspace:*",
-    "@bashirweb/storage": "workspace:*"
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/security": "workspace:*",
+    "@dream_engine/browser": "workspace:*",
+    "@dream_engine/storage": "workspace:*"
   }
 }

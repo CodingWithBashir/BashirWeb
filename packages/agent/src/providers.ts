@@ -1,4 +1,4 @@
-import { ConfigurationError, RuntimeError, ValidationError, serializeError, redactUrl, type SerializedError } from '@bashirweb/core';
+import { ConfigurationError, RuntimeError, ValidationError, serializeError, redactUrl, type SerializedError } from '@dream_engine/core';
 import type { LocalModelClient } from './local-model.js';
 import type { ToolRegistry, AgentResult } from './tools.js';
 
@@ -230,4 +230,3 @@ export async function detectLocalModel(
   };
 }
 
-export { RuntimeError, ValidationError, serializeError, redactUrl, type SerializedError };

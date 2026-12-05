@@ -1,5 +1,5 @@
-import { normalizeText, stringSimilarity } from '@bashirweb/core';
-import type { KeyValueStore } from '@bashirweb/storage';
+import { normalizeText, stringSimilarity } from '@dream_engine/core';
+import type { KeyValueStore } from '@dream_engine/storage';
 import type { ScannedElement } from './dom-scan.js';
 
 /** Identity of an element captured at interaction time, used to re-find it later. */

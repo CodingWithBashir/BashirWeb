@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/security",
+  "name": "@dream_engine/security",
   "version": "0.1.1",
   "description": "Security policies for BashirWeb: SSRF protection, egress proxy, path guards, approvals and untrusted-content handling.",
   "type": "module",
@@ -30,6 +30,6 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*"
+    "@dream_engine/core": "workspace:*"
   }
 }

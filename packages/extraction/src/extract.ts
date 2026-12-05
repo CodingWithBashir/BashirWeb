@@ -1,6 +1,6 @@
 import { load, type Cheerio, type CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
-import { ExtractionError, getDomain } from '@bashirweb/core';
+import { ExtractionError, getDomain } from '@dream_engine/core';
 import { nodeToMarkdown } from './markdown.js';
 import type {
   ExtractedDocument,

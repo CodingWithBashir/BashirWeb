@@ -13,10 +13,10 @@ import {
   resolveConfig,
   type BashirWebConfig,
   type BashirWebUserConfig,
-} from '@bashirweb/core';
+} from '@dream_engine/core';
 import type { TestConfig, TestRuntimeConfig } from './types.js';
 
-/** Defaults for the test section (mirrors `defaultConfig()` in @bashirweb/core). */
+/** Defaults for the test section (mirrors `defaultConfig()` in @dream_engine/core). */
 export const TEST_DEFAULTS: TestConfig = {
   testDir: 'tests',
   testMatch: ['**/*.test.ts', '**/*.spec.ts'],

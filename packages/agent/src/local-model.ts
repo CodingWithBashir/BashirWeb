@@ -1,4 +1,4 @@
-import { ConfigurationError, RuntimeError, TimeoutError, ValidationError, redactUrl, type BashirWebConfig } from '@bashirweb/core';
+import { ConfigurationError, RuntimeError, TimeoutError, ValidationError, redactUrl, type BashirWebConfig } from '@dream_engine/core';
 
 /**
  * Optional adapter for **local** language / vision models.
@@ -54,7 +54,7 @@ export interface LocalModelHealth {
   message: string;
 }
 
-/** Shape-compatible with `VisionAdapter` from `@bashirweb/browser` (assign it to `page.visual.vision`). */
+/** Shape-compatible with `VisionAdapter` from `@dream_engine/browser` (assign it to `page.visual.vision`). */
 export interface LocalVisionAdapter {
   readonly name: string;
   analyze(image: Buffer, prompt?: string): Promise<{ description: string }>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { validateJsonSchema } from '@bashirweb/agent';
-import { by, urlMatches } from '@bashirweb/browser';
+import { validateJsonSchema } from '@dream_engine/agent';
+import { by, urlMatches } from '@dream_engine/browser';
 import { scriptSource } from '../../packages/browser/src/context.ts';
 
 describe('by selector builder', () => {

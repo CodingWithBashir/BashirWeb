@@ -5,9 +5,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EventBus, Logger, type BashirWebConfig } from '@bashirweb/core';
-import { ApprovalManager, SecurityPolicyEngine, networkPolicyFromConfig, type ConsequentialCategory } from '@bashirweb/security';
-import { ensureDataDir } from '@bashirweb/storage';
+import { EventBus, Logger, type BashirWebConfig } from '@dream_engine/core';
+import { ApprovalManager, SecurityPolicyEngine, networkPolicyFromConfig, type ConsequentialCategory } from '@dream_engine/security';
+import { ensureDataDir } from '@dream_engine/storage';
 import {
   ArtifactManager,
   BrowserManager,
@@ -21,7 +21,7 @@ import {
   type ContextOptions,
   type LaunchConfig,
   type StorageState,
-} from '@bashirweb/browser';
+} from '@dream_engine/browser';
 import type { FixtureMap } from './types.js';
 
 /** Options for the built-in fixtures (merged over the resolved BashirWeb config). */

@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { ValidationError, RuntimeError, serializeError } from '@bashirweb/core';
-import { isPathInside, sanitizeFilename } from '@bashirweb/security';
-import { ToolRegistry, defineTool, type ToolContext } from '@bashirweb/agent';
+import { ValidationError, RuntimeError, serializeError } from '@dream_engine/core';
+import { isPathInside, sanitizeFilename } from '@dream_engine/security';
+import { ToolRegistry, defineTool, type ToolContext } from '@dream_engine/agent';
 import type { GateLike } from './permission.js';
 
 /** Host dependencies for the filesystem tools. */

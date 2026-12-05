@@ -1,5 +1,5 @@
-import { ValidationError, isPlainObject } from '@bashirweb/core';
-import type { BashirPage, Target } from '@bashirweb/browser';
+import { ValidationError, isPlainObject } from '@dream_engine/core';
+import type { BashirPage, Target } from '@dream_engine/browser';
 
 type Args = Record<string, unknown>;
 

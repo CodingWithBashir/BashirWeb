@@ -1,4 +1,4 @@
-import { ValidationError, serializeError, type SerializedError } from '@bashirweb/core';
+import { ValidationError, serializeError, type SerializedError } from '@dream_engine/core';
 
 /** JSON Schema subset used for tool inputs (object/string/number/integer/boolean/array/enum). */
 export interface JsonSchema {

@@ -11,9 +11,9 @@ import {
   sleep,
   type EventBus,
   type Logger,
-} from '@bashirweb/core';
-import { extractDocument, extractLinks, parseHtml, type ExtractedDocument } from '@bashirweb/extraction';
-import type { Database } from '@bashirweb/storage';
+} from '@dream_engine/core';
+import { extractDocument, extractLinks, parseHtml, type ExtractedDocument } from '@dream_engine/extraction';
+import type { Database } from '@dream_engine/storage';
 import type { FetchResult, SafeFetcher } from './fetcher.js';
 import type { RobotsCache } from './robots.js';
 import { discoverSitemapUrls } from './sitemap.js';

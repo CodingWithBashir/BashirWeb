@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ToolRegistry, defineTool, validateJsonSchema, McpServer, ResourceRegistry, PromptRegistry } from '@bashirweb/agent';
-import { JobQueue, RateLimiter, authenticate, isLoopbackHost, statusFor } from '@bashirweb/server';
-import { AmbiguousElementError, RuntimeError, SecurityError, ValidationError } from '@bashirweb/core';
+import { ToolRegistry, defineTool, validateJsonSchema, McpServer, ResourceRegistry, PromptRegistry } from '@dream_engine/agent';
+import { JobQueue, RateLimiter, authenticate, isLoopbackHost, statusFor } from '@dream_engine/server';
+import { AmbiguousElementError, RuntimeError, SecurityError, ValidationError } from '@dream_engine/core';
 import { RemoteClient, deserializeError } from 'bashirweb';
 
 describe('agent tools', () => {

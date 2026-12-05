@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentEngine, TaskStore } from '@bashirweb/agent';
-import { ToolRegistry, defineTool } from '@bashirweb/agent';
+import { AgentEngine, TaskStore } from '@dream_engine/agent';
+import { ToolRegistry, defineTool } from '@dream_engine/agent';
 
 function makeEngine(dir: string): { engine: AgentEngine; tools: ToolRegistry } {
   const tools = new ToolRegistry().register(

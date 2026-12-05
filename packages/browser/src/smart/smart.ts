@@ -7,8 +7,8 @@ import {
   redactUrl,
   toBashirWebError,
   type BashirWebError,
-} from '@bashirweb/core';
-import { classifyAction, validateUploadPath, type ConsequentialCategory } from '@bashirweb/security';
+} from '@dream_engine/core';
+import { classifyAction, validateUploadPath, type ConsequentialCategory } from '@dream_engine/security';
 import type { FrameAdapter, LocatorAdapter, PageAdapter } from '../adapter/types.js';
 import type { ActionResult, BrowserServices } from '../types.js';
 import { scanDocument, scanForms, type ScanResult, type ScannedElement, type ScannedForm } from './dom-scan.js';

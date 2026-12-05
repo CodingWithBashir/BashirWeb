@@ -1,4 +1,4 @@
-import { CancelledError, RuntimeError, createId, serializeError, type SerializedError } from '@bashirweb/core';
+import { CancelledError, RuntimeError, createId, serializeError, type SerializedError } from '@dream_engine/core';
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 

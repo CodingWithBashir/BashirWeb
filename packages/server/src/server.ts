@@ -13,7 +13,7 @@ import {
   toBashirWebError,
   type BashirWebConfig,
   type Logger,
-} from '@bashirweb/core';
+} from '@dream_engine/core';
 import { isLoopbackHost } from './util.js';
 import { JobQueue, type JobHandler } from './queue.js';
 import { RateLimiter, authenticate, readJson, route, sendJson, statusFor, type RequestContext, type Route } from './http.js';

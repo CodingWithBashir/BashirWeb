@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
-import { VERSION } from '@bashirweb/core';
+import { VERSION } from '@dream_engine/core';
 import type { ResourceRegistry, PromptRegistry, ToolRegistry } from './tools.js';
 
 /** MCP protocol revisions this server understands (newest first). */

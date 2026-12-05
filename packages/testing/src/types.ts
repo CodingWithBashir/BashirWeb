@@ -1,7 +1,7 @@
 /**
  * Shared types for the BashirWeb Test framework.
  */
-import type { BashirWebConfig } from '@bashirweb/core';
+import type { BashirWebConfig } from '@dream_engine/core';
 
 /** Status of a single test after execution. */
 export type TestStatus = 'passed' | 'failed' | 'skipped' | 'timedOut' | 'interrupted' | 'flaky';

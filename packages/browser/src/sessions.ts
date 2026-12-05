@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { SessionError, ValidationError, createId } from '@bashirweb/core';
-import { JsonDocumentStore } from '@bashirweb/storage';
-import { resolveSafePath } from '@bashirweb/security';
+import { SessionError, ValidationError, createId } from '@dream_engine/core';
+import { JsonDocumentStore } from '@dream_engine/storage';
+import { resolveSafePath } from '@dream_engine/security';
 import type { StorageState } from './adapter/types.js';
 import type { BashirContext } from './context.js';
 import type { BrowserManager } from './manager.js';

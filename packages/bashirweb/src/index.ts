@@ -13,13 +13,13 @@ export { createBrowserTools, type BrowserToolContext } from './browser-tools.js'
 export { BrowserConsole, type ConsoleEntry, type ConsoleSink } from './browser-console.js';
 
 // Re-export the building blocks so most users only need the `bashirweb` package.
-export * from '@bashirweb/core';
-export * from '@bashirweb/security';
-export * from '@bashirweb/extraction';
-export * from '@bashirweb/browser';
-export * from '@bashirweb/search';
-export * from '@bashirweb/workflow';
-export * from '@bashirweb/agent';
-export * from '@bashirweb/computer';
-export { BashirWebServer, JobQueue, RateLimiter, type ServerBackend, type JobRecord, type JobStatus } from '@bashirweb/server';
-export { openDatabase, JsonDocumentStore, KeyValueStore, ensureDataDir, type DataDirLayout } from '@bashirweb/storage';
+export * from '@dream_engine/core';
+export * from '@dream_engine/security';
+export * from '@dream_engine/extraction';
+export * from '@dream_engine/browser';
+export * from '@dream_engine/search';
+export * from '@dream_engine/workflow';
+export * from '@dream_engine/agent';
+export * from '@dream_engine/computer';
+export { BashirWebServer, JobQueue, RateLimiter, type ServerBackend, type JobRecord, type JobStatus } from '@dream_engine/server';
+export { openDatabase, JsonDocumentStore, KeyValueStore, ensureDataDir, type DataDirLayout } from '@dream_engine/storage';

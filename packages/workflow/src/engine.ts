@@ -13,9 +13,9 @@ import {
   withTimeout,
   type EventBus,
   type Logger,
-} from '@bashirweb/core';
-import { classifyAction, type ApprovalManager } from '@bashirweb/security';
-import { JsonDocumentStore } from '@bashirweb/storage';
+} from '@dream_engine/core';
+import { classifyAction, type ApprovalManager } from '@dream_engine/security';
+import { JsonDocumentStore } from '@dream_engine/storage';
 import type {
   ActionStep,
   Checkpoint,

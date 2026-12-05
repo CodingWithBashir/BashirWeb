@@ -1,4 +1,4 @@
-import { InteractionError, ValidationError } from '@bashirweb/core';
+import { InteractionError, ValidationError } from '@dream_engine/core';
 import type { BashirPage } from './page.js';
 
 /**

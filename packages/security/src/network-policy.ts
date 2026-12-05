@@ -1,6 +1,6 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP, type LookupFunction } from 'node:net';
-import { SecurityError, hostMatches } from '@bashirweb/core';
+import { SecurityError, hostMatches } from '@dream_engine/core';
 import { METADATA_HOSTNAMES, classifyAddress, parseLooseIPv4, type AddressClass } from './ip.js';
 
 export interface NetworkPolicyOptions {

@@ -1,4 +1,4 @@
-import { TimeoutError, ValidationError } from '@bashirweb/core';
+import { TimeoutError, ValidationError } from '@dream_engine/core';
 import type { ConsoleMessage, RequestFailedEvent, RequestInfo, ResponseEvent } from './adapter/types.js';
 
 /** A dialog delivered to `page.on('dialog')` listeners, who must accept or dismiss it. */

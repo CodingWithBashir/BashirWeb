@@ -2,8 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { JsonDocumentStore, KeyValueStore, hasFts5, openDatabase } from '@bashirweb/storage';
-import { extract, extractDocument, htmlToMarkdown } from '@bashirweb/extraction';
+import { JsonDocumentStore, KeyValueStore, hasFts5, openDatabase } from '@dream_engine/storage';
+import { extract, extractDocument, htmlToMarkdown } from '@dream_engine/extraction';
 
 describe('storage', () => {
   it('stores JSON documents atomically and rejects unsafe ids', () => {

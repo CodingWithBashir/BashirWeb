@@ -6,7 +6,7 @@
  * registry at the file being loaded, imports it, then collects the registered suites.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createId } from '@bashirweb/core';
+import { createId } from '@dream_engine/core';
 import type { FixtureMap, HookBody, Suite, SuiteHooks, TestCase, TestBody, TestInfo, TestOptions } from './types.js';
 
 /** Everything the registration API needs to know about the file being loaded. */

@@ -2,8 +2,8 @@ import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
-import { CrawlError, SecurityError, TimeoutError, redactUrl, type BashirWebError } from '@bashirweb/core';
-import type { NetworkPolicy } from '@bashirweb/security';
+import { CrawlError, SecurityError, TimeoutError, redactUrl, type BashirWebError } from '@dream_engine/core';
+import type { NetworkPolicy } from '@dream_engine/security';
 
 export interface FetchOptions {
   timeout?: number;

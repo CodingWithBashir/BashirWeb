@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
-import { JobQueue } from '@bashirweb/server';
-import { JobProgressStream, WS_PATH } from '@bashirweb/server';
+import { JobQueue } from '@dream_engine/server';
+import { JobProgressStream, WS_PATH } from '@dream_engine/server';
 
 /** Starts a bare HTTP server with a JobProgressStream and returns connection info. */
 async function startStream(tokens: string[] = []) {

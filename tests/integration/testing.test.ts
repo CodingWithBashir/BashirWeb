@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runTests } from '@bashirweb/testing';
+import { runTests } from '@dream_engine/testing';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.ts';
 
 let fx: FixtureServer;
@@ -28,7 +28,7 @@ describe('test runner', () => {
   it('runs a passing test file and reports success', async () => {
     const file = writeTestFile(
       'pass.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('math works', () => {
   expect(1 + 1).toBe(2);
@@ -54,7 +54,7 @@ test('strings match', () => {
   it('reports failures with error details', async () => {
     const file = writeTestFile(
       'fail.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('fails on purpose', () => {
   expect(1).toBe(2);
@@ -76,7 +76,7 @@ test('fails on purpose', () => {
   it('skips tests marked with test.skip', async () => {
     const file = writeTestFile(
       'skip.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('runs', () => {
   expect(true).toBe(true);
@@ -102,7 +102,7 @@ test.skip('skipped', () => {
   it('runs browser tests against the fixture server with expect web matchers', async () => {
     const file = writeTestFile(
       'browser.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('page loads with expected title', async ({ page }) => {
   await page.goto('${fx.url}/');
@@ -131,7 +131,7 @@ test('locator assertions work', async ({ page }) => {
   it('filters by grep and tags', async () => {
     const file = writeTestFile(
       'filter.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('alpha', { tag: 'smoke' }, () => {
   expect(1).toBe(1);
@@ -166,7 +166,7 @@ test('beta', () => {
   it('reports test.step() timings', async () => {
     const file = writeTestFile(
       'steps.test.ts',
-      `import { test, expect } from '@bashirweb/testing';
+      `import { test, expect } from '@dream_engine/testing';
 
 test('records steps', async ({}, info) => {
   await test.step('first step', async () => {

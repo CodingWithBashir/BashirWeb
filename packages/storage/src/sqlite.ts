@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
-import { ConfigurationError } from '@bashirweb/core';
+import { ConfigurationError } from '@dream_engine/core';
 
 export type Database = DatabaseSyncType;
 

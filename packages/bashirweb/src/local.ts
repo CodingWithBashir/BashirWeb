@@ -1,4 +1,4 @@
-import { EventBus, Logger, jsonStderrSink, prettyStderrSink, type BashirWebConfig } from '@bashirweb/core';
+import { EventBus, Logger, jsonStderrSink, prettyStderrSink, type BashirWebConfig } from '@dream_engine/core';
 import {
   ArtifactManager,
   BrowserManager,
@@ -8,8 +8,8 @@ import {
   type BashirPage,
   type BrowserServices,
   type BrowserSession,
-} from '@bashirweb/browser';
-import { SearchService, type PageRenderer } from '@bashirweb/search';
+} from '@dream_engine/browser';
+import { SearchService, type PageRenderer } from '@dream_engine/search';
 import {
   ApprovalManager,
   SecurityPolicyEngine,
@@ -18,9 +18,9 @@ import {
   type ApprovalHandler,
   type ConsequentialCategory,
   type NetworkPolicy,
-} from '@bashirweb/security';
-import { ensureDataDir, type DataDirLayout } from '@bashirweb/storage';
-import { WorkflowEngine, type RunOptions, type WorkflowDefinition, type WorkflowRun, type ResumeOptions } from '@bashirweb/workflow';
+} from '@dream_engine/security';
+import { ensureDataDir, type DataDirLayout } from '@dream_engine/storage';
+import { WorkflowEngine, type RunOptions, type WorkflowDefinition, type WorkflowRun, type ResumeOptions } from '@dream_engine/workflow';
 import { BrowserWorkflowHost } from './workflow-host.js';
 
 export interface LocalRuntimeOptions {

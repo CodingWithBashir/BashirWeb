@@ -1,5 +1,5 @@
-import { SearchError, fnv1a64, getDomain, hammingDistance, normalizeText, normalizeUrl, simhash, truncate } from '@bashirweb/core';
-import { hasFts5, openDatabase, transaction, type Database } from '@bashirweb/storage';
+import { SearchError, fnv1a64, getDomain, hammingDistance, normalizeText, normalizeUrl, simhash, truncate } from '@dream_engine/core';
+import { hasFts5, openDatabase, transaction, type Database } from '@dream_engine/storage';
 
 export interface IndexDocumentInput {
   url: string;

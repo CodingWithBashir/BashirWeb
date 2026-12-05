@@ -1,5 +1,5 @@
 /**
- * `@bashirweb/testing` — the BashirWeb test framework.
+ * `@dream_engine/testing` — the BashirWeb test framework.
  *
  * Playwright-compatible API: `test()` with describe/hooks/modifiers, `expect()`
  * with generic and auto-retrying web matchers, fixtures, project configuration
@@ -7,7 +7,7 @@
  *
  * @example
  * ```ts
- * import { test, expect } from '@bashirweb/testing';
+ * import { test, expect } from '@dream_engine/testing';
  *
  * test('renders the header', async ({ page }) => {
  *   await page.goto('https://example.com');

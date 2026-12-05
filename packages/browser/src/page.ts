@@ -10,9 +10,9 @@ import {
   createId,
   redactUrl,
   toBashirWebError,
-} from '@bashirweb/core';
-import { extractDocument, type ExtractedDocument, type ExtractOptions } from '@bashirweb/extraction';
-import { checkDownload, sanitizeFilename, validateUploadPath } from '@bashirweb/security';
+} from '@dream_engine/core';
+import { extractDocument, type ExtractedDocument, type ExtractOptions } from '@dream_engine/extraction';
+import { checkDownload, sanitizeFilename, validateUploadPath } from '@dream_engine/security';
 import type {
   AriaSnapshotOptions,
   ClockAdapter,

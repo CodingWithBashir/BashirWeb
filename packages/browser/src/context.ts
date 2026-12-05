@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { SessionError, ValidationError, createId, redactUrl } from '@bashirweb/core';
+import { SessionError, ValidationError, createId, redactUrl } from '@dream_engine/core';
 import type {
   BrowserContextAdapter,
   Cookie,

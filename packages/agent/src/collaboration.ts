@@ -1,4 +1,4 @@
-import { ConfigurationError, RuntimeError, ValidationError, serializeError } from '@bashirweb/core';
+import { ConfigurationError, RuntimeError, ValidationError, serializeError } from '@dream_engine/core';
 import { TaskStore, type AgentTask, type TaskStep } from './engine.js';
 import type { ToolRegistry, AgentResult } from './tools.js';
 import {

@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EventBus, SecurityError, ValidationError, resolveConfig } from '@bashirweb/core';
-import { validateOutputPath } from '@bashirweb/security';
-import { ArtifactManager, assertCodeExecution, confineOutput } from '@bashirweb/browser';
+import { EventBus, SecurityError, ValidationError, resolveConfig } from '@dream_engine/core';
+import { validateOutputPath } from '@dream_engine/security';
+import { ArtifactManager, assertCodeExecution, confineOutput } from '@dream_engine/browser';
 
 let root: string;
 let dataDir: string;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SessionManager, type BrowserManager } from '@bashirweb/browser';
+import { SessionManager, type BrowserManager } from '@dream_engine/browser';
 
 /** Builds a minimal BrowserManager stub sufficient for SessionManager.create(). */
 function stubManager(persistRecords = true): BrowserManager {

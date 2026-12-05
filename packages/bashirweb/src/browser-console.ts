@@ -1,5 +1,5 @@
-import { serializeError, type SerializedError } from '@bashirweb/core';
-import type { AgentTask } from '@bashirweb/agent';
+import { serializeError, type SerializedError } from '@dream_engine/core';
+import type { AgentTask } from '@dream_engine/agent';
 
 /**
  * A live console for the Agent 1 browser operator. Receives step events and

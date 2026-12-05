@@ -12,8 +12,8 @@ import {
   resolveSafePath,
   sanitizeFilename,
   validateUploadPath,
-} from '@bashirweb/security';
-import { ApprovalRequiredError } from '@bashirweb/core';
+} from '@dream_engine/security';
+import { ApprovalRequiredError } from '@dream_engine/core';
 
 describe('IP classification', () => {
   it.each([

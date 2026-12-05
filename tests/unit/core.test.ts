@@ -26,7 +26,7 @@ import {
   stringSimilarity,
   truncate,
   withTimeout,
-} from '@bashirweb/core';
+} from '@dream_engine/core';
 
 describe('config', () => {
   it('resolves documented defaults', () => {

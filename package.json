@@ -10,10 +10,10 @@
   },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "build": "tsc -b tsconfig.build.json && pnpm --filter @bashirweb/dashboard build",
-    "build:dashboard": "pnpm --filter @bashirweb/dashboard build",
+    "build": "tsc -b tsconfig.build.json && pnpm --filter @dream_engine/dashboard build",
+    "build:dashboard": "pnpm --filter @dream_engine/dashboard build",
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo apps/dashboard/dist",
-    "typecheck": "tsc -b tsconfig.build.json && tsc -p tsconfig.tests.json --noEmit && pnpm --filter @bashirweb/dashboard typecheck",
+    "typecheck": "tsc -b tsconfig.build.json && tsc -p tsconfig.tests.json --noEmit && pnpm --filter @dream_engine/dashboard typecheck",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
@@ -30,7 +30,7 @@
     "bashirweb": "node packages/bashirweb/dist/cli/main.js",
     "examples": "node scripts/run-examples.mjs",
     "build:packages": "tsc -b tsconfig.build.json",
-    "dashboard:dev": "pnpm --filter @bashirweb/dashboard dev"
+    "dashboard:dev": "pnpm --filter @dream_engine/dashboard dev"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

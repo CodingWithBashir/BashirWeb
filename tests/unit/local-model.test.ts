@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LocalModelClient, createLocalModel } from '@bashirweb/agent';
-import { ConfigurationError, resolveConfig } from '@bashirweb/core';
+import { LocalModelClient, createLocalModel } from '@dream_engine/agent';
+import { ConfigurationError, resolveConfig } from '@dream_engine/core';
 
 /** Minimal local HTTP stub that speaks the Ollama and OpenAI-compatible wire formats (test double for an external server). */
 let server: Server;

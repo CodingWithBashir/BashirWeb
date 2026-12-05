@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { ConfigurationError, SearchError, fnv1a64, getDomain, hammingDistance, normalizeText, normalizeUrl, simhash } from '@bashirweb/core';
+import { ConfigurationError, SearchError, fnv1a64, getDomain, hammingDistance, normalizeText, normalizeUrl, simhash } from '@dream_engine/core';
 import {
   makeSnippet,
   parseQuery,

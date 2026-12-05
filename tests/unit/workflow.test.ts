@@ -2,9 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EventBus, InteractionError } from '@bashirweb/core';
-import { ApprovalManager } from '@bashirweb/security';
-import { WorkflowEngine, interpolate, validateWorkflow, type ActionStep, type WorkflowHost } from '@bashirweb/workflow';
+import { EventBus, InteractionError } from '@dream_engine/core';
+import { ApprovalManager } from '@dream_engine/security';
+import { WorkflowEngine, interpolate, validateWorkflow, type ActionStep, type WorkflowHost } from '@dream_engine/workflow';
 
 /** Scripted host used to test the engine's control flow deterministically (not a browser). */
 function scriptedHost(behaviour: (step: ActionStep, calls: ActionStep[]) => unknown = () => undefined) {

@@ -14,7 +14,7 @@ import {
   resolveCandidates,
   textMatchScore,
   type RankedCandidate,
-} from '@bashirweb/browser';
+} from '@dream_engine/browser';
 
 function png(w: number, h: number, fill: (x: number, y: number) => [number, number, number]): Buffer {
   const data = new Uint8Array(w * h * 4);

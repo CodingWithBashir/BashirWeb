@@ -6,7 +6,7 @@ export * from './approval.js';
 export * from './policy.js';
 export * from './untrusted.js';
 
-import type { BashirWebConfig } from '@bashirweb/core';
+import type { BashirWebConfig } from '@dream_engine/core';
 import { NetworkPolicy } from './network-policy.js';
 
 /** Builds a NetworkPolicy from resolved configuration. */

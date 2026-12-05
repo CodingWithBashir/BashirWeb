@@ -1,4 +1,4 @@
-import { normalizeText } from '@bashirweb/core';
+import { normalizeText } from '@dream_engine/core';
 import { classifyAction, type ActionClassification, type ConsequentialCategory } from './approval.js';
 
 /** A declarative per-site rule: patterns that are consequential on a matching origin. */

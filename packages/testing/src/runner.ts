@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { EventBus, Logger, sleep, withTimeout, type BashirWebUserConfig } from '@bashirweb/core';
+import { EventBus, Logger, sleep, withTimeout, type BashirWebUserConfig } from '@dream_engine/core';
 import { createFixturePool, type ActiveFixture } from './fixtures.js';
 import { beginFile, collectFile, createTestInfo, effectiveTimeout, runWithInfo } from './registry.js';
 import { setAmbientExpectTimeout, setAmbientTestTitle } from './expect.js';

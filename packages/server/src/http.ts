@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ValidationError, type BashirWebError, type ErrorCode } from '@bashirweb/core';
+import { ValidationError, type BashirWebError, type ErrorCode } from '@dream_engine/core';
 
 export const STATUS_BY_CODE: Record<ErrorCode, number> = {
   VALIDATION: 400,

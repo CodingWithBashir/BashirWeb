@@ -23,7 +23,7 @@ import {
   sleep,
   type ErrorCode,
   type SerializedError,
-} from '@bashirweb/core';
+} from '@dream_engine/core';
 import type {
   ActionResult,
   FillFormOptions,
@@ -45,8 +45,8 @@ import type {
   PdfOptions,
   QueryOptions,
   Viewport,
-} from '@bashirweb/browser';
-import type { ExtractedDocument } from '@bashirweb/extraction';
+} from '@dream_engine/browser';
+import type { ExtractedDocument } from '@dream_engine/extraction';
 
 const ERRORS: Record<ErrorCode, new (message: string, options?: { details?: Record<string, unknown>; retryable?: boolean; hint?: string }) => BashirWebError> =
   {

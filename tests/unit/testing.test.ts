@@ -13,7 +13,7 @@ import {
   test,
   type TestCase,
   type TestInfo,
-} from '@bashirweb/testing';
+} from '@dream_engine/testing';
 
 /** Registers a fixture map with two scoped fixtures for pool tests. */
 function twoScopedFixtures() {

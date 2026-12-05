@@ -1,4 +1,4 @@
-import { ValidationError, RuntimeError } from '@bashirweb/core';
+import { ValidationError, RuntimeError } from '@dream_engine/core';
 import { resolve as resolvePathImpl, basename as pathBasename } from 'node:path';
 import {
   type PermissionLevel,

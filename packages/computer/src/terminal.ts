@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { ValidationError, RuntimeError } from '@bashirweb/core';
-import { ToolRegistry, defineTool, type ToolContext } from '@bashirweb/agent';
+import { ValidationError, RuntimeError } from '@dream_engine/core';
+import { ToolRegistry, defineTool, type ToolContext } from '@dream_engine/agent';
 import type { GateLike } from './permission.js';
 
 /** Host dependencies for the terminal tools. */

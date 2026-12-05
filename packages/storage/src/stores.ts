@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ValidationError } from '@bashirweb/core';
-import { resolveSafePath } from '@bashirweb/security';
+import { ValidationError } from '@dream_engine/core';
+import { resolveSafePath } from '@dream_engine/security';
 import type { Database } from './sqlite.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;

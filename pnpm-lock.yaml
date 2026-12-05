@@ -80,49 +80,49 @@ importers:
 
   packages/agent:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
 
   packages/bashirweb:
     dependencies:
-      '@bashirweb/agent':
+      '@dream_engine/agent':
         specifier: workspace:*
         version: link:../agent
-      '@bashirweb/browser':
+      '@dream_engine/browser':
         specifier: workspace:*
         version: link:../browser
-      '@bashirweb/computer':
+      '@dream_engine/computer':
         specifier: workspace:*
         version: link:../computer
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/extraction':
+      '@dream_engine/extraction':
         specifier: workspace:*
         version: link:../extraction
-      '@bashirweb/search':
+      '@dream_engine/search':
         specifier: workspace:*
         version: link:../search
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/server':
+      '@dream_engine/server':
         specifier: workspace:*
         version: link:../server
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
-      '@bashirweb/testing':
+      '@dream_engine/testing':
         specifier: workspace:*
         version: link:../testing
-      '@bashirweb/workflow':
+      '@dream_engine/workflow':
         specifier: workspace:*
         version: link:../workflow
       pg:
@@ -131,16 +131,16 @@ importers:
 
   packages/browser:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/extraction':
+      '@dream_engine/extraction':
         specifier: workspace:*
         version: link:../extraction
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
       playwright-core:
@@ -152,13 +152,13 @@ importers:
 
   packages/computer:
     dependencies:
-      '@bashirweb/agent':
+      '@dream_engine/agent':
         specifier: workspace:*
         version: link:../agent
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
 
@@ -166,7 +166,7 @@ importers:
 
   packages/extraction:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
       cheerio:
@@ -178,16 +178,16 @@ importers:
 
   packages/search:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/extraction':
+      '@dream_engine/extraction':
         specifier: workspace:*
         version: link:../extraction
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
       cheerio:
@@ -199,16 +199,16 @@ importers:
 
   packages/security:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
 
   packages/server:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
       ws:
@@ -221,37 +221,37 @@ importers:
 
   packages/storage:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
 
   packages/testing:
     dependencies:
-      '@bashirweb/browser':
+      '@dream_engine/browser':
         specifier: workspace:*
         version: link:../browser
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
 
   packages/workflow:
     dependencies:
-      '@bashirweb/core':
+      '@dream_engine/core':
         specifier: workspace:*
         version: link:../core
-      '@bashirweb/security':
+      '@dream_engine/security':
         specifier: workspace:*
         version: link:../security
-      '@bashirweb/storage':
+      '@dream_engine/storage':
         specifier: workspace:*
         version: link:../storage
 

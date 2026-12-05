@@ -1,7 +1,7 @@
-import { ValidationError } from '@bashirweb/core';
-import { wrapUntrusted, type InjectionFinding } from '@bashirweb/security';
-import type { BashirPage, BrowserSession, Target } from '@bashirweb/browser';
-import { ToolRegistry, defineTool, type JsonSchema, type ToolContext } from '@bashirweb/agent';
+import { ValidationError } from '@dream_engine/core';
+import { wrapUntrusted, type InjectionFinding } from '@dream_engine/security';
+import type { BashirPage, BrowserSession, Target } from '@dream_engine/browser';
+import { ToolRegistry, defineTool, type JsonSchema, type ToolContext } from '@dream_engine/agent';
 import type { LocalRuntime } from './local.js';
 
 const TARGET: JsonSchema = {

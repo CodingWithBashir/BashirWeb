@@ -1,4 +1,4 @@
-import { SecurityError, type BashirWebConfig } from '@bashirweb/core';
+import { SecurityError, type BashirWebConfig } from '@dream_engine/core';
 
 /**
  * Gate for APIs that run caller-supplied code in the page (evaluate, init scripts, exposed functions,

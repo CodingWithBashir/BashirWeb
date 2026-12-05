@@ -1,4 +1,4 @@
-import { SearchError, normalizeUrl, sleep, truncate, type SearchSourceConfig } from '@bashirweb/core';
+import { SearchError, normalizeUrl, sleep, truncate, type SearchSourceConfig } from '@dream_engine/core';
 import type { SafeFetcher } from './fetcher.js';
 
 /** A result returned by an external search source, before merging. */

@@ -30,17 +30,17 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/security": "workspace:*",
-    "@bashirweb/storage": "workspace:*",
-    "@bashirweb/extraction": "workspace:*",
-    "@bashirweb/browser": "workspace:*",
-    "@bashirweb/search": "workspace:*",
-    "@bashirweb/workflow": "workspace:*",
-    "@bashirweb/agent": "workspace:*",
-    "@bashirweb/computer": "workspace:*",
-    "@bashirweb/server": "workspace:*",
-    "@bashirweb/testing": "workspace:*"
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/security": "workspace:*",
+    "@dream_engine/storage": "workspace:*",
+    "@dream_engine/extraction": "workspace:*",
+    "@dream_engine/browser": "workspace:*",
+    "@dream_engine/search": "workspace:*",
+    "@dream_engine/workflow": "workspace:*",
+    "@dream_engine/agent": "workspace:*",
+    "@dream_engine/computer": "workspace:*",
+    "@dream_engine/server": "workspace:*",
+    "@dream_engine/testing": "workspace:*"
   },
   "bin": {
     "bashirweb": "./dist/cli/main.js"

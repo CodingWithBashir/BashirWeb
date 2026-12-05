@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/workflow",
+  "name": "@dream_engine/workflow",
   "version": "0.1.1",
   "description": "Deterministic workflow engine for BashirWeb with validation, checkpoints, resume, cancellation and history.",
   "type": "module",
@@ -30,8 +30,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/security": "workspace:*",
-    "@bashirweb/storage": "workspace:*"
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/security": "workspace:*",
+    "@dream_engine/storage": "workspace:*"
   }
 }

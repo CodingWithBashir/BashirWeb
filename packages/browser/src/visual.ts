@@ -1,7 +1,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PNG } from 'pngjs';
-import { ValidationError, redactUrl } from '@bashirweb/core';
+import { ValidationError, redactUrl } from '@dream_engine/core';
 import type { BoundingBox, PageAdapter, ScreenshotOptions } from './adapter/types.js';
 import { scanDocument } from './smart/dom-scan.js';
 

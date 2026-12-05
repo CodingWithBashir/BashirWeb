@@ -1,4 +1,4 @@
-import { AmbiguousElementError, BashirWebError, ElementNotFoundError, InteractionError, TimeoutError, ValidationError } from '@bashirweb/core';
+import { AmbiguousElementError, BashirWebError, ElementNotFoundError, InteractionError, TimeoutError, ValidationError } from '@dream_engine/core';
 import type { BoundingBox, ElementState, LocatorAdapter, ScreenshotOptions } from './adapter/types.js';
 import { by, type ByRoleOptions, type ByTextOptions, type AriaRole } from './selectors.js';
 

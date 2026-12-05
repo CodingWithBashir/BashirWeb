@@ -2,16 +2,16 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { VERSION, BashirWebError, CONFIG_FILE_NAMES, serializeError, type BashirWebUserConfig } from '@bashirweb/core';
-import { hasFts5, openDatabase } from '@bashirweb/storage';
-import type { ArtifactKind } from '@bashirweb/browser';
+import { VERSION, BashirWebError, CONFIG_FILE_NAMES, serializeError, type BashirWebUserConfig } from '@dream_engine/core';
+import { hasFts5, openDatabase } from '@dream_engine/storage';
+import type { ArtifactKind } from '@dream_engine/browser';
 import { BashirWeb } from '../bashirweb.js';
 import { startServer } from '../serve.js';
 import { startTraceViewer } from '../trace-viewer.js';
 import { BrowserOperator } from '../browser-operator.js';
-import { ComputerAgent } from '@bashirweb/computer';
-import { MultiAgentOrchestrator, createLocalReasoningModel, detectLocalModel, type AgentCapability } from '@bashirweb/agent';
-import { createLocalModel } from '@bashirweb/agent';
+import { ComputerAgent } from '@dream_engine/computer';
+import { MultiAgentOrchestrator, createLocalReasoningModel, detectLocalModel, type AgentCapability } from '@dream_engine/agent';
+import { createLocalModel } from '@dream_engine/agent';
 
 const HELP = `bashirweb ${VERSION} — browser automation, search and crawling
 
@@ -36,7 +36,7 @@ Commands:
   workflow run <file|id> [--input k=v]...        Run a workflow
   workflow list | workflow history       List saved workflows / recent runs
   test [files...] [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>]
-                                          Run tests (see @bashirweb/testing)
+                                          Run tests (see @dream_engine/testing)
                                           [--bail] [--list] [--timeout ms] [--retries n]
                                           [--workers n] [--reporter r] [--browser e]
   server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
@@ -309,7 +309,7 @@ async function main(argv: string[]): Promise<number> {
     case 'browser':
       if (sub === 'install') {
         // Delegates to the playwright-core version BashirWeb is built against.
-        const { playwrightCliPath } = await import('@bashirweb/browser');
+        const { playwrightCliPath } = await import('@dream_engine/browser');
         const { spawnSync } = await import('node:child_process');
         const engines = rest.length ? rest : ['chromium'];
         const bad = engines.filter((e) => !['chromium', 'firefox', 'webkit', 'ffmpeg'].includes(e));
@@ -454,7 +454,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'test': {
-      const { runTests } = await import('@bashirweb/testing');
+      const { runTests } = await import('@dream_engine/testing');
       const summary = await runTests({
         ...(values['config'] ? { configFile: String(values['config']) } : {}),
         files: rest.length ? rest : undefined,

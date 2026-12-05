@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SecurityPolicyEngine, hintFromAttributes, CONSEQUENTIAL_HINT_ATTRIBUTE, DEFAULT_LOCALIZATIONS, type SiteRule } from '@bashirweb/security';
+import { SecurityPolicyEngine, hintFromAttributes, CONSEQUENTIAL_HINT_ATTRIBUTE, DEFAULT_LOCALIZATIONS, type SiteRule } from '@dream_engine/security';
 
 describe('hintFromAttributes (data-bw-consequential)', () => {
   it('detects the explicit hint attribute', () => {

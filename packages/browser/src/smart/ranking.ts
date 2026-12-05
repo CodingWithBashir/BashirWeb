@@ -1,4 +1,4 @@
-import { normalizeText, queryCoverage, stringSimilarity, tokenOverlap, tokenize } from '@bashirweb/core';
+import { normalizeText, queryCoverage, stringSimilarity, tokenOverlap, tokenize } from '@dream_engine/core';
 import type { ScannedElement } from './dom-scan.js';
 
 export type SmartAction = 'click' | 'fill' | 'select' | 'check' | 'hover' | 'any';

@@ -1,5 +1,5 @@
-import type { BashirWebConfig, EventBus, Logger } from '@bashirweb/core';
-import type { ApprovalManager, NetworkPolicy, SecurityPolicyEngine } from '@bashirweb/security';
+import type { BashirWebConfig, EventBus, Logger } from '@dream_engine/core';
+import type { ApprovalManager, NetworkPolicy, SecurityPolicyEngine } from '@dream_engine/security';
 import type { LocatorMemory, RecoveryEngine } from './smart/recovery.js';
 import type { ApiCookieJar, ApiRequest } from './api-request.js';
 import type { ArtifactManager } from './artifacts.js';

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createId } from '@bashirweb/core';
+import { createId } from '@dream_engine/core';
 import * as pw from 'playwright-core';
 import type {
   ApiRequestAdapter,

@@ -1,5 +1,5 @@
 {
-  "name": "@bashirweb/search",
+  "name": "@dream_engine/search",
   "version": "0.1.1",
   "description": "Search and crawling for BashirWeb: safe fetcher, robots.txt, sitemaps, crawler, SQLite FTS5 index, search-source adapters and hybrid search.",
   "type": "module",
@@ -30,10 +30,10 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@bashirweb/core": "workspace:*",
-    "@bashirweb/extraction": "workspace:*",
-    "@bashirweb/security": "workspace:*",
-    "@bashirweb/storage": "workspace:*",
+    "@dream_engine/core": "workspace:*",
+    "@dream_engine/extraction": "workspace:*",
+    "@dream_engine/security": "workspace:*",
+    "@dream_engine/storage": "workspace:*",
     "cheerio": "^1.0.0"
   },
   "peerDependencies": {

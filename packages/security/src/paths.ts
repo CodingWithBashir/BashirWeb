@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { SecurityError } from '@bashirweb/core';
+import { SecurityError } from '@dream_engine/core';
 
 /** Returns true if `child` is inside (or equal to) `parent` after resolution. */
 export function isPathInside(child: string, parent: string): boolean {

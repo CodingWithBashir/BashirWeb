@@ -1,5 +1,5 @@
-import { NavigationError, SecurityError, TimeoutError, isTransientNetworkError, redactUrl, retry, toBashirWebError, type EventBus } from '@bashirweb/core';
-import type { NetworkPolicy } from '@bashirweb/security';
+import { NavigationError, SecurityError, TimeoutError, isTransientNetworkError, redactUrl, retry, toBashirWebError, type EventBus } from '@dream_engine/core';
+import type { NetworkPolicy } from '@dream_engine/security';
 import type { PageAdapter, ResponseInfo, WaitUntil } from './adapter/types.js';
 
 export interface NavigationPolicy {

@@ -1,8 +1,8 @@
-import { SessionError, VERSION, ValidationError, isPlainObject } from '@bashirweb/core';
-import type { BrowserSession } from '@bashirweb/browser';
-import type { ToolRegistry } from '@bashirweb/agent';
-import type { JobHandler, ServerBackend } from '@bashirweb/server';
-import type { WorkflowDefinition } from '@bashirweb/workflow';
+import { SessionError, VERSION, ValidationError, isPlainObject } from '@dream_engine/core';
+import type { BrowserSession } from '@dream_engine/browser';
+import type { ToolRegistry } from '@dream_engine/agent';
+import type { JobHandler, ServerBackend } from '@dream_engine/server';
+import type { WorkflowDefinition } from '@dream_engine/workflow';
 import type { LocalRuntime } from './local.js';
 import { runPageAction, PAGE_ACTION_NAMES } from './page-actions.js';
 

@@ -1,4 +1,4 @@
-import { ConfigurationError, RuntimeError, ValidationError } from '@bashirweb/core';
+import { ConfigurationError, RuntimeError, ValidationError } from '@dream_engine/core';
 import {
   ToolRegistry,
   CollaborationOrchestrator,
@@ -10,8 +10,8 @@ import {
   type StepRecord,
   type AgentTask,
   type TaskStore,
-} from '@bashirweb/agent';
-import type { BashirBrowser, BashirPage } from '@bashirweb/browser';
+} from '@dream_engine/agent';
+import type { BashirBrowser, BashirPage } from '@dream_engine/browser';
 import { createBrowserTools, type BrowserToolContext } from './browser-tools.js';
 import { BrowserConsole } from './browser-console.js';
 

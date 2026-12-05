@@ -1,5 +1,5 @@
-import { createId, RuntimeError, ValidationError, serializeError, type SerializedError } from '@bashirweb/core';
-import { JsonDocumentStore } from '@bashirweb/storage';
+import { createId, RuntimeError, ValidationError, serializeError, type SerializedError } from '@dream_engine/core';
+import { JsonDocumentStore } from '@dream_engine/storage';
 import type { LocalModelClient } from './local-model.js';
 import type { ToolRegistry, AgentResult } from './tools.js';
 

@@ -10,7 +10,7 @@ import {
   parseSitemap,
   resultKey,
   toFtsQuery,
-} from '@bashirweb/search';
+} from '@dream_engine/search';
 
 describe('robots.txt (RFC 9309)', () => {
   const robots = parseRobotsTxt(`

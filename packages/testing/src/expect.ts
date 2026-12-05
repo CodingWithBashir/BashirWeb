@@ -3,8 +3,8 @@
  * pages and locators, `expect.poll()`, `expect.toPass()`, custom matchers and negation.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { BashirWebError, type ErrorOptions } from '@bashirweb/core';
-import { compareScreenshots } from '@bashirweb/browser';
+import { BashirWebError, type ErrorOptions } from '@dream_engine/core';
+import { compareScreenshots } from '@dream_engine/browser';
 import type { TestInfo } from './types.js';
 
 /** Default polling interval for auto-retrying assertions. */
