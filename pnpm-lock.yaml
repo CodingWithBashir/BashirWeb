@@ -144,6 +144,18 @@ importers:
         specifier: ^7.0.0
         version: 7.0.0
 
+  packages/computer:
+    dependencies:
+      '@bashirweb/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@bashirweb/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bashirweb/security':
+        specifier: workspace:*
+        version: link:../security
+
   packages/core: {}
 
   packages/extraction:
