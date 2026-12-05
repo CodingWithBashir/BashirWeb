@@ -3,6 +3,7 @@ import { ToolRegistry, type AgentResult } from '@bashirweb/agent';
 import { CollaborationOrchestrator, type ReasoningModel, type ProgressCallback, type StepRecord } from '@bashirweb/agent';
 import { TaskStore, type AgentTask } from '@bashirweb/agent';
 import { PermissionGate, type PermissionLevel } from './permission.js';
+import { AuditedGate } from './security-review.js';
 import { createFilesystemTools, type FilesystemHost } from './filesystem.js';
 import { createTerminalTools, type TerminalHost } from './terminal.js';
 
@@ -19,6 +20,8 @@ export interface ComputerAgentOptions {
   cwd?: string;
   /** Allowlisted (safe) commands for the execute-safe level. */
   commandAllowlist?: string[];
+  /** Audit callback for every permission check (for logging/monitoring). */
+  onAudit?: (entry: { at: string; action: string; level: PermissionLevel; allowed: boolean; reason?: string; detail?: string }) => void;
   /** Maximum bytes to read from a file. Default 256 KB. */
   maxReadBytes?: number;
   /** Maximum bytes of command output. Default 64 KB. */
@@ -32,7 +35,6 @@ export interface ComputerAgentOptions {
   /** Persist tasks to a TaskStore (enables resume after restart). */
   store?: TaskStore;
   /** Audit callback for every permission check (for logging/monitoring). */
-  onAudit?: (entry: { at: string; action: string; level: PermissionLevel; allowed: boolean; reason?: string; detail?: string }) => void;
 }
 
 /**
@@ -51,7 +53,7 @@ export interface ComputerAgentOptions {
  * {@link ConfigurationError} rather than falling back to a default.
  */
 export class ComputerAgent {
-  readonly gate: PermissionGate;
+  readonly gate: AuditedGate;
   private readonly cwd: string;
   private readonly roots: string[];
   private readonly tools: ToolRegistry;
@@ -68,9 +70,10 @@ export class ComputerAgent {
     this.cwd = cwd;
     this.roots = options.roots ?? [cwd];
 
-    this.gate = new PermissionGate(options.level ?? 'observe', {
+    this.gate = new AuditedGate(options.level ?? 'observe', {
       roots: this.roots,
       commandAllowlist: options.commandAllowlist,
+      onAudit: options.onAudit,
     });
 
     const fsHost: FilesystemHost = { gate: this.gate, cwd, maxReadBytes: options.maxReadBytes, maxList: 200 };
