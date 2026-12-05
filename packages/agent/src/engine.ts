@@ -3,8 +3,23 @@ import { JsonDocumentStore } from '@bashirweb/storage';
 import type { LocalModelClient } from './local-model.js';
 import type { ToolRegistry, AgentResult } from './tools.js';
 
-/** Lifecycle status of an agent task. */
-export type TaskStatus = 'planning' | 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+/**
+ * Shared task lifecycle status for the central orchestrator and both agents.
+ * Full lifecycle: created → planning → running → (waiting_for_agent | waiting_for_user |
+ * paused | recovering | verifying) → completed | failed | cancelled.
+ */
+export type TaskStatus =
+  | 'created'
+  | 'planning'
+  | 'running'
+  | 'waiting_for_agent'
+  | 'waiting_for_user'
+  | 'paused'
+  | 'recovering'
+  | 'verifying'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 /** A single step in a task plan: one tool call. */
 export interface TaskStep {
@@ -163,7 +178,7 @@ export class AgentEngine {
       id: createId('task'),
       owner: options.owner ?? null,
       goal: goal.trim(),
-      status: 'pending',
+      status: 'created',
       steps,
       cursor: 0,
       createdAt: new Date().toISOString(),
