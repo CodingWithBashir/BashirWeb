@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AmbiguousElementError, ElementNotFoundError, SecurityError, ValidationError, by, type BashirPage } from 'bashirweb';
@@ -29,6 +29,31 @@ afterAll(async () => {
 
 async function open(path = '/features.html'): Promise<BashirPage> {
   return env.bw.openPage(`${fx.url}${path}`);
+}
+
+/**
+ * Playwright's page video recording requires its own bundled ffmpeg (installed via
+ * `pnpm exec playwright install ffmpeg`), not the system ffmpeg. When that binary is
+ * absent the context fails to create a page with recordVideo. Detect it from the
+ * Playwright browser cache so the video test can skip cleanly instead of failing.
+ */
+function hasPlaywrightFfmpeg(): boolean {
+  const cacheRoots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    join(homedir(), '.cache', 'ms-playwright'),
+    join(homedir(), 'Library', 'Caches', 'ms-playwright'),
+    join(homedir(), 'AppData', 'Local', 'ms-playwright'),
+  ].filter((p): p is string => Boolean(p));
+  for (const root of cacheRoots) {
+    try {
+      const entries = readdirSync(root);
+      const ffmpegDir = entries.find((e) => e.startsWith('ffmpeg-'));
+      if (ffmpegDir && readdirSync(join(root, ffmpegDir)).length > 0) return true;
+    } catch {
+      // cache directory does not exist for this platform/env
+    }
+  }
+  return false;
 }
 
 describe('selector builder (by.*)', () => {
@@ -372,7 +397,7 @@ describe('artifacts: PDF, screenshots, traces, HAR, video, screencast, coverage'
     await replay.close();
   });
 
-  it('records page video when the context asks for it', async () => {
+  it.skipIf(!hasPlaywrightFfmpeg())('records page video when the context asks for it', async () => {
     const dir = join(env.dataDir, 'videos');
     const ctx = await (await env.bw.local.browsers.shared()).newContext({ recordVideo: { dir, size: { width: 320, height: 240 } } });
     const page = await ctx.newPage();
