@@ -38,6 +38,7 @@
     "@bashirweb/search": "workspace:*",
     "@bashirweb/workflow": "workspace:*",
     "@bashirweb/agent": "workspace:*",
+    "@bashirweb/computer": "workspace:*",
     "@bashirweb/server": "workspace:*",
     "@bashirweb/testing": "workspace:*"
   },

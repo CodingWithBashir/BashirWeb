@@ -8,6 +8,10 @@ import type { ArtifactKind } from '@bashirweb/browser';
 import { BashirWeb } from '../bashirweb.js';
 import { startServer } from '../serve.js';
 import { startTraceViewer } from '../trace-viewer.js';
+import { BrowserOperator } from '../browser-operator.js';
+import { ComputerAgent } from '@bashirweb/computer';
+import { MultiAgentOrchestrator, createLocalReasoningModel, detectLocalModel, type AgentCapability } from '@bashirweb/agent';
+import { createLocalModel } from '@bashirweb/agent';
 
 const HELP = `bashirweb ${VERSION} — browser automation, search and crawling
 
@@ -38,6 +42,9 @@ Commands:
   server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
   server stop                            Stop a server started from this data directory
   mcp                                    Serve the agent tools over MCP (stdio)
+  agent run "<objective>"                Run the unified multi-agent orchestrator (LOCAL AI only)
+  agent models                          Detect installed local models (Ollama / OpenAI-compatible)
+  agent status                          Show orchestration task persistence location
   trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer for a recorded trace
 
 Global options:
@@ -506,6 +513,72 @@ async function main(argv: string[]): Promise<number> {
         await bw.mcp().serve();
         return 0;
       });
+
+    case 'agent': {
+      const action = ((values._ as string[])[1] ?? 'run') as string;
+      if (action === 'models') {
+        return withBw(values, async (bw) => {
+          const config = bw.getConfig();
+          const client = createLocalModel(config.ai);
+          const result = await detectLocalModel(client);
+          if (values.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+          else {
+            process.stdout.write(`Local model available: ${result.available}\n${result.detail}\n`);
+            if (result.models) process.stdout.write(`Models: ${result.models.join(', ')}\n`);
+          }
+          process.stdout.write(result.available ? 'Ready to run AI-driven orchestration.\n' : 'AI orchestration is NOT ready. Install Ollama and pull a model, then set ai.enabled=true.\n');
+          return 0;
+        });
+      }
+      if (action === 'status') {
+        return withBw(values, async (bw) => {
+          const storePath = join(bw.getConfig().runtime.dataDir, 'orchestration');
+          process.stdout.write(`Orchestration tasks are persisted under: ${storePath}\n`);
+          process.stdout.write('Run "bashirweb agent run" with an objective to execute.\n');
+          if (values.json) process.stdout.write(`${JSON.stringify({ note: 'per-invocation orchestration', storePath }, null, 2)}\n`);
+          return 0;
+        });
+      }
+      const objective = ((values._ as string[])[2] ?? values.objective) as string | undefined;
+      if (!objective) throw new Error('Usage: bashirweb agent run "<objective>"');
+      return withBw(values, async (bw) => {
+        const config = bw.getConfig();
+        const client = createLocalModel(config.ai);
+        const availability = await detectLocalModel(client);
+        if (!availability.available) {
+          process.stderr.write('No local AI model is available. BashirWeb uses LOCAL models only — no cloud AI APIs.\n');
+          process.stderr.write(availability.detail + '\n');
+          process.stderr.write("To enable AI orchestration: install Ollama (https://ollama.com), run 'ollama pull llama3.1', and set ai.enabled=true, ai.provider=ollama, ai.model=llama3.1 in your config.\n");
+          return 2;
+        }
+        const model = createLocalReasoningModel(client);
+        const browserInstance = await bw.browser.launch();
+        try {
+          const browser = new BrowserOperator(browserInstance, model);
+          const computer = new ComputerAgent(model, { level: 'observe', cwd: process.cwd() });
+          const orch = new MultiAgentOrchestrator(
+            browser as unknown as AgentCapability,
+            computer as unknown as AgentCapability,
+            model,
+            { maxCycles: 20 },
+          );
+          const task = await orch.run(objective, {
+            onEvent: (event, task) => {
+              if (!values.json) process.stdout.write(`[${task.id}:${event.type}] ${event.message}\n`);
+            },
+          });
+          if (values.json) process.stdout.write(`${JSON.stringify(task, null, 2)}\n`);
+          else {
+            process.stdout.write(`\n=== Result [${task.status}] ===\n`);
+            if (task.report) process.stdout.write(task.report + '\n');
+            if (task.intervention) process.stdout.write(`Intervention needed: ${task.intervention}\n`);
+          }
+          return task.status === 'completed' ? 0 : 1;
+        } finally {
+          await browserInstance.close();
+        }
+      });
+    }
 
     default:
       throw new Error(`Unknown command "${cmd}". Run "bashirweb --help".`);

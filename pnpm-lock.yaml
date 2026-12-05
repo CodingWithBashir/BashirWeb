@@ -95,6 +95,9 @@ importers:
       '@bashirweb/browser':
         specifier: workspace:*
         version: link:../browser
+      '@bashirweb/computer':
+        specifier: workspace:*
+        version: link:../computer
       '@bashirweb/core':
         specifier: workspace:*
         version: link:../core
