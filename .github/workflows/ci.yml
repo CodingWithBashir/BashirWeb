@@ -37,9 +37,11 @@ jobs:
       # Builds the packages and the dashboard (tests/integration/dashboard.test.ts needs it).
       - run: pnpm build
       - run: chmod +x packages/bashirweb/dist/cli/main.js
-      # Playwright-managed Chromium matching the bundled playwright-core version (no system Chromium needed).
-      # ffmpeg is needed for video recording (recordVideo / startScreencast with a path).
-      - run: node packages/bashirweb/dist/cli/main.js browser install chromium ffmpeg --with-deps
+      # Chromium via the npm-sourced fallback (@sparticuz/chromium). The Playwright browser CDN is
+      # unreachable from some CI networks; the fallback extracts a self-contained Chromium into
+      # .cache/chromium, which tests/setup.ts auto-detects (BASHIRWEB_CHROMIUM_PATH). ffmpeg is not
+      # available, so the video-recording test skips (it is env-gated on Playwright ffmpeg).
+      - run: node scripts/install-fallback-chromium.mjs
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck

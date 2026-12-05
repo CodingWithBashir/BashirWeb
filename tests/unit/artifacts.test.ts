@@ -10,6 +10,30 @@ let root: string;
 let dataDir: string;
 const NOW = Date.parse('2026-06-01T12:00:00Z');
 
+/** Windows requires admin/developer-mode privileges to create symlinks; detect once. */
+const canSymlink = (() => {
+  try {
+    const probe = mkdtempSync(join(tmpdir(), 'bw-sym-'));
+    const target = join(probe, 'target');
+    writeFileSync(target, 'x');
+    symlinkSync(target, join(probe, 'link'));
+    rmSync(probe, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** Creates a symlink (at `dir/name`) to a real file outside the scanned dataDir. Returns the link path. */
+function makeSymlink(dir: string, name: string): string {
+  // Target lives under `root` (outside dataDir) so ArtifactManager never lists it.
+  const target = join(root, `__target_${name}`);
+  writeFileSync(target, 'x');
+  const link = join(dir, name);
+  symlinkSync(target, link);
+  return link;
+}
+
 function file(rel: string, bytes: number, ageHours: number): string {
   const p = join(dataDir, rel);
   mkdirSync(join(p, '..'), { recursive: true });
@@ -50,7 +74,7 @@ describe('validateOutputPath', () => {
     expect(validateOutputPath(join(dataDir, 'x.png'), [allowed], [dataDir])).toBe(join(dataDir, 'x.png'));
   });
 
-  it('resolves symlinks in existing ancestors', () => {
+  it.skipIf(!canSymlink)('resolves symlinks in existing ancestors', () => {
     const allowed = join(root, 'out');
     const outside = join(root, 'outside');
     mkdirSync(allowed);
@@ -61,10 +85,10 @@ describe('validateOutputPath', () => {
 });
 
 describe('ArtifactManager', () => {
-  it('lists files by kind with stable ids and skips symlinks', () => {
+  it.skipIf(!canSymlink)('lists files by kind with stable ids and skips symlinks', () => {
     file('screenshots/a.png', 10, 1);
     file('artifacts/traces/run/t.zip', 20, 2);
-    symlinkSync('/etc/hostname', join(dataDir, 'screenshots', 'evil.png'));
+    makeSymlink(join(dataDir, 'screenshots'), 'evil.png');
     const { m } = manager();
     expect(m.list().map((a) => a.id)).toEqual(['screenshots/a.png', 'traces/run/t.zip']);
     expect(m.list({ kind: 'traces' })[0]).toMatchObject({ kind: 'traces', name: 't.zip', bytes: 20 });
@@ -73,9 +97,9 @@ describe('ArtifactManager', () => {
     expect(stats).toMatchObject({ files: 2, bytes: 30, byKind: { screenshots: { files: 1, bytes: 10 } } });
   });
 
-  it('rejects ids that escape their directory, point at symlinks or are not files', () => {
+  it.skipIf(!canSymlink)('rejects ids that escape their directory, point at symlinks or are not files', () => {
     file('screenshots/a.png', 1, 1);
-    symlinkSync('/etc/hostname', join(dataDir, 'screenshots', 'evil.png'));
+    makeSymlink(join(dataDir, 'screenshots'), 'evil.png');
     const { m } = manager();
     expect(() => m.get('screenshots/../../secret')).toThrow(SecurityError);
     expect(() => m.delete('screenshots/evil.png')).toThrow(SecurityError);

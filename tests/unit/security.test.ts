@@ -1,6 +1,6 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ApprovalManager,
@@ -62,7 +62,7 @@ describe('NetworkPolicy', () => {
 describe('paths', () => {
   it('prevents traversal and sanitizes filenames', () => {
     expect(() => resolveSafePath('/data', '../etc/passwd')).toThrow();
-    expect(resolveSafePath('/data', 'a/b.png')).toBe('/data/a/b.png');
+    expect(resolveSafePath('/data', 'a/b.png')).toBe(resolve('/data', 'a', 'b.png'));
     expect(sanitizeFilename('../../evil<>.sh')).not.toMatch(/[/<>]/);
   });
   it('allows uploads only from configured directories', () => {

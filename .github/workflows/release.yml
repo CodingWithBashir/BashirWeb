@@ -1,6 +1,4 @@
-k
 name: Release
-
 # Triggers on a published GitHub Release or a pushed v* tag.
 on:
   release:
