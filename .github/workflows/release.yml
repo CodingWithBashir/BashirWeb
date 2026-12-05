@@ -80,8 +80,50 @@ jobs:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
         run: |
           printf "//registry.npmjs.org/:_authToken=%s\n" "$NODE_AUTH_TOKEN" > "$NPM_CONFIG_USERCONFIG"
+          # Publish all packages in dependency order (leaf-first).
+          # pnpm -r publish handles topological ordering automatically.
           pnpm -r publish --access public --no-git-checks
 
       - name: Skip npm publish (no token)
         if: ${{ env.NODE_AUTH_TOKEN == '' }}
         run: echo "::warning::NPM_TOKEN secret is not set; skipping npm publish."
+
+  verify-external-install:
+    # Verify the published npm packages install cleanly in a fresh project.
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ always() && github.event_name == 'push' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Create fresh project and install bashirweb
+        run: |
+          mkdir -p /tmp/bw-verify
+          cd /tmp/bw-verify
+          npm init -y --type=module
+          npm install bashirweb
+
+      - name: Verify import and basic API
+        run: |
+          cd /tmp/bw-verify
+          node -e "
+            import('bashirweb').then(mod => {
+              const keys = Object.keys(mod);
+              if (!keys.includes('BashirWeb')) throw new Error('BashirWeb export missing');
+              if (!keys.includes('MultiAgentOrchestrator')) throw new Error('MultiAgentOrchestrator export missing');
+              if (!keys.includes('ComputerAgent')) throw new Error('ComputerAgent export missing');
+              console.log('External install verification: PASSED (' + keys.length + ' exports)');
+            });
+          "

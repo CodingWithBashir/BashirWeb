@@ -1,6 +1,6 @@
 {
   "name": "bashirweb",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "BashirWeb \u2014 universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
   "type": "module",
   "license": "MIT",

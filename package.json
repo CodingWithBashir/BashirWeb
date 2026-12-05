@@ -2,7 +2,7 @@
   "name": "bashirweb-monorepo",
   "private": true,
   "version": "0.1.0",
-  "description": "BashirWeb \u2014 universal browser automation, web search, crawling and AI-ready web interaction infrastructure.",
+  "description": "BashirWeb — universal browser automation, web search, crawling and AI-ready web interaction infrastructure.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -37,15 +37,16 @@
     "@eslint/js": "^9",
     "@sparticuz/chromium": "^158.0.0",
     "@types/node": "^22",
-    "@types/ws": "^8.5.13",
     "@types/pngjs": "^6.0.5",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "pg": "^8.23.1",
     "prettier": "^3",
     "tsx": "^4.23.15",
-    "ws": "^8.18.0",
     "typescript": "~5.9",
     "typescript-eslint": "^8",
-    "vitest": "^3"
+    "vitest": "^3",
+    "ws": "^8.18.0"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@bashirweb/workflow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Deterministic workflow engine for BashirWeb with validation, checkpoints, resume, cancellation and history.",
   "type": "module",
   "license": "MIT",

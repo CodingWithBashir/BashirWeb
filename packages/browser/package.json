@@ -1,6 +1,6 @@
 {
   "name": "@bashirweb/browser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browser automation for BashirWeb: adapter abstraction, Playwright adapter, navigation, network monitoring, smart locators, forms, recovery and visual perception.",
   "type": "module",
   "license": "MIT",

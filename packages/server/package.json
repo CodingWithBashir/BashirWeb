@@ -1,6 +1,6 @@
 {
   "name": "@bashirweb/server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Hosted runtime for BashirWeb: HTTP API, authentication, rate limiting, browser workers, job queue and session isolation.",
   "type": "module",
   "license": "MIT",

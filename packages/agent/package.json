@@ -1,6 +1,6 @@
 {
   "name": "@bashirweb/agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent tool interface, MCP server and optional local AI model adapters for BashirWeb.",
   "type": "module",
   "license": "MIT",

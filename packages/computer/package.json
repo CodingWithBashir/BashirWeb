@@ -1,7 +1,7 @@
 {
   "name": "@bashirweb/computer",
-  "version": "0.1.0",
-  "description": "Agent 2 — local computer agent with an 11-level permission gate for BashirWeb.",
+  "version": "0.1.1",
+  "description": "Agent 2 \u2014 local computer agent with an 11-level permission gate for BashirWeb.",
   "type": "module",
   "license": "MIT",
   "repository": {

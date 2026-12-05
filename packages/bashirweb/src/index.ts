@@ -7,6 +7,11 @@ export { LocalServerBackend } from './backend.js';
 export { PAGE_ACTIONS, PAGE_ACTION_NAMES, runPageAction } from './page-actions.js';
 export { startServer, type StartServerOptions } from './serve.js';
 
+// Browser operator (Agent 1) — multi-tab browser automation.
+export { BrowserOperator, BrowserSession, BrowserSessionManager, createBrowserOperator, type BrowserOperatorOptions } from './browser-operator.js';
+export { createBrowserTools, type BrowserToolContext } from './browser-tools.js';
+export { BrowserConsole, type ConsoleEntry, type ConsoleSink } from './browser-console.js';
+
 // Re-export the building blocks so most users only need the `bashirweb` package.
 export * from '@bashirweb/core';
 export * from '@bashirweb/security';

@@ -1,7 +1,7 @@
 {
   "name": "@bashirweb/testing",
-  "version": "0.1.0",
-  "description": "BashirWeb Test — a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
+  "version": "0.1.1",
+  "description": "BashirWeb Test \u2014 a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
   "type": "module",
   "license": "MIT",
   "repository": {

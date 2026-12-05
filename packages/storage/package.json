@@ -1,6 +1,6 @@
 {
   "name": "@bashirweb/storage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local storage for BashirWeb: SQLite (node:sqlite), JSON documents and guarded file storage.",
   "type": "module",
   "license": "MIT",
