@@ -15,5 +15,6 @@ export * from '@bashirweb/browser';
 export * from '@bashirweb/search';
 export * from '@bashirweb/workflow';
 export * from '@bashirweb/agent';
+export * from '@bashirweb/computer';
 export { BashirWebServer, JobQueue, RateLimiter, type ServerBackend, type JobRecord, type JobStatus } from '@bashirweb/server';
 export { openDatabase, JsonDocumentStore, KeyValueStore, ensureDataDir, type DataDirLayout } from '@bashirweb/storage';
