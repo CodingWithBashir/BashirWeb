@@ -8,6 +8,8 @@ BashirWeb exposes its features as **tools with JSON Schema inputs and structured
 
 No AI model is involved in running the tools. The agent supplies the decisions, and BashirWeb executes them deterministically and safely.
 
+> **Phase 3 — Unified Multi-Agent Orchestrator (implemented).** Agent 1 (browser operator) and Agent 2 (local computer agent) are now coordinated by a single `MultiAgentOrchestrator` (`packages/agent/src/orchestrator.ts`). It receives a natural-language objective, uses a **local-only** reasoning model to determine which agent(s) are needed (browser-only, computer-only, or both), delegates subtasks, collects results, verifies completion, and produces a synthesized report. Reasoning is **local-only** (Ollama / local OpenAI-compatible servers) — **no external AI APIs, keys, or cloud fallback**. See the [Orchestrator guide](orchestrator.md).
+
 ## Calling tools from code
 
 ```ts

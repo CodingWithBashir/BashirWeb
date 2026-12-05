@@ -40,7 +40,7 @@ describe('AgentEngine (Phase 10)', () => {
       const task = await engine.create('double 3', {
         steps: [{ tool: 'double', args: { n: 3 }, description: 'double three' }],
       });
-      expect(task.status).toBe('pending');
+      expect(task.status).toBe('created');
       expect(task.steps).toHaveLength(1);
 
       const run = await engine.run(task.id);
