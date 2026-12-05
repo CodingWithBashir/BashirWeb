@@ -1,5 +1,4 @@
 name: Release
-
 # Triggers on a published GitHub Release or a pushed v* tag.
 on:
   release:
@@ -13,61 +12,76 @@ permissions:
 
 jobs:
   verify:
-    # Browser-free verification: the release must build and pass the unit suite before
-    # anything is published. No Chromium download needed, so this job is not affected by
-    # runner CDN access.
+    # Browser-free verification before publishing.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm run docs
-      # The full unit suite is browser-free (no Chromium required).
-      - run: pnpm exec vitest run --project unit
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build project
+        run: pnpm build
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Generate documentation
+        run: pnpm run docs
+
+      - name: Run unit tests
+        run: pnpm exec vitest run --project unit
 
   publish-npm:
-    # Publishes every non-private package (@bashirweb/* and bashirweb) to the public npm
-    # registry in dependency order. pnpm converts `workspace:*` internal deps to the real
-    # version and publishes topologically. The publish step is gated on the NPM_TOKEN secret;
-    # without it the job still succeeds (skipping publish) so the workflow stays valid.
+    # Publish all public packages in dependency order.
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
     env:
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      # registry-url writes a complete .npmrc (registry, _authToken, always-auth) that pnpm
-      # reliably uses for publish auth. NODE_AUTH_TOKEN supplies the token.
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # Scoped packages need --access public to be visible. Surface the failure reason in the
-      # step output (logs are otherwise only visible in the Actions UI).
+          registry-url: https://registry.npmjs.org/
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build project
+        run: pnpm build
+
+      # Store npm authentication outside the repository.
       - name: Publish to npm
         if: ${{ env.NODE_AUTH_TOKEN != '' }}
-        shell: bash
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
         run: |
-          set -o pipefail
-          if pnpm -r publish --access public 2>&1 | tee /tmp/npm-publish.log; then
-            echo "npm publish succeeded"
-          else
-            echo "::error::npm publish failed. Last 30 lines:"
-            tail -n 30 /tmp/npm-publish.log | sed 's/^/    /'
-            exit 1
-          fi
+          printf "//registry.npmjs.org/:_authToken=%s\n" "$NODE_AUTH_TOKEN" > "$NPM_CONFIG_USERCONFIG"
+          pnpm -r publish --access public
+
       - name: Skip npm publish (no token)
         if: ${{ env.NODE_AUTH_TOKEN == '' }}
         run: echo "::warning::NPM_TOKEN secret is not set; skipping npm publish."
