@@ -472,9 +472,11 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(content).toContain('checkResponseProgress');
   });
 
-  it('agent1-terminal.mjs includes authentication on all endpoints', async () => {
+  it('agent1-terminal.ts includes authentication on all endpoints', async () => {
     const { readFileSync } = await import('node:fs');
-    const term = readFileSync(new URL('../../packages/core/agent1-terminal.mjs', import.meta.url), 'utf-8');
+    // The implementation now lives in the TypeScript module; the .mjs is a
+    // thin CLI wrapper. Verify the TS module has the expected implementation.
+    const term = readFileSync(new URL('../../packages/bashirweb/src/agent1-terminal.ts', import.meta.url), 'utf-8');
     expect(term).toContain('AUTH_TOKEN');
     expect(term).toContain('authenticate');
     expect(term).toContain('TOKEN_HASH');
@@ -483,5 +485,12 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(term).toContain('extension/poll');
     expect(term).toContain('extension/respond');
     expect(term).toContain('extension/event');
+  });
+
+  it('agent1-terminal.mjs is a thin CLI wrapper around the library API', async () => {
+    const { readFileSync } = await import('node:fs');
+    const wrapper = readFileSync(new URL('../../packages/core/agent1-terminal.mjs', import.meta.url), 'utf-8');
+    expect(wrapper).toContain('startAgent1Terminal');
+    expect(wrapper).toContain('packages/bashirweb/dist/agent1-terminal.js');
   });
 });

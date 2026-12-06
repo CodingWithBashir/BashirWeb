@@ -12,6 +12,9 @@ export { BrowserOperator, BrowserSession, BrowserSessionManager, createBrowserOp
 export { createBrowserTools, type BrowserToolContext } from './browser-tools.js';
 export { BrowserConsole, type ConsoleEntry, type ConsoleSink } from './browser-console.js';
 
+// Agent 1 Terminal — Chrome Extension Bridge (library API).
+export { startAgent1Terminal, type Agent1TerminalOptions, type Agent1TaskResult } from './agent1-terminal.js';
+
 // Re-export the building blocks so most users only need the `bashirweb` package.
 export * from '@dream_engine/core';
 export * from '@dream_engine/security';

@@ -519,20 +519,22 @@ Agent 1 drives your **existing Google Chrome session** — including your logged
 ### How it works
 
 ```
-Terminal task → Agent 1 service → Chrome extension → AI chat tab
-     ↑                                                 ↓
-     ← Observation ← BashirWeb browser action ← ChatGPT response
+Bashirweb> task → Agent 1 service → Chrome extension → AI chat tab
+       ↑                                                ↓
+       ← Observation ← BashirWeb browser action ← ChatGPT response
 ```
 
-1. **Agent 1 terminal** starts a local service on `localhost:8765` (authenticated)
-2. **Chrome extension** connects to that service from your normal Chrome
-3. The extension detects AI chat tabs and relays prompts/responses
-4. Agent 1 sends the task to ChatGPT (or DeepSeek/Gemini/Claude) via the extension
-5. ChatGPT returns a structured browser action (JSON)
-6. Agent 1 executes the action through the extension in your Chrome tab
-7. Agent 1 captures the observation and sends it back to ChatGPT
-8. This multi-turn loop continues until ChatGPT returns a final response
-9. The final response is printed in the terminal
+1. **User's code** calls `startAgent1Terminal()` from the `bashirweb` package
+2. Agent 1 starts a local service on `localhost:8765` (authenticated) and generates a short auth token
+3. **Chrome extension** connects to that service from your normal Chrome (user pastes the token)
+4. The extension detects AI chat tabs and relays prompts/responses
+5. At the `Bashirweb>` prompt, the user types a task
+6. Agent 1 sends the task to ChatGPT (or DeepSeek/Gemini/Claude) via the extension
+7. ChatGPT returns a structured browser action (JSON)
+8. Agent 1 executes the action through the extension in your Chrome tab
+9. Agent 1 captures the observation and sends it back to ChatGPT
+10. This multi-turn loop continues until ChatGPT returns a final response
+11. The user can type another task at the `Bashirweb>` prompt for multi-turn sessions
 
 ### Load the Chrome extension
 
@@ -544,34 +546,51 @@ Terminal task → Agent 1 service → Chrome extension → AI chat tab
 
 ### Start Agent 1
 
+Agent 1 is a library function. Write your own code that imports and calls it:
+
+```ts
+// my-agent.ts — your own code
+import { startAgent1Terminal } from 'bashirweb';
+
+await startAgent1Terminal({
+  fullAccess: true,     // allow all URLs, no approval needed
+  noSandbox: true,      // launch Chrome with --no-sandbox (default)
+  port: 8765,           // local service port
+  maxSteps: 30,         // max reasoning steps per task
+});
+```
+
+Or use the CLI wrapper for a quick start:
+
 ```bash
 # From the repository root:
 
 # Basic usage (default: --no-sandbox, port 8765)
-node packages/core/agent1-terminal.mjs "Open winner.rw and find available football matches"
+node packages/core/agent1-terminal.mjs
 
 # Custom port
-node packages/core/agent1-terminal.mjs --port 9000 "Write a test for the login flow"
+node packages/core/agent1-terminal.mjs --port 9000
 
 # Full access mode — no security restrictions (allow all URLs, shell commands, cookie access)
-node packages/core/agent1-terminal.mjs --full-access "Navigate to the admin panel and export user data"
+node packages/core/agent1-terminal.mjs --full-access
 
 # With sandbox (not recommended)
-node packages/core/agent1-terminal.mjs --sandbox "Your task"
+node packages/core/agent1-terminal.mjs --sandbox
 
 # Limit reasoning steps and response timeout
-node packages/core/agent1-terminal.mjs --max-steps 20 --response-timeout 60000 "Your task"
+node packages/core/agent1-terminal.mjs --max-steps 20 --response-timeout 60000
 ```
 
-The terminal will display the full auth token. Copy it — you need it for the extension.
+The terminal generates a **short auth token** (~10 characters) and **auto-copies it to your clipboard**. The token is also displayed in the terminal.
 
 ### Connect the extension to Agent 1
 
-1. **Start Agent 1** with a task (see command above) — the terminal prints the auth token
+1. **Start Agent 1** (by calling `startAgent1Terminal()` from your code or running the CLI wrapper) — the terminal generates a short auth token and copies it to your clipboard
 2. **Click the BashirWeb extension icon** in your Chrome toolbar
-3. **Enter the auth token** from the terminal into the "Auth Token" field in the popup
+3. **Paste the auth token** from your clipboard into the "Auth Token" field in the popup
 4. **Click Connect** — the popup shows "Connected" status
-5. The extension auto-detects AI chat tabs and shows them in the popup
+5. The terminal shows `✓ Chrome extension connected.` and switches to the `Bashirweb>` prompt
+6. The extension auto-detects AI chat tabs and shows them in the popup
 
 ### Identify a connected ChatGPT tab
 
@@ -584,10 +603,12 @@ The extension popup lists all detected AI chat tabs:
 
 Open any of these in your normal Chrome. The extension detects the tab automatically and shows it in the popup with the provider name.
 
-### Submit a terminal task and observe execution
+### Submit a task and observe execution
 
-```bash
-node packages/core/agent1-terminal.mjs "Open winner.rw and find available football matches"
+At the `Bashirweb>` prompt, type your task:
+
+```
+Bashirweb> Open winner.rw and find available football matches
 ```
 
 The terminal shows each step:
