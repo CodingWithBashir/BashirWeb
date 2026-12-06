@@ -49,7 +49,7 @@ function patternToRegExp(pattern: string): RegExp {
 }
 
 const cache = new Map<string, RegExp>();
-function matcher(pattern: string): RegExp {
+export function matcher(pattern: string): RegExp {
   const cached = cache.get(pattern);
   if (cached) return cached;
   const re = patternToRegExp(pattern);

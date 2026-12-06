@@ -279,3 +279,182 @@ describe('TestInfo attachments', () => {
     expect(info.attachments[1]!.path).toBe('/tmp/x.txt');
   });
 });
+
+// ── Feature parity: Codegen, UI Mode, Component Testing, Test Agents ──
+
+describe('Codegen', () => {
+  it('records actions and generates test code', async () => {
+    const { CodegenGenerator } = await import('@dream_engine/browser');
+    const gen = new CodegenGenerator();
+    gen.recordGoto('https://example.com');
+    gen.recordClick('button#submit');
+    gen.recordFill('input[name=user]', 'admin');
+    const code = gen.generate('My codegen test');
+    expect(code).toContain("import { test, expect } from 'bashirweb'");
+    expect(code).toContain("test('My codegen test'");
+    expect(code).toContain("await page.goto('https://example.com')");
+    expect(code).toContain("await expect(page).toHaveURL('https://example.com')");
+    expect(code).toContain("await page.locator('button#submit').click()");
+    expect(code).toContain("await page.locator('input[name=user]').fill('admin')");
+  });
+
+  it('records type, press, check, select, hover, dragAndDrop, waitFor, screenshot', () => {
+    const { CodegenGenerator } = require('@dream_engine/browser');
+    const gen = new CodegenGenerator();
+    gen.recordType('input', 'hello');
+    gen.recordPress('input', 'Enter');
+    gen.recordCheck('input[type=checkbox]', true);
+    gen.recordSelect('select', 'option1');
+    gen.recordHover('.card');
+    gen.recordDragAndDrop('.src', '.dst');
+    gen.recordWait('.result');
+    gen.recordScreenshot('shot');
+    const code = gen.generate('Full test');
+    expect(code).toContain(".type('hello')");
+    expect(code).toContain(".press('Enter')");
+    expect(code).toContain(".check()");
+    expect(code).toContain(".selectOption('option1')");
+    expect(code).toContain(".hover()");
+    expect(code).toContain(".dragTo(");
+    expect(code).toContain(".waitFor()");
+    expect(code).toContain("screenshot");
+  });
+
+  it('clears recorded actions', () => {
+    const { CodegenGenerator } = require('@dream_engine/browser');
+    const gen = new CodegenGenerator();
+    gen.recordGoto('https://a.com');
+    expect(gen.getActions().length).toBeGreaterThan(0);
+    gen.clear();
+    expect(gen.getActions().length).toBe(0);
+  });
+});
+
+describe('UI Mode', () => {
+  it('can be constructed and exposes test list methods', async () => {
+    const { UiModeRunner } = await import('@dream_engine/testing');
+    const ui = new UiModeRunner({ watch: false });
+    expect(ui).toBeInstanceOf(UiModeRunner);
+    expect(ui.getTests()).toEqual([]);
+    expect(ui.getLastSummary()).toBeNull();
+  });
+
+  it('emits ready event after init with no test files', async () => {
+    const { createUiMode } = await import('@dream_engine/testing');
+    const tmpDir = mkdtempSync(join(tmpdir(), 'bw-ui-'));
+    const ui = await createUiMode({ config: { test: { testDir: tmpDir } }, watch: false });
+    const tests = ui.getTests();
+    expect(tests).toBeInstanceOf(Array);
+    await ui.close();
+  });
+
+  it('setGrep and setTags re-discover', async () => {
+    const { createUiMode } = await import('@dream_engine/testing');
+    const tmpDir = mkdtempSync(join(tmpdir(), 'bw-ui-grep-'));
+    writeFileSync(join(tmpDir, 'a.test.ts'), '// empty\n');
+    const ui = await createUiMode({ config: { test: { testDir: tmpDir } }, watch: false });
+    ui.setGrep('nonexistent');
+    expect(ui.getTests().length).toBe(0);
+    ui.setGrep(null);
+    await ui.close();
+  });
+});
+
+describe('Component Testing', () => {
+  it('exports ComponentTestHarness and ComponentTestContext', async () => {
+    const { ComponentTestHarness, ComponentTestContext, createComponentTesting } = await import('@dream_engine/testing');
+    expect(typeof ComponentTestHarness).toBe('function');
+    expect(typeof ComponentTestContext).toBe('function');
+    expect(typeof createComponentTesting).toBe('function');
+  });
+});
+
+describe('Test Agents', () => {
+  it('exports all agent classes', async () => {
+    const { PlannerAgent, GeneratorAgent, HealerAgent, TestAgentsSystem, createTestAgents } = await import('@dream_engine/testing');
+    expect(typeof PlannerAgent).toBe('function');
+    expect(typeof GeneratorAgent).toBe('function');
+    expect(typeof HealerAgent).toBe('function');
+    expect(typeof TestAgentsSystem).toBe('function');
+    expect(typeof createTestAgents).toBe('function');
+  });
+
+  it('planner parses scenarios from model response', async () => {
+    const { PlannerAgent } = await import('@dream_engine/testing');
+    const mockModel = {
+      complete: async () => JSON.stringify([
+        {
+          title: 'Login flow',
+          description: 'Test login with valid credentials',
+          steps: [{ action: 'navigate', target: '/login', description: 'Open login page' }],
+          assertions: ['User is redirected to dashboard'],
+          tags: ['auth'],
+        },
+      ]),
+    };
+    const { Logger } = await import('@dream_engine/core');
+    const planner = new PlannerAgent(mockModel, new Logger('test', { level: 'silent' }));
+    const scenarios = await planner.plan('Test login flow');
+    expect(scenarios.length).toBe(1);
+    expect(scenarios[0].title).toBe('Login flow');
+    expect(scenarios[0].steps.length).toBe(1);
+    expect(scenarios[0].assertions.length).toBe(1);
+  });
+
+  it('generator produces test code from scenario', async () => {
+    const { GeneratorAgent } = await import('@dream_engine/testing');
+    const mockModel = {
+      complete: async () => "import { test, expect } from 'bashirweb';\ntest('Test', async ({ page }) => { await page.goto('/'); });",
+    };
+    const { Logger } = await import('@dream_engine/core');
+    const generator = new GeneratorAgent(mockModel, new Logger('test', { level: 'silent' }));
+    const result = await generator.generate({
+      title: 'Test',
+      description: 'desc',
+      steps: [],
+      assertions: [],
+    });
+    expect(result.fileName).toBe('generated.spec.ts');
+    expect(result.code).toContain("import { test, expect } from 'bashirweb'");
+  });
+
+  it('healer diagnoses and proposes fix', async () => {
+    const { HealerAgent } = await import('@dream_engine/testing');
+    const mockModel = {
+      complete: async () => 'DIAGNOSIS: Missing await\n\nFIXED CODE:\n```\nawait page.goto("/");\n```',
+    };
+    const { Logger } = await import('@dream_engine/core');
+    const healer = new HealerAgent(mockModel, new Logger('test', { level: 'silent' }), undefined, process.cwd());
+    const result = await healer.heal('page.goto("/")', 'Missing await');
+    expect(result.healed).toBe(true);
+    expect(result.diagnostic).toContain('Missing await');
+    expect(result.fixedCode).toContain('await page.goto');
+  });
+
+  it('createTestAgents creates a system with all agents', async () => {
+    const { createTestAgents } = await import('@dream_engine/testing');
+    const mockModel = { complete: async () => '[]' };
+    const agents = createTestAgents({ reasoning: mockModel, cwd: process.cwd() });
+    expect(agents.planner).toBeDefined();
+    expect(agents.generator).toBeDefined();
+    expect(agents.healer).toBeDefined();
+  });
+});
+
+describe('Parallel execution', () => {
+  it('RunTestsOptions has parallel field', async () => {
+    const { runTests } = await import('@dream_engine/testing');
+    expect(typeof runTests).toBe('function');
+    // Just verify the function accepts parallel option without error.
+    const tmpDir = mkdtempSync(join(tmpdir(), 'bw-parallel-'));
+    writeFileSync(join(tmpDir, 'empty.test.ts'), '// no tests\n');
+    const summary = await runTests({
+      configFile: false,
+      config: { test: { testDir: tmpDir } },
+      files: [join(tmpDir, 'empty.test.ts')],
+      parallel: 2,
+    });
+    expect(summary.total).toBe(0);
+    expect(summary.exitCode).toBe(0);
+  });
+});

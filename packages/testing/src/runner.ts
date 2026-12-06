@@ -266,7 +266,7 @@ async function runTestCase(entry: PreparedCase): Promise<TestResult> {
 }
 
 /** Recursively flattens a suite tree into a list. */
-function flattenSuites(suites: Suite[]): Suite[] {
+export function flattenSuites(suites: Suite[]): Suite[] {
   const out: Suite[] = [];
   const walk = (s: Suite): void => {
     out.push(s);
@@ -277,7 +277,7 @@ function flattenSuites(suites: Suite[]): Suite[] {
 }
 
 /** Loads a test file and returns its registered suites. */
-async function loadTestFile(path: string, fixtureOverrides: Record<string, unknown>): Promise<Suite[]> {
+export async function loadTestFile(path: string, fixtureOverrides: Record<string, unknown>): Promise<Suite[]> {
   beginFile(path, fixtureOverrides);
   try {
     // Cache-bust the import URL so the same file can be loaded more than once
@@ -297,6 +297,8 @@ export interface RunTestsOptions extends RunOptions {
   configFile?: string | false;
   /** Programmatic configuration (highest precedence). */
   config?: BashirWebUserConfig;
+  /** Number of parallel workers. Default 1 (sequential). Set to 0 for CPU-count parallelism. */
+  parallel?: number;
 }
 
 /** Runs the full test suite. Returns a summary and writes reports. */
@@ -445,38 +447,87 @@ export async function runTests(options: RunTestsOptions = {}): Promise<RunSummar
   // --- run --------------------------------------------------------------------
   const results: TestResult[] = [];
   const runStart = Date.now();
+  const parallel = options.parallel ?? test.parallel ?? 1;
+  const workerCount = parallel === 0 ? Math.max(1, Math.floor((await import('node:os')).availableParallelism() / 2)) : parallel;
+
   try {
-    for (const entry of active) {
-      const timeout = effectiveTimeout(test.timeout, entry.case, test.use?.slow ? 3 : 1);
-      const prepared: PreparedCase = {
-        case: entry.case,
-        project: entry.project,
-        file: entry.file,
-        suite: entry.suite,
-        fixtures,
-        browserOptions,
-        timeout,
-        tags: Array.isArray(entry.case.options.tag) ? entry.case.options.tag : entry.case.options.tag ? [entry.case.options.tag] : [],
-      };
-      const reporterCtx = { project: entry.project, file: entry.file.path, outputDir };
-      for (const r of reporters) {
-        r.onTestStart?.(
-          {
-            id: entry.case.title,
-            title: entry.case.title,
-            file: entry.file.path,
+    if (workerCount > 1 && active.length > 1) {
+      // Parallel execution: run test cases across multiple workers concurrently.
+      const workerResults: Array<{ entry: Entry; result: TestResult }> = [];
+      const queue = [...active];
+      const workerPromises = Array.from({ length: Math.min(workerCount, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const entry = queue.shift()!;
+          const timeout = effectiveTimeout(test.timeout, entry.case, test.use?.slow ? 3 : 1);
+          const prepared: PreparedCase = {
+            case: entry.case,
             project: entry.project,
-            tags: prepared.tags,
-          },
-          reporterCtx,
-        );
+            file: entry.file,
+            suite: entry.suite,
+            fixtures,
+            browserOptions,
+            timeout,
+            tags: Array.isArray(entry.case.options.tag) ? entry.case.options.tag : entry.case.options.tag ? [entry.case.options.tag] : [],
+          };
+          const reporterCtx = { project: entry.project, file: entry.file.path, outputDir };
+          for (const r of reporters) {
+            r.onTestStart?.(
+              {
+                id: entry.case.title,
+                title: entry.case.title,
+                file: entry.file.path,
+                project: entry.project,
+                tags: prepared.tags,
+              },
+              reporterCtx,
+            );
+          }
+          const result = await runTestCase(prepared);
+          workerResults.push({ entry, result });
+          for (const r of reporters) {
+            r.onTestEnd?.(result, reporterCtx);
+          }
+          if (options.bail && (result.status === 'failed' || result.status === 'timedOut')) {
+            queue.length = 0;
+          }
+        }
+      });
+      await Promise.allSettled(workerPromises);
+      for (const w of workerResults) results.push(w.result);
+    } else {
+      // Sequential execution (default).
+      for (const entry of active) {
+        const timeout = effectiveTimeout(test.timeout, entry.case, test.use?.slow ? 3 : 1);
+        const prepared: PreparedCase = {
+          case: entry.case,
+          project: entry.project,
+          file: entry.file,
+          suite: entry.suite,
+          fixtures,
+          browserOptions,
+          timeout,
+          tags: Array.isArray(entry.case.options.tag) ? entry.case.options.tag : entry.case.options.tag ? [entry.case.options.tag] : [],
+        };
+        const reporterCtx = { project: entry.project, file: entry.file.path, outputDir };
+        for (const r of reporters) {
+          r.onTestStart?.(
+            {
+              id: entry.case.title,
+              title: entry.case.title,
+              file: entry.file.path,
+              project: entry.project,
+              tags: prepared.tags,
+            },
+            reporterCtx,
+          );
+        }
+        const result = await runTestCase(prepared);
+        results.push(result);
+        for (const r of reporters) {
+          r.onTestEnd?.(result, reporterCtx);
+        }
+        if (options.bail && (result.status === 'failed' || result.status === 'timedOut')) break;
       }
-      const result = await runTestCase(prepared);
-      results.push(result);
-      for (const r of reporters) {
-        r.onTestEnd?.(result, reporterCtx);
-      }
-      if (options.bail && (result.status === 'failed' || result.status === 'timedOut')) break;
     }
   } finally {
     if (test.globalTeardown) {

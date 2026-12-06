@@ -25,7 +25,13 @@ export interface LaunchOptions {
   engine: EngineName;
   headless: boolean;
   executablePath?: string;
-  channel?: string;
+  /**
+   * Launch channel. Use `'chrome'` for Google Chrome, `'msedge'` for Microsoft Edge,
+   * `'chrome-beta'` / `'msedge-beta'` for beta builds. Playwright channels
+   * (`'chromium'`, `'firefox'`, `'webkit'`) are the default engine builds.
+   * Passing `'chrome'` launches the installed Google Chrome browser.
+   */
+  channel?: 'chrome' | 'msedge' | 'chrome-beta' | 'msedge-beta' | 'chromium' | 'firefox' | 'webkit' | string;
   args?: string[];
   slowMo?: number;
   timeout?: number;

@@ -30,6 +30,19 @@ export type { BrowserFixtureOptions } from './browser-fixtures.js';
 export { runTests } from './runner.js';
 export type { RunTestsOptions } from './runner.js';
 
+// UI Mode — interactive test runner with watch mode.
+export { UiModeRunner, createUiMode } from './ui-mode.js';
+export type { UiModeOptions, UiModeEvents, UiTestEntry } from './ui-mode.js';
+
+// Component Testing — mount and test UI components in isolation.
+export { ComponentTestHarness, ComponentTestContext, createComponentTesting } from './component-testing.js';
+export type { ComponentTestingOptions, MountFn } from './component-testing.js';
+
+// Test Agents — AI-driven test planning, generation, and healing.
+export { PlannerAgent, GeneratorAgent, HealerAgent, TestAgentsSystem, createTestAgents } from './test-agents.js';
+export type { TestAgentsOptions, TestScenario, GeneratedTest, HealResult, ReasoningModel } from './test-agents.js';
+export type { TestStep as AgentTestStep } from './test-agents.js';
+
 export { resolveTestConfig, resolveFromBase, TEST_DEFAULTS } from './config.js';
 export type { ResolveTestConfigOptions } from './config.js';
 

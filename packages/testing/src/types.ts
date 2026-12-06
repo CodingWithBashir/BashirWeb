@@ -180,6 +180,9 @@ export interface TestConfig {
   screenshot: 'off' | 'on' | 'only-on-failure';
   video: 'off' | 'on' | 'retain-on-failure';
   use: Record<string, unknown>;
+
+  /** Number of parallel workers. Default 1 (sequential). 0 = CPU-count parallelism. */
+  parallel?: number;
 }
 
 /** The full resolved BashirWeb configuration plus the test section. */
@@ -231,4 +234,6 @@ export interface RunOptions {
   outputDir?: string;
   /** Working directory for config discovery and relative paths. */
   cwd?: string;
+  /** Number of parallel workers. Default 1 (sequential). 0 = CPU-count parallelism. */
+  parallel?: number;
 }

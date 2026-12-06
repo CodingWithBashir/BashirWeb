@@ -111,3 +111,6 @@ export {
   type RecoveryDecision,
 } from './smart/recovery.js';
 export type { ScannedElement, ScanResult } from './smart/dom-scan.js';
+
+// Codegen — record browser interactions and generate test code.
+export { CodegenGenerator, createCodegen, type RecordedAction, type CodegenActionType, type CodegenOptions } from './codegen.js';
