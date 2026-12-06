@@ -29,11 +29,14 @@ async function load(): Promise<void> {
 function connect(): void {
   if (!jobId.value) return;
   // Prefer the live WebSocket stream; fall back to polling if it fails.
+  // Tokens are sent via Sec-WebSocket-Protocol (browser WebSocket APIs cannot
+  // set custom headers), never via ?token= query parameters.
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const token = sessionStorage.getItem('bashirweb.token');
-  const url = `${proto}://${location.host}/v1/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+  const url = `${proto}://${location.host}/v1/ws`;
+  const protocols = token ? [`bearer.${token}`] : undefined;
   try {
-    ws = new WebSocket(url);
+    ws = new WebSocket(url, protocols);
     ws.onopen = () => ws?.send(JSON.stringify({ type: 'subscribe', jobId: jobId.value }));
     ws.onmessage = (msg) => {
       const frame = JSON.parse(msg.data) as { type: string; event?: Job; error?: { message: string } };
