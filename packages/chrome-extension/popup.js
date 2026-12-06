@@ -43,6 +43,7 @@ async function init() {
   elements.testBtn.addEventListener('click', testConnection);
   elements.grantSitesBtn.addEventListener('click', grantWebsiteAccess);
   elements.tabsList.addEventListener('click', selectReasoningTab);
+  rescanTabs();
 
   // Listen for status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
@@ -118,9 +119,11 @@ async function grantWebsiteAccess() {
   elements.grantSitesBtn.disabled = true;
   try {
     const granted = await chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] });
+    const connection = await chrome.storage.local.get(['status', 'connected']);
     updateStatusUI(
-      granted ? 'connected' : 'disconnected',
-      granted ? 'Website access granted. Agent 1 can now execute browser actions on HTTP/HTTPS sites.' : 'Website access was not granted.'
+      connection.status || 'unknown',
+      granted ? 'Website access granted. Agent 1 can now execute browser actions on HTTP/HTTPS sites.' : 'Website access was not granted.',
+      connection.connected
     );
   } catch (error) {
     updateStatusUI('disconnected', `Could not request website access: ${error.message}`, false);
