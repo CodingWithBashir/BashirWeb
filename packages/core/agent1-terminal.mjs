@@ -23,6 +23,7 @@
  */
 
 import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -39,6 +40,7 @@ let host = '127.0.0.1';
 let fullAccess = false;
 let noSandbox = true;
 let maxSteps = 30;
+let stepTimeoutMs = 60_000;
 let responseTimeoutMs = 120_000;
 
 for (let i = 0; i < args.length; i++) {
@@ -62,8 +64,7 @@ for (let i = 0; i < args.length; i++) {
       maxSteps = parseInt(args[++i], 10);
       break;
     case '--step-timeout':
-      // Accepted for CLI compatibility (step timeout is handled per-request)
-      parseInt(args[++i], 10);
+      stepTimeoutMs = parseInt(args[++i], 10);
       break;
     case '--response-timeout':
       responseTimeoutMs = parseInt(args[++i], 10);
@@ -120,7 +121,10 @@ function authenticate(req) {
   const header = req.headers['authorization'];
   if (header && header.startsWith('Bearer ')) {
     const given = createHash('sha256').update(header.slice(7).trim()).digest('hex');
-    if (given === TOKEN_HASH) return true;
+    // Use constant-time comparison to prevent timing attacks
+    const a = Buffer.from(given, 'hex');
+    const b = Buffer.from(TOKEN_HASH, 'hex');
+    if (a.length === b.length && timingSafeEqual(a, b)) return true;
   }
   return false;
 }
@@ -136,7 +140,8 @@ function isAllowedOrigin(origin) {
   // The extension ID is a 32-character lowercase hex string.
   if (origin.startsWith('chrome-extension://')) {
     const id = origin.slice('chrome-extension://'.length).split('/')[0];
-    return /^[a-z0-9]{32}$/.test(id);
+    // Chrome extension IDs use the alphabet [a-p] (a through p) — 32 chars
+    return /^[a-p]{32}$/.test(id);
   }
   return false;
 }
@@ -158,8 +163,6 @@ const extensionInbox = new Map();
 let extensionConnected = false;
 let extensionLastSeen = 0;
 
-// Per-request origin, set before sendJson is called so CORS headers can echo it.
-let req_headers_origin = null;
 
 /**
  * Creates a request that will be delivered to the extension.
@@ -173,6 +176,7 @@ function sendToExtension(type, data = {}, timeout = responseTimeoutMs) {
     const timer = setTimeout(() => {
       if (pendingRequests.has(requestId)) {
         pendingRequests.delete(requestId);
+        extensionInbox.delete(requestId); // Also remove from inbox to prevent late delivery
         reject(new Error(`Request ${requestId} (${type}) timed out after ${timeout}ms`));
       }
     }, timeout);
@@ -225,10 +229,9 @@ function cleanupAllRequests(reason) {
 
 // ── HTTP server ───────────────────────────────────────────────────────────
 
-function sendJson(res, status, body, authRequired = false) {
+function sendJson(res, status, body, authRequired = false, origin = null) {
   // Echo the requesting origin only if it is allowed (extension or localhost).
   // Never falls back to a permissive '*' when auth is required.
-  const origin = req_headers_origin;
   let allowOrigin = 'null';
   if (origin && isAllowedOrigin(origin)) {
     allowOrigin = origin;
@@ -262,7 +265,8 @@ async function readBody(req) {
 }
 
 const server = createServer(async (req, res) => {
-  req_headers_origin = req.headers['origin'] || null;
+  const reqOrigin = req.headers['origin'] || null;
+  const sendJsonReq = (status, body, authRequired) => sendJson(res, status, body, authRequired, reqOrigin);
 
   // CORS preflight
   if (req.method === 'OPTIONS') {
@@ -290,7 +294,7 @@ const server = createServer(async (req, res) => {
       // Return the token hash so the extension can authenticate subsequent requests
       // We return a flag indicating auth is required, not the actual token
       // The extension obtains the token from the user or from the initial connection
-      sendJson(res, 200, {
+      sendJsonReq( 200, {
         ok: true,
         agentUrl: `http://${host}:${port}`,
         authRequired: true,
@@ -303,7 +307,7 @@ const server = createServer(async (req, res) => {
     // ── All other endpoints require authentication ──
 
     if (!authenticate(req)) {
-      sendJson(res, 401, { error: 'Unauthorized: missing or invalid token' });
+      sendJsonReq( 401, { error: 'Unauthorized: missing or invalid token' });
       return;
     }
 
@@ -322,7 +326,7 @@ const server = createServer(async (req, res) => {
         extensionInbox.delete(requestId);
       }
 
-      sendJson(res, 200, {
+      sendJsonReq( 200, {
         ok: true,
         extensionConnected: true,
         requests,
@@ -343,7 +347,7 @@ const server = createServer(async (req, res) => {
           resolveRequest(body.requestId, body);
         }
       }
-      sendJson(res, 200, { ok: true });
+      sendJsonReq( 200, { ok: true });
       return;
     }
 
@@ -371,14 +375,14 @@ const server = createServer(async (req, res) => {
         }
       }
 
-      sendJson(res, 200, { ok: true });
+      sendJsonReq( 200, { ok: true });
       return;
     }
 
     // ── Internal endpoints ────────────────────────────────────────────────
 
     if (url.pathname === '/v1/status' && req.method === 'GET') {
-      sendJson(res, 200, {
+      sendJsonReq( 200, {
         goal: goal.slice(0, 100),
         extensionConnected,
         extensionLastSeen,
@@ -391,9 +395,9 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    sendJson(res, 404, { error: 'Not found' });
+    sendJsonReq( 404, { error: 'Not found' });
   } catch (error) {
-    sendJson(res, 500, { error: error.message });
+    sendJsonReq( 500, { error: error.message });
   }
 });
 
@@ -502,9 +506,13 @@ function parseAiDecision(text) {
 
     return { action: 'needsHelp', reason: `Unknown action: ${action}` };
   } catch {
-    // If we can't parse JSON, the AI may have returned a natural language
-    // final response — treat it as done
-    return { action: 'done', summary: text.slice(0, 1000), verified: false };
+    // Invalid JSON — the AI did not return a valid action. Request another
+    // reasoning turn rather than falsely completing. Do NOT treat malformed
+    // output as a verified completion.
+    return {
+      action: 'needsHelp',
+      reason: `AI returned non-JSON response (not a valid action). Retry with a valid JSON decision. Raw response (first 200 chars): ${text.slice(0, 200)}`,
+    };
   }
 }
 
@@ -672,18 +680,45 @@ async function runAgentLoop() {
         break;
       }
 
-      // Ask the AI for the next action
+      // Ask the AI for the next action — with per-step timeout
       const systemPrompt = buildSystemPrompt(step, maxSteps);
       const userMessage = step === 1
         ? `Task: ${goal}\n\nWhat is your first action? Return the JSON decision.`
         : `Continue working on the task. Here is the observation from the last action:\n\n${lastObservation}\n\nWhat is your next action? Return the JSON decision. If the task is complete, return {"action":"done","summary":"<final answer>","verified":true}.`;
 
-      const aiResponse = await askAi(`${systemPrompt}\n\n${userMessage}`, step);
-      const decision = parseAiDecision(aiResponse);
+      const stepPromise = (async () => {
+        const aiResponse = await askAi(`${systemPrompt}\n\n${userMessage}`, step);
+        return parseAiDecision(aiResponse);
+      })();
+
+      const stepTimeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`Step ${step} timed out after ${stepTimeoutMs}ms`)), stepTimeoutMs);
+      });
+
+      let decision;
+      try {
+        decision = await Promise.race([stepPromise, stepTimeoutPromise]);
+      } catch (stepErr) {
+        console.error(`\n❌ ${stepErr.message}`);
+        needsHelp = stepErr.message;
+        break;
+      }
 
       console.log(`  [Step ${step}] AI decision: ${decision.action}`);
 
       if (decision.action === 'done') {
+        if (decision.verified !== true) {
+          console.log(`\n⚠️  AI marked task as done but response was not verified. Requesting re-confirmation...`);
+          lastObservation = 'Previous response was not valid JSON. Please return a valid JSON action decision. If the task is complete, return exactly: {"action":"done","summary":"<final answer>","verified":true}.';
+          // Continue the loop — don't accept unverified done
+          if (step >= maxSteps) {
+            console.log(`\n✗ Maximum steps reached without verified completion.`);
+            finalSummary = 'Task did not complete within maximum steps. Last AI response was unverified.';
+            process.exitCode = 1;
+            break;
+          }
+          continue;
+        }
         finalSummary = decision.summary;
         console.log(`\n✓ AI marked task as done at step ${step}.`);
         break;
@@ -812,7 +847,8 @@ server.listen(port, host, async () => {
     console.log('\nAgent 1 service shutting down.');
     cleanupAllRequests('Service shutting down');
     server.close();
-    process.exit(0);
+    // Exit with the correct code — do not override a failure exitCode
+    process.exit(process.exitCode || 0);
   }, 5_000);
 });
 

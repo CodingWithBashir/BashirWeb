@@ -21,7 +21,8 @@
   // ── Response detection state ────────────────────────────────────────────
 
   let responseComplete = false;
-  let responseStartTime = 0;
+  let responseCountBefore = 0; // Count of assistant responses before this submission
+  let previousResponseText = ''; // Text of last response before this submission
   let responseObserver = null;
   let responsePollInterval = null;
   let currentSubmitText = '';
@@ -267,8 +268,10 @@
 
     currentSubmitText = text;
     responseComplete = false;
-    responseStartTime = Date.now();
     responseSignature = '';
+    responseCountBefore = findAll(selectors ? selectors.responseContainers : []).length;
+    const prevEls = findAll(selectors ? selectors.responseContainers : []);
+    previousResponseText = prevEls.length > 0 ? getTextContent(prevEls[prevEls.length - 1]) : '';
 
     // Clear the response observer
     if (responseObserver) {
@@ -333,18 +336,18 @@
   // ── Response detection ──────────────────────────────────────────────────
 
   function startResponseObserver() {
-    // Observe the response container for changes
+    // Observe the LAST (most recent) response container for changes.
+    // findAll returns elements in document order, so the last one is newest.
     const containers = findAll(selectors ? selectors.responseContainers : []);
-    for (const container of containers) {
-      if (responseObserver) {
-        responseObserver.disconnect();
-      }
-      responseObserver = new MutationObserver(() => {
-        checkResponseProgress();
-      });
-      responseObserver.observe(container, { childList: true, subtree: true, characterData: true });
-      break; // Only observe the first (most recent) container
+    if (containers.length === 0) return;
+    const targetContainer = containers[containers.length - 1];
+    if (responseObserver) {
+      responseObserver.disconnect();
     }
+    responseObserver = new MutationObserver(() => {
+      checkResponseProgress();
+    });
+    responseObserver.observe(targetContainer, { childList: true, subtree: true, characterData: true });
 
     // Poll periodically as a fallback
     if (responsePollInterval) clearInterval(responsePollInterval);
@@ -369,6 +372,9 @@
     // Don't return the old message or what we just submitted
     if (text === currentSubmitText) return;
 
+    // Don't treat a stale previous response as a new one
+    if (responseEls.length <= responseCountBefore && text === previousResponseText) return;
+
     // Calculate a signature to detect when text stabilizes
     const signature = text.length + ':' + text.slice(0, 100);
     if (signature === responseSignature) {
@@ -378,14 +384,9 @@
         const stopBtn = findFirst(selectors.stopButton);
         const typing = findFirst(selectors.typingIndicator);
 
-        // If no stop button and no typing indicator, generation is likely complete
+        // If no stop button and no typing indicator, generation is likely complete.
+        // No premature fallback — wait for genuine completion signals.
         if (!stopBtn || stopBtn.disabled) {
-          if (!typing) {
-            responseComplete = true;
-          }
-        }
-        // Also consider complete if we've waited long enough and text is substantial
-        else if (text.length > 100 && Date.now() - responseStartTime > 20000) {
           if (!typing) {
             responseComplete = true;
           }
@@ -411,8 +412,12 @@
     const lastResponse = responseEls[responseEls.length - 1];
     const text = getTextContent(lastResponse);
 
-    // Don't return empty or the submitted text
+    // Don't return empty, the submitted text, or a stale previous response
     if (!text || text.trim().length === 0 || text === currentSubmitText) {
+      return { complete: false, text: '' };
+    }
+    // Don't return stale text if no new response has appeared
+    if (responseEls.length <= responseCountBefore && text === previousResponseText) {
       return { complete: false, text: '' };
     }
 
@@ -427,8 +432,9 @@
   async function executeAction(action, args) {
     switch (action) {
       case 'navigate':
-        window.location.href = args.url;
-        return { ok: true, url: args.url };
+        // Navigation is handled by background.js which opens a new tab.
+        // Do NOT navigate this tab — it would lose the AI conversation.
+        return { ok: false, error: 'Navigation must be handled by background.js (opens a new tab). Content script will not navigate.' };
 
       case 'get_url':
         return { ok: true, url: window.location.href };

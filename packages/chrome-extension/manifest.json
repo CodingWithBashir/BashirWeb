@@ -8,11 +8,12 @@
     "activeTab",
     "scripting",
     "storage",
-    "notifications"
+    "notifications",
+    "alarms"
   ],
   "host_permissions": [
-    "http://localhost:8765/*",
-    "http://127.0.0.1:8765/*"
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -26,7 +27,9 @@
         "https://gemini.google.com/*",
         "https://claude.ai/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -37,8 +40,12 @@
   "icons": {},
   "web_accessible_resources": [
     {
-      "resources": ["styles.css"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "styles.css"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ]
 }

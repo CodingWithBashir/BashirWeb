@@ -181,40 +181,55 @@ function scheduleReconnect() {
 }
 
 function startPolling() {
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
-    if (!authToken) {
-      // Re-discover
-      connectToAgent();
+  // Use chrome.alarms for reliable polling — it survives service worker
+  // termination, which setInterval does not. Chrome may kill the SW after
+  // ~30s of inactivity, cancelling any plain timers.
+  if (chrome.alarms) {
+    chrome.alarms.clear('poll', () => {
+      chrome.alarms.create('poll', { periodInMinutes: POLL_INTERVAL_MS / 60000 });
+    });
+  } else {
+    // Fallback to setInterval for older Chrome versions
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(pollForRequests, POLL_INTERVAL_MS);
+  }
+}
+
+async function pollForRequests() {
+  if (!authToken) {
+    // Re-discover
+    connectToAgent();
+    return;
+  }
+  try {
+    const res = await fetch(`${agentUrl}/v1/extension/poll`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({}),
+    });
+    if (res.status === 401) {
+      setStatus('disconnected', 'Authentication expired. Reconnect with a valid token.');
       return;
     }
-    try {
-      const res = await fetch(`${agentUrl}/v1/extension/poll`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({}),
-      });
-      if (res.status === 401) {
-        setStatus('disconnected', 'Authentication expired. Reconnect with a valid token.');
-        return;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.requests && data.requests.length > 0) {
+      for (const req of data.requests) {
+        processRequest(req);
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      if (data.requests && data.requests.length > 0) {
-        for (const req of data.requests) {
-          processRequest(req);
-        }
-      }
-    } catch {
-      setStatus('disconnected', 'Connection lost — reconnecting...');
     }
-  }, POLL_INTERVAL_MS);
+  } catch {
+    setStatus('disconnected', 'Connection lost — reconnecting...');
+  }
 }
 
 function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
+  }
+  if (chrome.alarms) {
+    chrome.alarms.clear('poll');
   }
 }
 
@@ -427,12 +442,12 @@ async function executeAction(action, args, _timeout) {
 
   await injectContentScript(tabId);
 
-  // Wait for page to be ready for navigation actions
+  // Navigation: open a NEW tab for the target URL instead of navigating the AI tab.
+  // This keeps the AI chat tab alive so the conversation is not lost.
   if (action === 'navigate') {
-    // Navigate first, then wait for ready
-    const navResult = await chrome.tabs.update(tabId, { url: args.url });
-    await waitForPageReady(tabId, args.timeout || 15000);
-    return { ok: true, url: args.url, tabId: String(tabId), navResult };
+    const newTab = await chrome.tabs.create({ url: args.url, active: false });
+    await waitForPageReady(newTab.id, args.timeout || 15000);
+    return { ok: true, url: args.url, tabId: String(newTab.id), navigated: true };
   }
 
   if (action === 'wait_for_ready') {
@@ -450,7 +465,10 @@ async function executeAction(action, args, _timeout) {
     throw new Error(result?.error || `Action ${action} failed`);
   }
 
-  return result.result;
+  // Content script returns flat objects like { ok: true, url, title, text }
+  // Strip the ok flag and return the actual data
+  const { ok: _ok, ...data } = result;
+  return data;
 }
 
 async function waitForPageReady(tabId, timeout) {
@@ -526,6 +544,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
     return true;
   }
+});
+
+// Restart polling when the service worker wakes up (alarm fired)
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'poll') {
+    pollForRequests();
+  }
+});
+
+// Restart on browser startup
+chrome.runtime.onStartup.addListener(() => {
+  init();
 });
 
 // Detect tab changes

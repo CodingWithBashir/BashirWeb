@@ -43,7 +43,9 @@ async function init() {
   // Listen for status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === 'status_update') {
-      updateStatusUI('connected', `Connected to ${msg.agentUrl}`, msg.connected);
+      // Respect the actual connected state — do not always show connected
+      const status = msg.connected ? 'connected' : 'disconnected';
+      updateStatusUI(status, `${msg.agentUrl || 'Agent 1'}`, msg.connected);
     }
     if (msg.type === 'tabs_update') {
       renderTabs(msg.tabs || []);
@@ -140,11 +142,11 @@ async function testConnection() {
       if (data.authRequired && !token) {
         updateStatusUI('disconnected', 'Agent 1 requires authentication. Enter the token in the field above.', false);
       } else {
-        // Test authenticated endpoint
-        const authRes = await fetch(`${url}/v1/extension/poll`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader },
-          body: '{}',
+        // Test authenticated endpoint — use /v1/status which does NOT
+        // consume pending requests (poll would drain the request inbox)
+        const authRes = await fetch(`${url}/v1/status`, {
+          method: 'GET',
+          headers: authHeader,
         });
         if (authRes.ok) {
           updateStatusUI('connected', `Agent 1 reachable at ${url}`, true);
