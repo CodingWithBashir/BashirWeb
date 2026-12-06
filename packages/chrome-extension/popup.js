@@ -1,7 +1,8 @@
 /**
  * BashirWeb Agent 1 Chrome Extension — Popup Script
  *
- * Displays connection status, agent URL configuration, and detected AI tabs.
+ * Displays connection status, agent URL + auth token configuration,
+ * and detected AI tabs.
  */
 
 const DEFAULT_URL = 'http://localhost:8765';
@@ -10,6 +11,7 @@ const elements = {
   statusBadge: document.getElementById('status-badge'),
   statusText: document.getElementById('status-text'),
   agentUrl: document.getElementById('agent-url'),
+  authToken: document.getElementById('auth-token'),
   connectBtn: document.getElementById('connect-btn'),
   tabCount: document.getElementById('tab-count'),
   urlText: document.getElementById('url-text'),
@@ -21,8 +23,9 @@ const elements = {
 // ── Initialize ───────────────────────────────────────────────────────────
 
 async function init() {
-  const data = await chrome.storage.local.get(['agentUrl', 'status', 'connected', 'detail']);
+  const data = await chrome.storage.local.get(['agentUrl', 'authToken', 'status', 'connected', 'detail']);
   elements.agentUrl.value = data.agentUrl || DEFAULT_URL;
+  elements.authToken.value = data.authToken || '';
   updateStatusUI(data.status || 'unknown', data.detail || '', data.connected);
 
   // Request current status from background
@@ -86,14 +89,20 @@ function escapeHtml(text) {
 
 async function connect() {
   const url = elements.agentUrl.value.trim() || DEFAULT_URL;
+  const token = elements.authToken.value.trim();
+
   elements.connectBtn.disabled = true;
   elements.connectBtn.textContent = 'Connecting...';
   updateStatusUI('reconnecting', `Connecting to ${url}...`, false);
 
   try {
-    chrome.runtime.sendMessage({ type: 'set_agent_url', url }, (response) => {
+    // First set the auth token if provided
+    if (token) {
+      chrome.runtime.sendMessage({ type: 'set_auth_token', token }, () => {});
+    }
+    // Then set the URL and connect
+    chrome.runtime.sendMessage({ type: 'set_agent_url', url, token }, (response) => {
       if (response?.ok) {
-        // Wait for background to confirm
         setTimeout(() => {
           elements.connectBtn.disabled = false;
           elements.connectBtn.textContent = 'Connect';
@@ -122,10 +131,29 @@ async function testConnection() {
   elements.testBtn.textContent = 'Testing...';
   try {
     const url = elements.agentUrl.value.trim() || DEFAULT_URL;
-    const res = await fetch(`${url}/v1/extension/ping`, { method: 'GET' });
+    const token = elements.authToken.value.trim();
+    const authHeader = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+    const res = await fetch(`${url}/v1/extension/ping`);
     if (res.ok) {
       const data = await res.json();
-      updateStatusUI('connected', `Agent 1 reachable at ${data.agentUrl || url}`, true);
+      if (data.authRequired && !token) {
+        updateStatusUI('disconnected', 'Agent 1 requires authentication. Enter the token in the field above.', false);
+      } else {
+        // Test authenticated endpoint
+        const authRes = await fetch(`${url}/v1/extension/poll${token ? `?token=${encodeURIComponent(token)}` : ''}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeader },
+          body: '{}',
+        });
+        if (authRes.ok) {
+          updateStatusUI('connected', `Agent 1 reachable at ${url}`, true);
+        } else if (authRes.status === 401) {
+          updateStatusUI('disconnected', 'Authentication failed. Check the token.', false);
+        } else {
+          updateStatusUI('disconnected', `HTTP ${authRes.status}`, false);
+        }
+      }
     } else {
       updateStatusUI('disconnected', `HTTP ${res.status}`, false);
     }
@@ -137,7 +165,7 @@ async function testConnection() {
   }
 }
 
-// ── Listen for status updates from background ─────────────────────────────
+// ── Listen for messages from background ───────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'get_status') {
@@ -148,13 +176,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         connected: data.connected,
         agentUrl: data.agentUrl,
       });
-    });
-    return true;
-  }
-  if (msg.type === 'rescan_tabs') {
-    chrome.runtime.sendMessage({ type: 'detect_tabs' }, (response) => {
-      if (response?.tabs) renderTabs(response.tabs);
-      sendResponse(response);
     });
     return true;
   }

@@ -514,29 +514,41 @@ npx bashirweb serve --port 3000
 
 ## Agent 1 with Chrome Extension
 
-Agent 1 can drive your **existing Google Chrome session** — including your logged-in ChatGPT/DeepSeek/Gemini/Claude tabs — through a local Chrome extension. This means no separate browser profile, no second browser instance, and no `launchPersistentContext` against your normal profile.
+Agent 1 drives your **existing Google Chrome session** — including your logged-in ChatGPT/DeepSeek/Gemini/Claude tabs — through a local Chrome extension. No separate browser profile, no second browser instance, no `launchPersistentContext` against your normal profile.
 
 ### How it works
 
-1. **Agent 1 terminal** starts a local service on `localhost:8765`
+```
+Terminal task → Agent 1 service → Chrome extension → AI chat tab
+     ↑                                                 ↓
+     ← Observation ← BashirWeb browser action ← ChatGPT response
+```
+
+1. **Agent 1 terminal** starts a local service on `localhost:8765` (authenticated)
 2. **Chrome extension** connects to that service from your normal Chrome
 3. The extension detects AI chat tabs and relays prompts/responses
-4. Agent 1 uses ChatGPT (or DeepSeek/Gemini/Claude) as its reasoning engine
-5. BashirWeb remains the execution engine for browser actions
+4. Agent 1 sends the task to ChatGPT (or DeepSeek/Gemini/Claude) via the extension
+5. ChatGPT returns a structured browser action (JSON)
+6. Agent 1 executes the action through the extension in your Chrome tab
+7. Agent 1 captures the observation and sends it back to ChatGPT
+8. This multi-turn loop continues until ChatGPT returns a final response
+9. The final response is printed in the terminal
 
-### Install the Chrome extension
+### Load the Chrome extension
 
 1. Open `chrome://extensions` in your Google Chrome browser
 2. Enable **Developer mode** (toggle in the top-right corner)
 3. Click **Load unpacked**
 4. Select the `packages/chrome-extension` directory from the BashirWeb repository
-5. The **BashirWeb Agent 1** extension appears in your toolbar
+5. The **BashirWeb Agent 1** extension appears in your toolbar — click it to see status
 
 ### Start Agent 1
 
 ```bash
+# From the repository root:
+
 # Basic usage (default: --no-sandbox, port 8765)
-node packages/core/agent1-terminal.mjs "Research the Playwright API and summarize the key concepts"
+node packages/core/agent1-terminal.mjs "Open winner.rw and find available football matches"
 
 # Custom port
 node packages/core/agent1-terminal.mjs --port 9000 "Write a test for the login flow"
@@ -547,28 +559,102 @@ node packages/core/agent1-terminal.mjs --full-access "Navigate to the admin pane
 # With sandbox (not recommended)
 node packages/core/agent1-terminal.mjs --sandbox "Your task"
 
-# Limit reasoning steps
-node packages/core/agent1-terminal.mjs --max-steps 20 "Your task"
+# Limit reasoning steps and response timeout
+node packages/core/agent1-terminal.mjs --max-steps 20 --response-timeout 60000 "Your task"
 ```
 
-### Using the extension
+The terminal will display the auth token (first 8 chars only). Copy it — you need it for the extension.
 
-1. Start Agent 1 with a task description (see command above)
-2. Open ChatGPT (`chatgpt.com`), DeepSeek (`chat.deepseek.com`), Gemini (`gemini.google.com`), or Claude (`claude.ai`) in your normal Chrome
-3. The extension auto-detects the AI tab and shows it in the popup
-4. Agent 1 sends prompts through the chat website and reads the responses
-5. Agent 1 executes browser actions through BashirWeb and reports results in the terminal
-6. The popup shows connection status, detected AI tabs, and allows reconnection
+### Connect the extension to Agent 1
 
-### Full access mode
+1. **Start Agent 1** with a task (see command above) — the terminal prints the auth token
+2. **Click the BashirWeb extension icon** in your Chrome toolbar
+3. **Enter the auth token** from the terminal into the "Auth Token" field in the popup
+4. **Click Connect** — the popup shows "Connected" status
+5. The extension auto-detects AI chat tabs and shows them in the popup
 
-With `--full-access`:
+### Identify a connected ChatGPT tab
 
-- All URLs are allowed (no SSRF/egress restrictions)
-- Shell commands can be executed when needed
-- Authentication cookies and passwords can be accessed when the user grants permission
-- No approval prompts for consequential actions
-- The user has granted full access — the agent operates without security guardrails
+The extension popup lists all detected AI chat tabs:
+
+- **ChatGPT** — `chatgpt.com` or `chat.openai.com`
+- **DeepSeek** — `chat.deepseek.com`
+- **Gemini** — `gemini.google.com`
+- **Claude** — `claude.ai`
+
+Open any of these in your normal Chrome. The extension detects the tab automatically and shows it in the popup with the provider name.
+
+### Submit a terminal task and observe execution
+
+```bash
+node packages/core/agent1-terminal.mjs "Open winner.rw and find available football matches"
+```
+
+The terminal shows each step:
+
+```
+→ [Step 1] Sending to AI (1234 chars, 0 prior turns)...
+← AI response received (456 chars)
+  [Step 1] AI decision: navigate
+  [Step 1] Executing: navigate
+  → Navigating to: https://winner.rw
+  ✓ Navigation to https://winner.rw complete. Page title: "Winner.rw".
+→ [Step 2] Sending to AI (1567 chars, 2 prior turns)...
+← AI response received (234 chars)
+  [Step 2] AI decision: inspect
+  [Step 2] Executing: inspect
+  ✓ Page inspection: URL=https://winner.rw, title="Winner.rw". Page text (5432 chars): ...
+→ [Step 3] Sending to AI (2100 chars, 4 prior turns)...
+← AI response received (567 chars)
+  [Step 3] AI decision: done
+
+✓ AI marked task as done at step 3.
+```
+
+### Manual CAPTCHA verification and resumption
+
+When a website presents a CAPTCHA, Cloudflare challenge, or verification:
+
+1. **Agent 1 detects the challenge** via the content script's pattern matching
+2. **The terminal displays** a clear message: `⚠️ CAPTCHA/Challenge detected on tab X. Manual verification required.`
+3. **Complete the verification manually** in your Chrome tab (solve the CAPTCHA, click through Cloudflare, etc.)
+4. **The extension detects** when the page returns to normal
+5. **Agent 1 resumes** automatically — captures a fresh page observation and sends it to ChatGPT
+6. **The task continues** without losing conversation context
+
+Agent 1 does **not** attempt to solve, defeat, or evade CAPTCHA/anti-bot mechanisms. It waits for manual resolution.
+
+### Troubleshooting connection failures
+
+| Problem | Solution |
+|---------|----------|
+| Extension shows "Disconnected" | Check that Agent 1 is running and the URL in the popup matches the terminal's port |
+| "Authentication required" in popup | Enter the auth token from the Agent 1 terminal into the popup's token field |
+| "No AI chat tabs detected" | Open ChatGPT/DeepSeek/Gemini/Claude in Chrome, then click "Rescan Tabs" in the popup |
+| "Extension did not connect" in terminal | Verify the extension is loaded and the URL is correct (default: `http://localhost:8765`) |
+| Timeout waiting for AI response | The AI may be slow — increase `--response-timeout` (default: 120000ms) |
+| "No AI chat tab found" | Ensure an AI chat page is open in Chrome before starting Agent 1 |
+| Port already in use | Use `--port <n>` to pick a different port, and update the URL in the extension popup |
+
+### Stop Agent 1 safely
+
+Press **Ctrl+C** in the terminal. Agent 1:
+
+- Stops the local service
+- Cleans up all pending requests
+- Closes any open browser resources
+- Exits cleanly
+
+### Authentication
+
+All endpoints except `/v1/extension/ping` require authentication:
+
+- **Token generation**: Cryptographically secure random token generated at startup
+- **Token transport**: Sent via `Authorization: Bearer <token>` header or `?token=` query param
+- **Token verification**: SHA-256 hash comparison (constant-time)
+- **Token security**: Never logged in full — only a 8-char prefix is shown
+- **CORS**: Restricted to the localhost origin — no permissive `*` origin
+- **Binding**: Service binds to `127.0.0.1` only — no remote access
 
 ### Chrome requirements
 
@@ -576,6 +662,31 @@ With `--full-access`:
 - Normal Chrome profile at `~/.config/google-chrome`
 - `--no-sandbox` is used by default (as requested)
 - Your normal Chrome profile is **never** modified or launched against
+- The extension communicates with the **already-running** Chrome process
+
+### Multi-turn reasoning
+
+Agent 1 maintains conversation context throughout a task:
+
+- Each AI response may trigger a browser action
+- Each action's observation is fed back to ChatGPT
+- ChatGPT can request multiple actions before declaring the task done
+- Maximum steps and response size are configurable (`--max-steps`, `--response-timeout`)
+- The final response is printed only after the task actually completes
+
+### Browser actions supported
+
+| Action | Description |
+|--------|-------------|
+| `navigate` | Navigate the browser to a URL, wait for page readiness |
+| `click` | Click an element by CSS selector |
+| `fill` | Fill an input field by CSS selector |
+| `inspect` | Get page URL, title, and text content |
+| `extract` | Extract page content as text or markdown |
+| `scroll` | Scroll the page up or down |
+| `wait` | Wait for a specified time (bounded) |
+| `done` | Task complete — provide final summary |
+| `needsHelp` | Request user assistance (e.g., CAPTCHA) |
 
 ## Configuration
 

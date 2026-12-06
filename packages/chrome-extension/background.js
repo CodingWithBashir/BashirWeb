@@ -3,29 +3,31 @@
  *
  * Connects to the local Agent 1 service (default http://localhost:8765),
  * detects AI chat tabs (ChatGPT, DeepSeek, Gemini, Claude), submits
- * prompts through the chat website, reads completed responses, and sends
- * them back to Agent 1. Also relays browser action commands from Agent 1
- * to content scripts in the appropriate tabs.
+ * prompts through the chat website, detects completed responses, and
+ * sends them back to Agent 1. Also relays browser action commands from
+ * Agent 1 to content scripts in the appropriate tabs.
  *
- * Communication protocol (WebSocket or polling over HTTP):
+ * Communication protocol:
+ *   Extension -> Agent 1:
+ *     POST /v1/extension/ping          (discovery — no auth)
+ *     POST /v1/extension/poll          (authenticated — fetch pending requests)
+ *     POST /v1/extension/respond       (authenticated — send back a response)
+ *     POST /v1/extension/event         (authenticated — send events)
+ *
  *   Agent 1 -> Extension:
- *     { type: 'submit_prompt', requestId, text }
- *     { type: 'execute_action', requestId, action, args }
- *     { type: 'navigate', requestId, url }
- *     { type: 'get_page_info', requestId }
- *     { type: 'get_tabs' }
+ *     { type: 'submit_prompt', text }      — submit a prompt to the AI chat
+ *     { type: 'execute_action', action, args } — execute a browser action
+ *     { type: 'get_tabs' }                 — list detected AI tabs
  *
  *   Extension -> Agent 1:
- *     { type: 'response', requestId, data }
- *     { type: 'error', requestId, message }
- *     { type: 'status', status: 'connected'|'disconnected'|'reconnecting' }
- *     { type: 'tab_detected', tabId, url, title, provider }
- *     { type: 'chatgpt_response', requestId, text, tabId }
- *     { type: 'action_result', requestId, ok, result, error }
+ *     { requestId, type: 'response', data }   — response to a request
+ *     { requestId, type: 'error', error }     — error for a request
+ *     { type: 'captcha_detected', tabId }     — CAPTCHA detected event
+ *     { type: 'captcha_resolved', tabId }     — CAPTCHA resolved event
  */
 
 const DEFAULT_AGENT_URL = 'http://localhost:8765';
-const CONNECT_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 2000;
 const RESPONSE_POLL_INTERVAL_MS = 800;
 const RESPONSE_TIMEOUT_MS = 120_000;
 
@@ -39,8 +41,13 @@ const PROVIDER_PATTERNS = {
 
 function detectProvider(url) {
   if (!url) return null;
-  for (const [name, pattern] of Object.entries(PROVIDER_PATTERNS)) {
-    if (pattern.test(url)) return name;
+  try {
+    const hostname = new URL(url).hostname;
+    for (const [name, pattern] of Object.entries(PROVIDER_PATTERNS)) {
+      if (pattern.test(hostname)) return name;
+    }
+  } catch {
+    // Invalid URL
   }
   return null;
 }
@@ -48,33 +55,49 @@ function detectProvider(url) {
 // ── Connection state ──────────────────────────────────────────────────────
 
 let agentUrl = DEFAULT_AGENT_URL;
+let authToken = null;
 let connected = false;
-let connecting = false;
 let pollTimer = null;
-let connectTimer = null;
-let pendingRequests = new Map(); // requestId -> { resolve, reject, timer }
 
 // Track active AI tabs
 let aiTabs = new Map(); // tabId -> { url, title, provider }
 
+// Pending requests from Agent 1 that we need to respond to
+// requestId -> { type, data, resolve, reject, timer }
+const pendingRequests = new Map();
+
 // ── Storage helpers ───────────────────────────────────────────────────────
 
 async function loadConfig() {
-  const data = await chrome.storage.local.get(['agentUrl']);
-  return data.agentUrl || DEFAULT_AGENT_URL;
+  const data = await chrome.storage.local.get(['agentUrl', 'authToken']);
+  return { agentUrl: data.agentUrl || DEFAULT_AGENT_URL, authToken: data.authToken || null };
 }
 
-async function saveConfig(url) {
+async function saveConfig(url, token) {
   agentUrl = url;
-  await chrome.storage.local.set({ agentUrl: url });
+  if (token) authToken = token;
+  await chrome.storage.local.set({ agentUrl, authToken });
+}
+
+// ── Authentication ────────────────────────────────────────────────────────
+
+function getAuthHeaders() {
+  const headers = { 'Content-Type': 'application/json' };
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  return headers;
+}
+
+function getAuthQuery() {
+  return authToken ? `?token=${encodeURIComponent(authToken)}` : '';
 }
 
 // ── Status notifications ──────────────────────────────────────────────────
 
 function setStatus(status, detail) {
   connected = status === 'connected';
-  connecting = status === 'reconnecting';
-  chrome.storage.local.set({ status, detail: detail || '', connected });
+  chrome.storage.local.set({ status, detail: detail || '', connected, agentUrl });
   notifyPopup();
   if (status === 'connected') {
     startPolling();
@@ -88,62 +111,108 @@ function notifyPopup() {
   chrome.runtime.sendMessage({ type: 'status_update', connected, agentUrl }).catch(() => {});
 }
 
-function notifyAgent(payload) {
-  fetch(`${agentUrl}/v1/extension/message`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }).catch(() => {
-    // If the notification fails, the polling loop will detect the disconnect.
-  });
-}
-
 // ── Agent 1 connection ───────────────────────────────────────────────────
 
-async function connectToAgent() {
-  if (connecting) return;
-  connecting = true;
+async function discoverAgent() {
+  // First, ping without auth to discover the service
   try {
-    const res = await fetch(`${agentUrl}/v1/extension/ping`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const res = await fetch(`${agentUrl}/v1/extension/ping`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     agentUrl = data.agentUrl || agentUrl;
-    await saveConfig(agentUrl);
-    setStatus('connected', `Connected to Agent 1 at ${agentUrl}`);
-    // Send tab list after connecting
-    await sendTabList();
+    return data;
   } catch (error) {
-    setStatus('disconnected', `Cannot reach Agent 1 at ${agentUrl}: ${error.message}`);
-  } finally {
-    connecting = false;
+    return null;
+  }
+}
+
+async function connectToAgent() {
+  // Load stored token if available
+  const config = await loadConfig();
+  if (config.authToken) authToken = config.authToken;
+
+  // Discover the agent service
+  const pingData = await discoverAgent();
+  if (!pingData) {
+    setStatus('disconnected', `Cannot reach Agent 1 at ${agentUrl}`);
+    return;
+  }
+
+  // If the agent requires auth and we don't have a token, try to get one
+  if (pingData.authRequired && !authToken) {
+    // The token is shared via the user's terminal output or config
+    // The extension can also store it if the user provides it in the popup
+    // For now, try connecting without auth to see if the server accepts it
+    // (The server may allow the first connection to establish the token)
+  }
+
+  // Try to poll to verify authentication works
+  try {
+    const res = await fetch(`${agentUrl}/v1/extension/poll${getAuthQuery()}`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({}),
+    });
+    if (res.status === 401) {
+      // Auth failed — need a token
+      setStatus('disconnected', 'Authentication required. Enter the token from the Agent 1 terminal in the popup.');
+      return;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const data = await res.json();
+    await saveConfig(agentUrl, authToken);
+    setStatus('connected', `Connected to Agent 1 at ${agentUrl}`);
+    // Process any requests that came in
+    if (data.requests && data.requests.length > 0) {
+      for (const req of data.requests) {
+        processRequest(req);
+      }
+    }
+  } catch (error) {
+    setStatus('disconnected', `Connection failed: ${error.message}`);
   }
 }
 
 function scheduleReconnect() {
-  if (connectTimer) clearTimeout(connectTimer);
-  connectTimer = setTimeout(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  setTimeout(() => {
     connectToAgent();
-  }, CONNECT_INTERVAL_MS);
+  }, POLL_INTERVAL_MS);
 }
 
 function startPolling() {
   if (pollTimer) clearInterval(pollTimer);
-  // Regular health check
   pollTimer = setInterval(async () => {
+    if (!authToken) {
+      // Re-discover
+      connectToAgent();
+      return;
+    }
     try {
-      const res = await fetch(`${agentUrl}/v1/extension/ping`, { method: 'GET' });
+      const res = await fetch(`${agentUrl}/v1/extension/poll${getAuthQuery()}`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({}),
+      });
+      if (res.status === 401) {
+        setStatus('disconnected', 'Authentication expired. Reconnect with a valid token.');
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (!connected) {
-        setStatus('connected', 'Reconnected to Agent 1');
-        await sendTabList();
+      const data = await res.json();
+      if (data.requests && data.requests.length > 0) {
+        for (const req of data.requests) {
+          processRequest(req);
+        }
       }
     } catch {
       setStatus('disconnected', 'Connection lost — reconnecting...');
     }
-  }, CONNECT_INTERVAL_MS);
+  }, POLL_INTERVAL_MS);
 }
 
 function stopPolling() {
@@ -153,61 +222,64 @@ function stopPolling() {
   }
 }
 
-// ── Request/response protocol ─────────────────────────────────────────────
+// ── Request processing ────────────────────────────────────────────────────
 
-function sendRequest(payload) {
-  return new Promise((resolve, reject) => {
-    const requestId = payload.requestId || `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const timer = setTimeout(() => {
-      pendingRequests.delete(requestId);
-      reject(new Error(`Request ${requestId} timed out after ${RESPONSE_TIMEOUT_MS}ms`));
-    }, RESPONSE_TIMEOUT_MS);
+/**
+ * Processes a request from Agent 1.
+ * Routes it to the appropriate handler and sends back the response.
+ */
+async function processRequest(req) {
+  const { requestId, type, data } = req;
 
-    pendingRequests.set(requestId, { resolve, reject, timer });
+  // Check if we already have a pending request for this ID
+  if (pendingRequests.has(requestId)) return;
 
-    fetch(`${agentUrl}/v1/extension/request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, requestId }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-        // Agent 1 responds synchronously for simple requests
-        const data = await res.json();
-        clearTimeout(timer);
-        pendingRequests.delete(requestId);
-        resolve(data);
-      })
-      .catch((error) => {
-        clearTimeout(timer);
-        pendingRequests.delete(requestId);
-        reject(error);
-      });
-  });
+  try {
+    let result;
+    switch (type) {
+      case 'submit_prompt':
+        result = await submitPrompt(data.text, data.timeout);
+        break;
+      case 'execute_action':
+        result = await executeAction(data.action, data.args || {}, data.timeout);
+        break;
+      case 'get_tabs':
+        result = { ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) };
+        break;
+      default:
+        result = { ok: false, error: `Unknown request type: ${type}` };
+    }
+
+    // Send the response back to Agent 1
+    await sendResponse(requestId, { ok: true, ...result });
+  } catch (error) {
+    await sendResponse(requestId, { ok: false, error: error.message });
+  }
 }
 
-// Handle responses from Agent 1 arriving via the polling mechanism
-async function checkForAgentResponses() {
+/** Sends a response back to Agent 1. */
+async function sendResponse(requestId, data) {
   try {
-    const res = await fetch(`${agentUrl}/v1/extension/responses`, {
+    await fetch(`${agentUrl}/v1/extension/respond`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ requestId, ...data }),
     });
-    if (!res.ok) return;
-    const data = await res.json();
-    const responses = data.responses || [];
-    for (const resp of responses) {
-      const pending = pendingRequests.get(resp.requestId);
-      if (pending) {
-        clearTimeout(pending.timer);
-        pendingRequests.delete(resp.requestId);
-        if (resp.error) pending.reject(new Error(resp.error));
-        else pending.resolve(resp.data);
-      }
-    }
+  } catch (error) {
+    console.error('Failed to send response to Agent 1:', error.message);
+  }
+}
+
+/** Sends an event to Agent 1. */
+async function sendEvent(event) {
+  try {
+    await fetch(`${agentUrl}/v1/extension/event`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(event),
+    });
   } catch {
-    // Ignore — connection state is tracked by health check
+    // Ignore — connection state is tracked by polling
   }
 }
 
@@ -223,44 +295,24 @@ async function detectAiTabs() {
     if (provider) {
       currentAiTabs.set(tab.id, { url: tab.url, title: tab.title || '', provider });
       if (!aiTabs.has(tab.id)) {
-        // New AI tab detected
-        notifyAgent({
-          type: 'tab_detected',
-          tabId: String(tab.id),
-          url: tab.url,
-          title: tab.title || '',
-          provider,
-        });
+        await sendEvent({ type: 'tab_detected', tabId: String(tab.id), url: tab.url, title: tab.title || '', provider });
       }
     }
   }
 
-  // Report removed tabs
   for (const [tabId] of aiTabs) {
     if (!currentAiTabs.has(tabId)) {
-      notifyAgent({ type: 'tab_closed', tabId: String(tabId) });
+      await sendEvent({ type: 'tab_closed', tabId: String(tabId) });
     }
   }
 
   aiTabs = currentAiTabs;
-  await sendTabList();
-}
-
-async function sendTabList() {
-  await sendRequest({
-    type: 'tab_list',
-    tabs: [...aiTabs.entries()].map(([tabId, info]) => ({
-      tabId: String(tabId),
-      ...info,
-    })),
-  }).catch(() => {});
 }
 
 // ── Prompt submission ────────────────────────────────────────────────────
 
-async function submitPrompt(requestId, text, tabId) {
-  // Inject content script if not present, then send the prompt
-  const targetTabId = tabId ? Number(tabId) : await getFirstAiTabId();
+async function submitPrompt(text, timeout) {
+  const targetTabId = await getFirstAiTabId();
   if (targetTabId == null) {
     throw new Error('No AI chat tab found. Open ChatGPT, DeepSeek, Gemini, or Claude.');
   }
@@ -268,7 +320,24 @@ async function submitPrompt(requestId, text, tabId) {
   // Ensure content script is injected
   await injectContentScript(targetTabId);
 
-  // Send the prompt to the content script
+  // Wait for page to be ready
+  await waitForPageReady(targetTabId);
+
+  // Check for CAPTCHA before submitting
+  const captchaCheck = await chrome.tabs.sendMessage(targetTabId, { type: 'check_captcha' }).catch(() => null);
+  if (captchaCheck && captchaCheck.captchaDetected) {
+    await sendEvent({ type: 'captcha_detected', tabId: String(targetTabId) });
+    // Wait for the user to resolve the CAPTCHA
+    await waitForCaptchaResolved(targetTabId);
+    await sendEvent({ type: 'captcha_resolved', tabId: String(targetTabId) });
+    // Re-check after resolution
+    const recheck = await chrome.tabs.sendMessage(targetTabId, { type: 'check_captcha' }).catch(() => null);
+    if (recheck && recheck.captchaDetected) {
+      throw new Error('CAPTCHA still present after manual resolution attempt');
+    }
+  }
+
+  // Submit the prompt
   const result = await chrome.tabs.sendMessage(targetTabId, {
     type: 'submit_prompt',
     text,
@@ -278,14 +347,16 @@ async function submitPrompt(requestId, text, tabId) {
     throw new Error(result?.error || 'Failed to submit prompt to chat tab');
   }
 
-  // Now poll for the response
-  return pollForResponse(requestId, targetTabId);
+  // Poll for the response
+  return pollForResponse(targetTabId, timeout || RESPONSE_TIMEOUT_MS);
 }
 
-async function pollForResponse(requestId, tabId) {
+async function pollForResponse(tabId, timeout) {
   const startTime = Date.now();
+  let lastText = '';
+  let stableCount = 0;
 
-  while (Date.now() - startTime < RESPONSE_TIMEOUT_MS) {
+  while (Date.now() - startTime < timeout) {
     await new Promise((r) => setTimeout(r, RESPONSE_POLL_INTERVAL_MS));
 
     // Check if tab is still alive
@@ -296,26 +367,42 @@ async function pollForResponse(requestId, tabId) {
       throw new Error('Chat tab was closed before response was received');
     }
 
+    // Check for CAPTCHA during response generation
+    try {
+      const captchaCheck = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
+      if (captchaCheck && captchaCheck.captchaDetected) {
+        await sendEvent({ type: 'captcha_detected', tabId: String(tabId) });
+        await waitForCaptchaResolved(tabId);
+        await sendEvent({ type: 'captcha_resolved', tabId: String(tabId) });
+      }
+    } catch {
+      // Ignore
+    }
+
     // Ask content script to check for response
     try {
-      const result = await chrome.tabs.sendMessage(tabId, {
-        type: 'check_response',
-      });
-      if (result && result.complete && result.text) {
-        notifyAgent({
-          type: 'chatgpt_response',
-          requestId,
-          text: result.text,
-          tabId: String(tabId),
-        });
-        return { ok: true, text: result.text, tabId: String(tabId) };
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'check_response' });
+      if (result && result.text) {
+        if (result.text === lastText) {
+          stableCount++;
+          if (result.complete && stableCount >= 2) {
+            // Response is stable and complete
+            if (result.text.trim().length === 0) {
+              throw new Error('AI returned an empty response');
+            }
+            return { text: result.text, tabId: String(tabId) };
+          }
+        } else {
+          stableCount = 0;
+          lastText = result.text;
+        }
       }
     } catch {
       // Content script might not be ready yet
     }
   }
 
-  throw new Error(`Timed out waiting for AI response after ${RESPONSE_TIMEOUT_MS}ms`);
+  throw new Error(`Timed out waiting for AI response after ${timeout}ms`);
 }
 
 async function getFirstAiTabId() {
@@ -332,17 +419,30 @@ async function injectContentScript(tabId) {
       files: ['content.js'],
     });
   } catch {
-    // Content script may already be injected — ignore
+    // Content script may already be injected
   }
 }
 
-async function executeAction(requestId, action, args) {
+async function executeAction(action, args, timeout) {
   const tabId = args.tabId ? Number(args.tabId) : await getFirstAiTabId();
   if (tabId == null) {
     throw new Error('No target tab for action execution');
   }
 
   await injectContentScript(tabId);
+
+  // Wait for page to be ready for navigation actions
+  if (action === 'navigate') {
+    // Navigate first, then wait for ready
+    const navResult = await chrome.tabs.update(tabId, { url: args.url });
+    await waitForPageReady(tabId, args.timeout || 15000);
+    return { ok: true, url: args.url, tabId: String(tabId), navResult };
+  }
+
+  if (action === 'wait_for_ready') {
+    await waitForPageReady(tabId, args.timeout || 15000);
+    return { ok: true, ready: true };
+  }
 
   const result = await chrome.tabs.sendMessage(tabId, {
     type: 'execute_action',
@@ -357,69 +457,78 @@ async function executeAction(requestId, action, args) {
   return result.result;
 }
 
-async function navigateTo(requestId, url) {
-  const tabId = await getFirstAiTabId();
-  if (tabId == null) {
-    throw new Error('No tab to navigate');
-  }
-  await chrome.tabs.update(tabId, { url });
-  return { ok: true, url, tabId: String(tabId) };
-}
-
-async function getPageInfo(requestId) {
-  const tabId = await getFirstAiTabId();
-  if (tabId == null) {
-    throw new Error('No tab available');
-  }
-  await injectContentScript(tabId);
-  const result = await chrome.tabs.sendMessage(tabId, { type: 'get_page_info' });
-  return result;
-}
-
-// ── Message router (from Agent 1) ─────────────────────────────────────────
-
-async function handleAgentMessage(msg) {
-  const { type, requestId, text, action, args, url } = msg;
-
-  try {
-    switch (type) {
-      case 'ping':
-        return { ok: true, agentUrl };
-
-      case 'submit_prompt':
-        return await submitPrompt(requestId, text, msg.tabId);
-
-      case 'execute_action':
-        return await executeAction(requestId, action, args || {});
-
-      case 'navigate':
-        return await navigateTo(requestId, url);
-
-      case 'get_page_info':
-        return await getPageInfo(requestId);
-
-      case 'get_tabs':
-        return { ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) };
-
-      case 'check_responses':
-        await checkForAgentResponses();
-        return { ok: true };
-
-      default:
-        throw new Error(`Unknown message type: ${type}`);
+async function waitForPageReady(tabId, timeout) {
+  const deadline = Date.now() + (timeout || 15000);
+  while (Date.now() < deadline) {
+    try {
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'check_ready' }).catch(() => null);
+      if (result && result.ready) return true;
+    } catch {
+      // Tab might be navigating — wait a bit
     }
-  } catch (error) {
-    return { ok: false, error: error.message };
+    await new Promise((r) => setTimeout(r, 300));
   }
+  // Return true anyway — the content script will handle partial readiness
+  return true;
+}
+
+async function waitForCaptchaResolved(tabId) {
+  const deadline = Date.now() + 120_000; // 2 minutes max for manual CAPTCHA
+  console.log('Waiting for manual CAPTCHA resolution...');
+  while (Date.now() < deadline) {
+    try {
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
+      if (result && !result.captchaDetected) {
+        return true;
+      }
+    } catch {
+      // Ignore
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error('CAPTCHA resolution timed out after 2 minutes');
 }
 
 // ── Event listeners ──────────────────────────────────────────────────────
 
-// Listen for messages from Agent 1 (sent via the polling endpoint)
+// Listen for config updates from popup
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.type === 'agent_request') {
-    handleAgentMessage(msg.request).then(sendResponse);
-    return true; // async response
+  if (msg.type === 'set_agent_url') {
+    saveConfig(msg.url, msg.token || authToken).then(() => {
+      setStatus('reconnecting', `Switching to ${msg.url}...`);
+      connectToAgent();
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+  if (msg.type === 'set_auth_token') {
+    authToken = msg.token;
+    saveConfig(agentUrl, authToken).then(() => {
+      connectToAgent();
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+  if (msg.type === 'reconnect') {
+    connectToAgent().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'rescan_tabs') {
+    detectAiTabs().then(() => {
+      sendResponse({ ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) });
+    });
+    return true;
+  }
+  if (msg.type === 'get_status') {
+    chrome.storage.local.get(['status', 'detail', 'connected', 'agentUrl']).then((data) => {
+      sendResponse({
+        status: data.status || 'unknown',
+        detail: data.detail || '',
+        connected: data.connected,
+        agentUrl: data.agentUrl,
+      });
+    });
+    return true;
   }
 });
 
@@ -438,30 +547,15 @@ chrome.tabs.onReplaced.addListener(async () => {
   await detectAiTabs();
 });
 
-// Listen for config updates from popup
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.type === 'set_agent_url') {
-    saveConfig(msg.url).then(() => {
-      setStatus('reconnecting', `Switching to ${msg.url}...`);
-      connectToAgent();
-      sendResponse({ ok: true });
-    });
-    return true;
-  }
-  if (msg.type === 'reconnect') {
-    connectToAgent().then(() => sendResponse({ ok: true }));
-    return true;
-  }
-});
-
 // ── Initialization ─────────────────────────────────────────────────────────
 
 async function init() {
-  agentUrl = await loadConfig();
+  const config = await loadConfig();
+  agentUrl = config.agentUrl;
+  authToken = config.authToken;
   setStatus('reconnecting', `Connecting to Agent 1 at ${agentUrl}...`);
   await connectToAgent();
   await detectAiTabs();
 }
 
-// Service worker startup
 init();

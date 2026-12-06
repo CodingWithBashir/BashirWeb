@@ -2,10 +2,12 @@
  * BashirWeb Agent 1 Chrome Extension — Content Script
  *
  * Runs inside AI chat pages (ChatGPT, DeepSeek, Gemini, Claude). Handles:
+ * - Page readiness detection
+ * - CAPTCHA/challenge detection
  * - Submitting prompts through the chat input
  * - Detecting when a response is complete
  * - Extracting the response text
- * - Executing browser actions (navigate, click, fill, extract)
+ * - Executing browser actions (navigate, click, fill, extract, scroll, wait)
  *
  * Communicates with the background service worker via chrome.runtime messages.
  */
@@ -13,7 +15,6 @@
 (function () {
   'use strict';
 
-  // Avoid duplicate injection
   if (window.__bashirweb_content_injected) return;
   window.__bashirweb_content_injected = true;
 
@@ -23,105 +24,172 @@
   let responseComplete = false;
   let responseStartTime = 0;
   let responseObserver = null;
+  let responsePollInterval = null;
   let currentSubmitText = '';
+  let responseSignature = '';
 
-  // ── Provider-specific selectors ─────────────────────────────────────────
+  // ── Provider detection ──────────────────────────────────────────────────
+
+  function detectProvider() {
+    const hostname = window.location.hostname;
+    if (hostname.includes('chatgpt.com') || hostname.includes('chat.openai.com')) return 'chatgpt';
+    if (hostname.includes('chat.deepseek.com')) return 'deepseek';
+    if (hostname.includes('gemini.google.com')) return 'gemini';
+    if (hostname.includes('claude.ai')) return 'claude';
+    return null;
+  }
+
+  const provider = detectProvider();
+
+  // ── Provider-specific selectors (with fallbacks) ───────────────────────
 
   const PROVIDER_SELECTORS = {
     chatgpt: {
       input: [
         'textarea#prompt-textarea',
         'textarea[data-id]',
-        'div[contenteditable="true"]',
+        'textarea[placeholder]',
+        'div[contenteditable="true"][role="textbox"]',
         'textarea',
       ],
       sendButton: [
         'button[data-testid="send-button"]',
         'button[type="submit"]',
         'button:has(svg[data-testid="plus-icon"])',
+        'button:has(svg)',
+        'button[aria-label*="send" i]',
       ],
-      responseContainer: [
+      responseContainers: [
         'div[data-message-author-role="assistant"]',
+        'div[data-message-author-role="assistant"] [class*="markdown"]',
         'div.markdown',
         'main .prose',
       ],
-      responseText: [
-        'div[data-message-author-role="assistant"]',
-        'div.markdown',
-        'main .prose',
+      stopButton: [
+        'button[aria-label*="stop" i]',
+        'button[data-testid*="stop"]',
+      ],
+      typingIndicator: [
+        '[class*="typing"]',
+        '[class*="cursor"]',
+        '[data-testid*="loading"]',
+        'div.animate-pulse',
       ],
     },
     deepseek: {
       input: [
+        'textarea[placeholder]',
         'textarea',
         'div[contenteditable="true"]',
       ],
       sendButton: [
         'button[type="submit"]',
         'button[data-testid="send-button"]',
+        'button:has(svg)',
       ],
-      responseContainer: [
+      responseContainers: [
         'div.ds-markdown',
         'div.message-content',
+        'div[class*="assistant"]',
       ],
-      responseText: [
-        'div.ds-markdown',
-        'div.message-content',
+      stopButton: [
+        'button[aria-label*="stop" i]',
+        'button[class*="stop"]',
+      ],
+      typingIndicator: [
+        '[class*="typing"]',
+        '[class*="loading"]',
+        'div.animate-pulse',
       ],
     },
     gemini: {
       input: [
         'textarea[aria-label]',
+        'textarea[placeholder]',
         'textarea',
         'div[contenteditable="true"]',
       ],
       sendButton: [
-        'button[aria-label*="Send"]',
+        'button[aria-label*="Send" i]',
         'button[type="submit"]',
         'button.send-button',
+        'button:has(svg)',
       ],
-      responseContainer: [
+      responseContainers: [
         'div.conversation-container',
         'div.message-content',
+        'div[class*="response"]',
+        'div[class*="model-response"]',
       ],
-      responseText: [
-        'div.conversation-container',
-        'div.message-content',
+      stopButton: [
+        'button[aria-label*="stop" i]',
+        'button[class*="stop"]',
+      ],
+      typingIndicator: [
+        '[class*="typing"]',
+        '[class*="loading"]',
+        'div.animate-pulse',
       ],
     },
     claude: {
       input: [
-        'textarea[aria-label*="Message"]',
+        'textarea[aria-label*="Message" i]',
+        'textarea[placeholder]',
         'textarea',
         'div[contenteditable="true"]',
       ],
       sendButton: [
-        'button[aria-label*="Send"]',
+        'button[aria-label*="Send" i]',
         'button[type="submit"]',
         'button.ant-btn-primary',
+        'button:has(svg)',
       ],
-      responseContainer: [
+      responseContainers: [
         'div.ant-message',
         'div[data-testid="message-content"]',
+        'div[class*="assistant"]',
       ],
-      responseText: [
-        'div.ant-message',
-        'div[data-testid="message-content"]',
+      stopButton: [
+        'button[aria-label*="stop" i]',
+        'button[class*="stop"]',
+      ],
+      typingIndicator: [
+        '[class*="typing"]',
+        '[class*="loading"]',
+        'div.animate-pulse',
       ],
     },
   };
 
-  function detectProvider() {
-    const url = window.location.hostname;
-    if (url.includes('chatgpt.com') || url.includes('chat.openai.com')) return 'chatgpt';
-    if (url.includes('chat.deepseek.com')) return 'deepseek';
-    if (url.includes('gemini.google.com')) return 'gemini';
-    if (url.includes('claude.ai')) return 'claude';
-    return null;
-  }
-
-  const provider = detectProvider();
   const selectors = provider ? PROVIDER_SELECTORS[provider] : null;
+
+  // ── CAPTCHA detection patterns ──────────────────────────────────────────
+
+  const CAPTCHA_PATTERNS = [
+    /cloudflare/i,
+    /cf-browser-verification/i,
+    /challenge-platform/i,
+    /cf-challenge/i,
+    /just a moment/i,
+    /checking your browser/i,
+    /ddos protection by/i,
+    /attention required/i,
+    /captcha/i,
+    /g-recaptcha/i,
+    /hcaptcha/i,
+    /turnstile/i,
+    /verify you are human/i,
+    /verifying you are human/i,
+    /please wait while we verify/i,
+    /px-captcha/i,
+    /perimeterx/i,
+  ];
+
+  function detectCaptcha() {
+    if (!document.body) return false;
+    const bodyText = (document.body.innerText || document.body.textContent || '').toLowerCase();
+    return CAPTCHA_PATTERNS.some((p) => p.test(bodyText));
+  }
 
   // ── DOM helpers ─────────────────────────────────────────────────────────
 
@@ -143,7 +211,6 @@
 
   function getTextContent(el) {
     if (!el) return '';
-    // Prefer innerText (rendered text) over textContent
     return (el.innerText || el.textContent || '').trim();
   }
 
@@ -151,10 +218,50 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  // ── Page readiness detection ─────────────────────────────────────────────
+
+  function checkReady() {
+    if (!document.body) return { ready: false, reason: 'No body element' };
+    if (document.readyState !== 'complete' && document.readyState !== 'interactive') {
+      return { ready: false, reason: `Document state: ${document.readyState}` };
+    }
+
+    // Check for login redirects or error pages
+    const bodyText = (document.body.innerText || '').toLowerCase();
+    if (bodyText.includes('sign in to continue') || bodyText.includes('please log in') ||
+        bodyText.includes('authentication required') || bodyText.includes('login required')) {
+      return { ready: false, reason: 'Login required' };
+    }
+
+    // Check for CAPTCHA
+    if (detectCaptcha()) {
+      return { ready: false, reason: 'CAPTCHA/challenge detected', captcha: true };
+    }
+
+    // Check for input field availability
+    if (selectors) {
+      const inputEl = findFirst(selectors.input);
+      if (!inputEl) {
+        return { ready: false, reason: 'Chat input not found' };
+      }
+    }
+
+    return { ready: true };
+  }
+
   // ── Prompt submission ──────────────────────────────────────────────────
 
   async function submitPrompt(text) {
     if (!selectors) throw new Error('Not an AI chat page');
+
+    // Verify page is ready
+    const readyCheck = checkReady();
+    if (!readyCheck.ready) {
+      if (readyCheck.captcha) {
+        throw new Error('CAPTCHA/challenge detected on the page. Complete it manually.');
+      }
+      throw new Error(`Page not ready: ${readyCheck.reason}`);
+    }
 
     const inputEl = findFirst(selectors.input);
     if (!inputEl) throw new Error('Could not find chat input field');
@@ -163,13 +270,23 @@
     responseComplete = false;
     responseStartTime = Date.now();
     lastResponseText = '';
+    responseSignature = '';
+
+    // Clear the response observer
+    if (responseObserver) {
+      responseObserver.disconnect();
+      responseObserver = null;
+    }
+    if (responsePollInterval) {
+      clearInterval(responsePollInterval);
+      responsePollInterval = null;
+    }
 
     // Focus and type the prompt
     inputEl.focus();
 
-    // Try different input methods: textarea, contenteditable, etc.
+    // Use native setter to trigger React/Vue reactivity
     if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
-      // Use native setter to trigger React/Vue reactivity
       const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
         inputEl.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
         'value',
@@ -187,13 +304,26 @@
 
     // Click the send button
     const sendBtn = findFirst(selectors.sendButton);
-    if (sendBtn) {
+    if (sendBtn && !sendBtn.disabled) {
       sendBtn.click();
     } else {
       // Fallback: press Enter
       inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       inputEl.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       inputEl.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }
+
+    // Verify submission happened — check if input is now empty or the message appears
+    await sleep(500);
+    const inputStillHasText = inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT'
+      ? (inputEl.value || '').trim().length > 0
+      : (inputEl.textContent || '').trim().length > 0;
+
+    if (inputStillHasText) {
+      // Try pressing Enter again
+      inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      inputEl.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      await sleep(300);
     }
 
     // Start observing for response
@@ -205,84 +335,94 @@
   // ── Response detection ──────────────────────────────────────────────────
 
   function startResponseObserver() {
-    if (responseObserver) {
-      responseObserver.disconnect();
-    }
-
     // Observe the response container for changes
-    const container = findFirst(selectors ? selectors.responseContainer : []);
-    if (container) {
+    const containers = findAll(selectors ? selectors.responseContainers : []);
+    for (const container of containers) {
+      if (responseObserver) {
+        responseObserver.disconnect();
+      }
       responseObserver = new MutationObserver(() => {
-        checkResponseComplete();
+        checkResponseProgress();
       });
       responseObserver.observe(container, { childList: true, subtree: true, characterData: true });
+      break; // Only observe the first (most recent) container
     }
 
-    // Also poll periodically as a fallback
-    const pollInterval = setInterval(() => {
-      checkResponseComplete();
-      if (responseComplete) {
-        clearInterval(pollInterval);
-        if (responseObserver) {
-          responseObserver.disconnect();
-          responseObserver = null;
-        }
-      }
+    // Poll periodically as a fallback
+    if (responsePollInterval) clearInterval(responsePollInterval);
+    responsePollInterval = setInterval(() => {
+      checkResponseProgress();
     }, 1000);
   }
 
-  function checkResponseComplete() {
+  function checkResponseProgress() {
     if (!selectors) return;
 
     // Get all response containers
-    const responseEls = findAll(selectors.responseText);
+    const responseEls = findAll(selectors.responseContainers);
     if (responseEls.length === 0) return;
 
-    // Get the last response
+    // Get the last (most recent) response
     const lastResponse = responseEls[responseEls.length - 1];
     const text = getTextContent(lastResponse);
 
-    if (!text) return;
+    if (!text || text.trim().length === 0) return;
 
-    // Response is complete if:
-    // 1. The text is non-empty and different from what we submitted
-    // 2. The text hasn't changed in the last 2 seconds (generation stopped)
+    // Don't return the old message or what we just submitted
     if (text === currentSubmitText) return;
 
-    lastResponseText = text;
+    // Calculate a signature to detect when text stabilizes
+    const signature = text.length + ':' + text.slice(0, 100);
+    if (signature === responseSignature) {
+      // Text has stabilized — check if generation is complete
+      if (!responseComplete) {
+        // Check for stop button (indicates generation in progress)
+        const stopBtn = findFirst(selectors.stopButton);
+        const typing = findFirst(selectors.typingIndicator);
 
-    // Check if text has stabilized (no changes for 2 seconds)
-    if (!responseComplete && text.length > 0) {
-      if (lastResponseText === text) {
-        // Check if the stop/regenerate button is gone or disabled
-        const hasStopButton = document.querySelector('button[aria-label*="Stop"], button[data-testid*="stop"]');
-        if (!hasStopButton || hasStopButton.disabled) {
-          responseComplete = true;
+        // If no stop button and no typing indicator, generation is likely complete
+        if (!stopBtn || stopBtn.disabled) {
+          if (!typing) {
+            responseComplete = true;
+            lastResponseText = text;
+          }
+        }
+        // Also consider complete if we've waited long enough and text is substantial
+        else if (text.length > 100 && Date.now() - responseStartTime > 20000) {
+          if (!typing) {
+            responseComplete = true;
+            lastResponseText = text;
+          }
         }
       }
-    }
-
-    // Also consider it complete if we've been waiting long enough and text is substantial
-    if (!responseComplete && text.length > 50 && Date.now() - responseStartTime > 15000) {
-      // Check for typing indicator absence
-      const typingIndicator = document.querySelector('[class*="typing"], [class*="cursor"], [data-testid*="loading"]');
-      if (!typingIndicator) {
-        responseComplete = true;
-      }
+    } else {
+      responseSignature = signature;
+      lastResponseText = text;
+      responseComplete = false; // Still generating
     }
   }
 
   function getResponse() {
     if (!selectors) return { complete: false, text: '' };
 
-    const responseEls = findAll(selectors.responseText);
+    // Check for CAPTCHA first
+    if (detectCaptcha()) {
+      return { complete: false, text: '', captchaDetected: true };
+    }
+
+    const responseEls = findAll(selectors.responseContainers);
     if (responseEls.length === 0) return { complete: false, text: '' };
 
     const lastResponse = responseEls[responseEls.length - 1];
     const text = getTextContent(lastResponse);
 
+    // Don't return empty or the submitted text
+    if (!text || text.trim().length === 0 || text === currentSubmitText) {
+      return { complete: false, text: '' };
+    }
+
     return {
-      complete: responseComplete && text.length > 0,
+      complete: responseComplete,
       text,
     };
   }
@@ -305,7 +445,7 @@
         return getPageInfo();
 
       case 'extract_text':
-        return { ok: true, text: document.body.innerText };
+        return { ok: true, text: document.body ? document.body.innerText : '' };
 
       case 'extract_html':
         return { ok: true, html: document.documentElement.outerHTML };
@@ -341,13 +481,23 @@
         return { ok: true };
       }
 
+      case 'scroll': {
+        const direction = args.direction || 'down';
+        const amount = args.amount || 500;
+        if (direction === 'down') {
+          window.scrollBy(0, amount);
+        } else {
+          window.scrollBy(0, -amount);
+        }
+        return { ok: true };
+      }
+
       case 'wait':
         await sleep(args.ms || 1000);
         return { ok: true };
 
       case 'evaluate': {
-        // Execute JS in page context
-        const result = await evaluateInPage(args.script);
+        const result = evaluateInPage(args.script);
         return { ok: true, result };
       }
 
@@ -361,14 +511,17 @@
       url: window.location.href,
       title: document.title,
       provider,
-      textLength: document.body.innerText.length,
+      textLength: document.body ? document.body.innerText.length : 0,
+      readyState: document.readyState,
+      captchaDetected: detectCaptcha(),
     };
   }
 
   // Simple text-to-markdown conversion
   function textToMarkdown(body) {
+    if (!body) return '';
     let markdown = '';
-    body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,code,a,strong,em').forEach((el) => {
+    body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,code,a,strong,em,table').forEach((el) => {
       switch (el.tagName) {
         case 'H1': markdown += `\n# ${el.textContent}\n`; break;
         case 'H2': markdown += `\n## ${el.textContent}\n`; break;
@@ -383,15 +536,14 @@
         case 'A': markdown += `[${el.textContent}](${el.href})`; break;
         case 'STRONG': markdown += `**${el.textContent}**`; break;
         case 'EM': markdown += `*${el.textContent}*`; break;
+        case 'TABLE': markdown += `\n${el.textContent}\n`; break;
       }
     });
     return markdown;
   }
 
-  // Evaluate script in page context using a function
   function evaluateInPage(script) {
     try {
-      // eslint-disable-next-line no-new-func
       const fn = new Function(script);
       return fn();
     } catch (e) {
@@ -407,17 +559,25 @@
         submitPrompt(msg.text)
           .then((result) => sendResponse(result))
           .catch((error) => sendResponse({ ok: false, error: error.message }));
-        return true; // async
+        return true;
 
       case 'check_response':
         sendResponse(getResponse());
+        return false;
+
+      case 'check_captcha':
+        sendResponse({ captchaDetected: detectCaptcha() });
+        return false;
+
+      case 'check_ready':
+        sendResponse(checkReady());
         return false;
 
       case 'execute_action':
         executeAction(msg.action, msg.args || {})
           .then((result) => sendResponse(result))
           .catch((error) => sendResponse({ ok: false, error: error.message }));
-        return true; // async
+        return true;
 
       case 'get_page_info':
         sendResponse({ ok: true, ...getPageInfo() });
@@ -431,10 +591,9 @@
 
   // ── Auto-detect response on page load ───────────────────────────────────
 
-  // If the page already has a response loaded, mark it as complete
   window.addEventListener('load', () => {
     setTimeout(() => {
-      checkResponseComplete();
+      checkResponseProgress();
     }, 2000);
   });
 })();

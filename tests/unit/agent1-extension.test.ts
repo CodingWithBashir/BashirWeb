@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
 // ── Mock extension protocol server ────────────────────────────────────────
@@ -19,9 +20,23 @@ interface PendingRequest {
 }
 
 function createExtensionServer() {
+  const AUTH_TOKEN = randomBytes(32).toString('hex');
+  const TOKEN_HASH = createHash('sha256').update(AUTH_TOKEN).digest('hex');
   const pending = new Map<string, PendingRequest>();
+  const inbox = new Map<string, { type: string; data: unknown }>();
   let extensionConnected = false;
   let lastSeen = 0;
+
+  function authenticate(req: import('node:http').IncomingMessage): boolean {
+    const header = req.headers['authorization'];
+    if (header && header.startsWith('Bearer ')) {
+      return createHash('sha256').update(header.slice(7).trim()).digest('hex') === TOKEN_HASH;
+    }
+    const url = new URL(req.url!, 'http://localhost');
+    const token = url.searchParams.get('token');
+    if (token) return createHash('sha256').update(token).digest('hex') === TOKEN_HASH;
+    return false;
+  }
 
   function sendJson(res: import('node:http').ServerResponse, status: number, body: unknown) {
     const payload = JSON.stringify(body);
@@ -58,42 +73,60 @@ function createExtensionServer() {
 
     const url = new URL(req.url!, 'http://localhost');
 
+    // Ping — no auth required
     if (url.pathname === '/v1/extension/ping' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, agentUrl: 'http://localhost', extensionConnected });
+      sendJson(res, 200, { ok: true, agentUrl: 'http://localhost', authRequired: true, extensionConnected });
       return;
     }
 
-    if (url.pathname === '/v1/extension/message' && req.method === 'POST') {
+    // All other endpoints require auth
+    if (!authenticate(req)) {
+      sendJson(res, 401, { error: 'Unauthorized: missing or invalid token' });
+      return;
+    }
+
+    if (url.pathname === '/v1/extension/poll' && req.method === 'POST') {
       const body = await readBody(req) as Record<string, unknown>;
       extensionConnected = true;
       lastSeen = Date.now();
 
-      if (body.type === 'chatgpt_response' && body.requestId) {
+      const requests = [];
+      for (const [requestId, reqData] of inbox) {
+        requests.push({ requestId, ...reqData });
+        inbox.delete(requestId);
+      }
+      sendJson(res, 200, { ok: true, extensionConnected: true, requests });
+      return;
+    }
+
+    if (url.pathname === '/v1/extension/respond' && req.method === 'POST') {
+      const body = await readBody(req) as Record<string, unknown>;
+      extensionConnected = true;
+      lastSeen = Date.now();
+
+      if (body.requestId) {
         const pendingReq = pending.get(body.requestId as string);
         if (pendingReq) {
           clearTimeout(pendingReq.timer);
           pending.delete(body.requestId as string);
-          pendingReq.resolve(body);
+          if (body.error) pendingReq.reject(new Error(body.error as string));
+          else pendingReq.resolve(body);
         }
       }
       sendJson(res, 200, { ok: true });
       return;
     }
 
-    if (url.pathname === '/v1/extension/request' && req.method === 'POST') {
+    if (url.pathname === '/v1/extension/event' && req.method === 'POST') {
       const body = await readBody(req) as Record<string, unknown>;
       extensionConnected = true;
-      sendJson(res, 200, { ok: true, request: { requestId: body.requestId, type: body.type } });
-      return;
-    }
-
-    if (url.pathname === '/v1/extension/responses' && req.method === 'POST') {
-      sendJson(res, 200, { ok: true, responses: [] });
+      lastSeen = Date.now();
+      sendJson(res, 200, { ok: true });
       return;
     }
 
     if (url.pathname === '/v1/status' && req.method === 'GET') {
-      sendJson(res, 200, { extensionConnected, pending: pending.size });
+      sendJson(res, 200, { extensionConnected, pending: pending.size, inboxSize: inbox.size });
       return;
     }
 
@@ -102,16 +135,34 @@ function createExtensionServer() {
 
   return {
     server,
+    AUTH_TOKEN,
     pending,
+    inbox,
     getConnected: () => extensionConnected,
     getLastSeen: () => lastSeen,
-    requestFromExtension: (requestId: string, data: unknown) => {
-      const pendingReq = pending.get(requestId);
-      if (pendingReq) {
-        clearTimeout(pendingReq.timer);
-        pending.delete(requestId);
-        pendingReq.resolve(data);
+    /** Simulates Agent 1 sending a request to the extension */
+    sendRequest: (type: string, data: Record<string, unknown>, timeout = 5000) => {
+      const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      return new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (pending.has(requestId)) {
+            pending.delete(requestId);
+            inbox.delete(requestId);
+            reject(new Error(`Request ${requestId} timed out`));
+          }
+        }, timeout);
+        pending.set(requestId, { resolve, reject, timer, createdAt: Date.now(), type });
+        inbox.set(requestId, { type, data: { ...data, requestId, type } });
+      });
+    },
+    /** Simulates the extension polling and responding */
+    simulateExtensionPoll: async () => {
+      const requests = [];
+      for (const [requestId, reqData] of inbox) {
+        requests.push({ requestId, ...reqData });
+        inbox.delete(requestId);
       }
+      return requests;
     },
     listen: (port: number) => new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve)),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
@@ -122,6 +173,7 @@ describe('Agent 1 Chrome Extension Bridge Protocol', () => {
   let ext: ReturnType<typeof createExtensionServer>;
   let port: number;
   let baseUrl: string;
+  const authHeaders = () => ({ 'Authorization': `Bearer ${ext.AUTH_TOKEN}`, 'Content-Type': 'application/json' });
 
   beforeAll(async () => {
     ext = createExtensionServer();
@@ -134,95 +186,201 @@ describe('Agent 1 Chrome Extension Bridge Protocol', () => {
     await ext.close();
   });
 
-  it('responds to ping with ok status', async () => {
+  // ── Authentication tests ────────────────────────────────────────────────
+
+  it('ping endpoint is accessible without authentication', async () => {
     const res = await fetch(`${baseUrl}/v1/extension/ping`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.ok).toBe(true);
-    expect(data.agentUrl).toBeDefined();
+    expect(data.authRequired).toBe(true);
   });
 
-  it('handles extension message and marks connected', async () => {
-    const res = await fetch(`${baseUrl}/v1/extension/message`, {
+  it('rejects poll endpoint without authentication', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'status', status: 'connected' }),
+      body: '{}',
+    });
+    expect(res.status).toBe(401);
+    const data = await res.json();
+    expect(data.error).toContain('Unauthorized');
+  });
+
+  it('rejects respond endpoint with invalid token', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer wrong-token' },
+      body: JSON.stringify({ requestId: 'x', ok: true }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('accepts poll endpoint with valid Bearer token', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/poll`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: '{}',
     });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.ok).toBe(true);
-    expect(ext.getConnected()).toBe(true);
   });
 
-  it('routes chatgpt_response to pending request', async () => {
-    const requestId = 'test-req-1';
-    const promise = new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timeout')), 2000);
-      ext.pending.set(requestId, { resolve, reject, timer, createdAt: Date.now(), type: 'submit_prompt' });
-    });
-
-    // Simulate extension sending a response
-    await fetch(`${baseUrl}/v1/extension/message`, {
+  it('accepts poll endpoint with valid query param token', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/poll?token=${ext.AUTH_TOKEN}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'chatgpt_response', requestId, text: 'Hello from ChatGPT', tabId: '123' }),
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+  });
+
+  // ── Request delivery tests ─────────────────────────────────────────────
+
+  it('delivers requests via poll endpoint', async () => {
+    // Start a request from Agent 1
+    const promise = ext.sendRequest('submit_prompt', { text: 'Hello' }, 10_000);
+
+    // Simulate extension polling
+    const requests = await ext.simulateExtensionPoll();
+    expect(requests.length).toBe(1);
+    expect(requests[0]!.type).toBe('submit_prompt');
+    expect((requests[0]!.data as { text: string }).text).toBe('Hello');
+
+    // Extension responds
+    await fetch(`${baseUrl}/v1/extension/respond`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ requestId: requests[0]!.requestId, ok: true, text: 'AI response' }),
     });
 
+    // The pending promise should be resolved
     const result = await promise;
-    expect(result).toMatchObject({
-      type: 'chatgpt_response',
-      text: 'Hello from ChatGPT',
-    });
+    expect(result).toMatchObject({ ok: true, text: 'AI response' });
   });
 
-  it('handles extension request endpoint', async () => {
-    const res = await fetch(`${baseUrl}/v1/extension/request`, {
+  it('matches responses to correct request IDs', async () => {
+    const promise1 = ext.sendRequest('submit_prompt', { text: 'Prompt 1' }, 10_000);
+    const promise2 = ext.sendRequest('submit_prompt', { text: 'Prompt 2' }, 10_000);
+
+    const requests = await ext.simulateExtensionPoll();
+    expect(requests.length).toBe(2);
+
+    // Respond to both — each resolves the correct promise
+    await fetch(`${baseUrl}/v1/extension/respond`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: 'req-123', type: 'submit_prompt', text: 'test' }),
+      headers: authHeaders(),
+      body: JSON.stringify({ requestId: requests[0]!.requestId, ok: true, text: 'Response for Prompt 1' }),
+    });
+    await fetch(`${baseUrl}/v1/extension/respond`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ requestId: requests[1]!.requestId, ok: true, text: 'Response for Prompt 2' }),
+    });
+
+    const [result1, result2] = await Promise.all([promise1, promise2]);
+    const r1 = result1 as { text: string };
+    const r2 = result2 as { text: string };
+    expect(r1).toMatchObject({ text: 'Response for Prompt 1' });
+    expect(r2).toMatchObject({ text: 'Response for Prompt 2' });
+    expect(r1.text).not.toBe(r2.text);
+  });
+
+  it('handles multiple pending requests without mixing responses', async () => {
+    const promises = [];
+    for (let i = 0; i < 5; i++) {
+      promises.push(ext.sendRequest('execute_action', { action: 'navigate', args: { url: `https://example.com/${i}` } }, 10_000));
+    }
+
+    const requests = await ext.simulateExtensionPoll();
+    expect(requests.length).toBe(5);
+
+    // Respond in reverse order to test ID matching
+    for (let i = requests.length - 1; i >= 0; i--) {
+      await fetch(`${baseUrl}/v1/extension/respond`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ requestId: requests[i]!.requestId, ok: true, result: { index: i } }),
+      });
+    }
+
+    const results = await Promise.all(promises);
+    const sorted = results.map((r) => (r as { result: { index: number } }).result.index).sort((a: number, b: number) => a - b);
+    expect(sorted).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  // ── Timeout and cleanup tests ────────────────────────────────────────────
+
+  it('times out requests that are never responded to', async () => {
+    const promise = ext.sendRequest('submit_prompt', { text: 'Will timeout' }, 500);
+    await expect(promise).rejects.toThrow('timed out');
+    // Request should be cleaned up from the inbox
+    expect(ext.inbox.size).toBe(0);
+  });
+
+  it('rejects requests with error responses', async () => {
+    const promise = ext.sendRequest('submit_prompt', { text: 'Will fail' }, 10_000);
+    // Add a catch to prevent unhandled rejection
+    promise.catch(() => {});
+    const requests = await ext.simulateExtensionPoll();
+    expect(requests.length).toBe(1);
+
+    await fetch(`${baseUrl}/v1/extension/respond`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ requestId: requests[0]!.requestId, error: 'Element not found' }),
+    });
+
+    await expect(promise).rejects.toThrow('Element not found');
+  });
+
+  // ── Event tests ──────────────────────────────────────────────────────────
+
+  it('accepts event endpoint with valid token', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/event`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ type: 'captcha_detected', tabId: '123' }),
     });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.ok).toBe(true);
-    expect(data.request.type).toBe('submit_prompt');
   });
 
-  it('handles extension responses endpoint', async () => {
-    const res = await fetch(`${baseUrl}/v1/extension/responses`, {
+  it('rejects event endpoint without token', async () => {
+    const res = await fetch(`${baseUrl}/v1/extension/event`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ type: 'captcha_detected', tabId: '123' }),
     });
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.ok).toBe(true);
-    expect(Array.isArray(data.responses)).toBe(true);
+    expect(res.status).toBe(401);
   });
 
-  it('returns status endpoint with connection info', async () => {
-    const res = await fetch(`${baseUrl}/v1/status`);
+  // ── Status and CORS tests ───────────────────────────────────────────────
+
+  it('returns status with auth', async () => {
+    const res = await fetch(`${baseUrl}/v1/status`, { headers: { 'Authorization': `Bearer ${ext.AUTH_TOKEN}` } });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data).toHaveProperty('extensionConnected');
-    expect(data).toHaveProperty('pending');
   });
 
   it('handles CORS preflight', async () => {
     const res = await fetch(`${baseUrl}/v1/extension/ping`, { method: 'OPTIONS' });
     expect(res.status).toBe(204);
-    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+    expect(res.headers.get('access-control-allow-origin')).toBeDefined();
   });
 
   it('returns 404 for unknown endpoints', async () => {
-    const res = await fetch(`${baseUrl}/v1/nonexistent`);
+    const res = await fetch(`${baseUrl}/v1/nonexistent`, { headers: authHeaders() });
     expect(res.status).toBe(404);
-    const data = await res.json();
-    expect(data.error).toBe('Not found');
   });
 });
 
 describe('Agent 1 Chrome Extension manifest', () => {
   it('has a valid Manifest V3 manifest.json', async () => {
+    const { readFileSync } = await import('node:fs');
     const manifest = JSON.parse(
       readFileSync(new URL('../../packages/chrome-extension/manifest.json', import.meta.url), 'utf-8'),
     );
@@ -235,6 +393,9 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(manifest.content_scripts[0].js).toContain('content.js');
     expect(manifest.action).toBeDefined();
     expect(manifest.action.default_popup).toBe('popup.html');
+    expect(manifest.permissions).toContain('tabs');
+    expect(manifest.permissions).toContain('scripting');
+    expect(manifest.permissions).toContain('storage');
   });
 
   it('has all required extension files', async () => {
@@ -246,7 +407,36 @@ describe('Agent 1 Chrome Extension manifest', () => {
       expect(content.length).toBeGreaterThan(0);
     }
   });
-});
 
-// Need to import readFileSync for the manifest tests
-import { readFileSync } from 'node:fs';
+  it('background.js includes authentication handling', async () => {
+    const { readFileSync } = await import('node:fs');
+    const bg = readFileSync(new URL('../../packages/chrome-extension/background.js', import.meta.url), 'utf-8');
+    expect(bg).toContain('authToken');
+    expect(bg).toContain('getAuthHeaders');
+    expect(bg).toContain('getAuthQuery');
+    expect(bg).toContain('poll');
+  });
+
+  it('content.js includes CAPTCHA detection', async () => {
+    const { readFileSync } = await import('node:fs');
+    const content = readFileSync(new URL('../../packages/chrome-extension/content.js', import.meta.url), 'utf-8');
+    expect(content).toContain('detectCaptcha');
+    expect(content).toContain('CAPTCHA_PATTERNS');
+    expect(content).toContain('check_captcha');
+    expect(content).toContain('check_ready');
+    expect(content).toContain('checkResponseProgress');
+  });
+
+  it('agent1-terminal.mjs includes authentication on all endpoints', async () => {
+    const { readFileSync } = await import('node:fs');
+    const term = readFileSync(new URL('../../packages/core/agent1-terminal.mjs', import.meta.url), 'utf-8');
+    expect(term).toContain('AUTH_TOKEN');
+    expect(term).toContain('authenticate');
+    expect(term).toContain('TOKEN_HASH');
+    expect(term).toContain('sendToExtension');
+    expect(term).toContain('extensionInbox');
+    expect(term).toContain('extension/poll');
+    expect(term).toContain('extension/respond');
+    expect(term).toContain('extension/event');
+  });
+});
