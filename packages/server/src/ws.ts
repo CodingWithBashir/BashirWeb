@@ -31,10 +31,12 @@ interface ClientState {
 /**
  * Attaches a WebSocket job-progress stream to an HTTP server.
  *
- * Clients connect to {@link WS_PATH}, authenticate with a bearer token (via the
- * `?token=` query param, since browser WebSocket APIs cannot set headers), and
- * then receive live {@link import('./queue.js').JobEvent} frames for job lifecycle
- * changes. A client can optionally filter to a single job via a `subscribe` frame.
+ * Clients connect to {@link WS_PATH} and authenticate with a bearer token via the
+ * `Sec-WebSocket-Protocol` header (browser WebSocket APIs set this via the
+ * `protocols` constructor option, since they cannot set custom headers). Tokens
+ * are never accepted via the `?token=` query parameter. Clients then receive live
+ * {@link import('./queue.js').JobEvent} frames for job lifecycle changes. A client
+ * can optionally filter to a single job via a `subscribe` frame.
  */
 export class JobProgressStream {
   private readonly wss: WebSocketServer;
@@ -90,15 +92,19 @@ export class JobProgressStream {
   }
 
   private handleConnection(ws: WebSocket, req: IncomingMessage): void {
-    const url = new URL(req.url ?? '/', 'http://localhost');
     const tokens = this.options.tokens;
     let owner = 'local';
 
     if (tokens.length > 0) {
-      // Browser WebSocket cannot set headers; accept a bearer token via query param.
-      const presented = authenticate(url.searchParams.get('token') ? `Bearer ${url.searchParams.get('token')}` : undefined, tokens);
+      // Browser WebSocket APIs cannot set custom headers, but they CAN set
+      // Sec-WebSocket-Protocol via the `protocols` constructor option. Accept the
+      // bearer token from that header only — never from ?token= query params.
+      const protocolHeader = req.headers['sec-websocket-protocol'];
+      const protocols: string[] = Array.isArray(protocolHeader) ? protocolHeader : protocolHeader ? [protocolHeader] : [];
+      const bearer = protocols.find((p) => p.startsWith('bearer.'));
+      const presented = bearer ? authenticate(`Bearer ${bearer.slice(7)}`, tokens) : null;
       if (!presented) {
-        this.send(ws, { type: 'error', error: { name: 'Unauthorized', code: 'SECURITY', message: 'Missing or invalid bearer token' } });
+        this.send(ws, { type: 'error', error: { name: 'Unauthorized', code: 'SECURITY', message: 'Missing or invalid bearer token (use Sec-WebSocket-Protocol: bearer.<token>)' } });
         ws.close(4001, 'Unauthorized');
         return;
       }

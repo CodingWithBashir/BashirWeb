@@ -16,9 +16,9 @@ async function startStream(tokens: string[] = []) {
 }
 
 /** Opens a WebSocket client and collects decoded frames. */
-function connect(url: string) {
+function connect(url: string, protocols?: string[]) {
   const frames: Array<Record<string, unknown>> = [];
-  const ws = new WebSocket(url);
+  const ws = new WebSocket(url, protocols);
   ws.on('message', (data) => {
     frames.push(JSON.parse(data.toString()) as Record<string, unknown>);
   });
@@ -96,12 +96,24 @@ describe('JobProgressStream', () => {
     await close();
   });
 
-  it('accepts authenticated clients via the token query param', async () => {
+  it('accepts authenticated clients via Sec-WebSocket-Protocol', async () => {
     const { url, close } = await startStream(['secret-token']);
-    const { ws, frames, opened } = connect(`${url}?token=secret-token`);
+    const { ws, frames, opened } = connect(url, ['bearer.secret-token']);
     await opened;
     await new Promise((r) => setTimeout(r, 20));
     expect(frames[0]).toMatchObject({ type: 'hello' });
+    ws.close();
+    await close();
+  });
+
+  it('rejects tokens in the query string even when valid', async () => {
+    const { url, close } = await startStream(['secret-token']);
+    // A valid token in ?token= must NOT authenticate — tokens are only
+    // accepted via the Sec-WebSocket-Protocol header.
+    const { ws, frames, opened } = connect(`${url}?token=secret-token`);
+    await opened;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(frames[0]).toMatchObject({ type: 'error', error: { code: 'SECURITY' } });
     ws.close();
     await close();
   });
@@ -154,7 +166,7 @@ describe('JobProgressStream', () => {
   it('isolates job events by owner when tokens are configured', async () => {
     const tokens = ['token-one', 'token-two'];
     const { url, queue, close } = await startStream(tokens);
-    const { ws, frames, opened } = connect(`${url}?token=${tokens[0]}`);
+    const { ws, frames, opened } = connect(url, [`bearer.${tokens[0]}`]);
     await opened;
     await new Promise((r) => setTimeout(r, 20));
     const otherJob = queue.enqueue('tok_other', 'work', async () => 'x');
