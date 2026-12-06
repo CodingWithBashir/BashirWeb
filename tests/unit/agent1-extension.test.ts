@@ -439,6 +439,8 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(manifest.permissions).toContain('tabs');
     expect(manifest.permissions).toContain('scripting');
     expect(manifest.permissions).toContain('storage');
+    expect(manifest.optional_host_permissions).toContain('http://*/*');
+    expect(manifest.optional_host_permissions).toContain('https://*/*');
   });
 
   it('has all required extension files', async () => {
@@ -457,9 +459,22 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(bg).toContain('authToken');
     expect(bg).toContain('getAuthHeaders');
     expect(bg).toContain('poll');
+    expect(bg).toContain('getReasoningTabId');
+    expect(bg).toContain('selectReasoningTab');
+    expect(bg).not.toContain('await getFirstAiTabId()');
     // getAuthQuery must NOT exist — tokens are not passed in URLs
     expect(bg).not.toContain('getAuthQuery');
     expect(bg).not.toContain('?token=');
+  });
+
+  it('popup exposes AI-tab selection and optional website permissions', async () => {
+    const { readFileSync } = await import('node:fs');
+    const popup = readFileSync(new URL('../../packages/chrome-extension/popup.js', import.meta.url), 'utf-8');
+    const html = readFileSync(new URL('../../packages/chrome-extension/popup.html', import.meta.url), 'utf-8');
+    expect(popup).toContain('select_reasoning_tab');
+    expect(popup).toContain('chrome.permissions.request');
+    expect(html).toContain('grant-sites-btn');
+    expect(html).toContain('reasoning-tab');
   });
 
   it('content.js includes CAPTCHA detection', async () => {
@@ -483,5 +498,8 @@ describe('Agent 1 Chrome Extension manifest', () => {
     expect(term).toContain('extension/poll');
     expect(term).toContain('extension/respond');
     expect(term).toContain('extension/event');
+    expect(term).toContain('BashirWeb>');
+    expect(term).toContain('copyTokenToClipboard');
+    expect(term).toContain('createAuthToken');
   });
 });
