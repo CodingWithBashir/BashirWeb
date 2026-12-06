@@ -165,30 +165,50 @@
 
   // ── CAPTCHA detection patterns ──────────────────────────────────────────
 
+  // CAPTCHA detection must inspect challenge UI, not all page text.
+  // AI chat history may legitimately discuss CAPTCHAs and must not block tasks.
   const CAPTCHA_PATTERNS = [
-    /cloudflare/i,
-    /cf-browser-verification/i,
-    /challenge-platform/i,
-    /cf-challenge/i,
-    /just a moment/i,
-    /checking your browser/i,
-    /ddos protection by/i,
-    /attention required/i,
-    /captcha/i,
-    /g-recaptcha/i,
-    /hcaptcha/i,
-    /turnstile/i,
-    /verify you are human/i,
-    /verifying you are human/i,
-    /please wait while we verify/i,
-    /px-captcha/i,
-    /perimeterx/i,
+    /^just a moment/i,
+    /^attention required/i,
+    /^checking your browser/i,
+    /^security verification/i,
+    /^verify you are human/i,
   ];
+
+  const CAPTCHA_SELECTORS = [
+    'iframe[src*="captcha" i]',
+    'iframe[src*="challenge" i]',
+    '[id*="captcha" i]',
+    '[class*="captcha" i]',
+    '[data-sitekey]',
+    '.cf-turnstile',
+    '#challenge-form',
+    'input[name*="captcha" i]',
+    'textarea[name*="g-recaptcha-response" i]',
+    'textarea[name*="h-captcha-response" i]',
+  ];
+
+  function isVisibleElement(element) {
+    const style = window.getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' &&
+      rect.width > 0 && rect.height > 0;
+  }
 
   function detectCaptcha() {
     if (!document.body) return false;
-    const bodyText = (document.body.innerText || document.body.textContent || '').toLowerCase();
-    return CAPTCHA_PATTERNS.some((p) => p.test(bodyText));
+
+    if (window.location.pathname.includes('/cdn-cgi/challenge-platform/')) return true;
+
+    for (const selector of CAPTCHA_SELECTORS) {
+      const elements = document.querySelectorAll(selector);
+      for (const element of elements) {
+        if (isVisibleElement(element)) return true;
+      }
+    }
+
+    const title = (document.title || '').trim();
+    return CAPTCHA_PATTERNS.some((pattern) => pattern.test(title));
   }
 
   // ── DOM helpers ─────────────────────────────────────────────────────────
@@ -226,12 +246,8 @@
       return { ready: false, reason: `Document state: ${document.readyState}` };
     }
 
-    // Check for login redirects or error pages
-    const bodyText = (document.body.innerText || '').toLowerCase();
-    if (bodyText.includes('sign in to continue') || bodyText.includes('please log in') ||
-        bodyText.includes('authentication required') || bodyText.includes('login required')) {
-      return { ready: false, reason: 'Login required' };
-    }
+    // Login state is determined from actual controls below, not page-wide text.
+    // Existing conversation messages may mention login and must not block the agent.
 
     // Check for CAPTCHA
     if (detectCaptcha()) {
@@ -242,7 +258,11 @@
     if (selectors) {
       const inputEl = findFirst(selectors.input);
       if (!inputEl) {
-        return { ready: false, reason: 'Chat input not found' };
+        const loginControl = document.querySelector('input[type="password"], form[action*="login" i]');
+        return {
+          ready: false,
+          reason: loginControl ? 'Login required' : 'Chat input not found',
+        };
       }
     }
 

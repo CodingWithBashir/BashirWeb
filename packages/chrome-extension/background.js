@@ -58,6 +58,8 @@ let agentUrl = DEFAULT_AGENT_URL;
 let authToken = null;
 let connected = false;
 let pollTimer = null;
+let pollInFlight = false;
+let reasoningTabId = null;
 
 // Track active AI tabs
 let aiTabs = new Map(); // tabId -> { url, title, provider }
@@ -178,23 +180,21 @@ function scheduleReconnect() {
 }
 
 function startPolling() {
-  // Use chrome.alarms for reliable polling — it survives service worker
-  // termination, which setInterval does not. Chrome may kill the SW after
-  // ~30s of inactivity, cancelling any plain timers.
+  // Fast while the worker is awake. A 30-second alarm wakes a suspended MV3 worker.
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollForRequests, POLL_INTERVAL_MS);
   if (chrome.alarms) {
     chrome.alarms.clear('poll', () => {
-      chrome.alarms.create('poll', { periodInMinutes: POLL_INTERVAL_MS / 60000 });
+      chrome.alarms.create('poll', { periodInMinutes: 0.5 });
     });
-  } else {
-    // Fallback to setInterval for older Chrome versions
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(pollForRequests, POLL_INTERVAL_MS);
   }
 }
 
 async function pollForRequests() {
+  if (pollInFlight) return;
+  pollInFlight = true;
   if (!authToken) {
-    // Re-discover
+    pollInFlight = false;
     connectToAgent();
     return;
   }
@@ -217,6 +217,8 @@ async function pollForRequests() {
     }
   } catch {
     setStatus('disconnected', 'Connection lost — reconnecting...');
+  } finally {
+    pollInFlight = false;
   }
 }
 
@@ -251,9 +253,17 @@ async function processRequest(req) {
       case 'execute_action':
         result = await executeAction(data.action, data.args || {}, data.timeout);
         break;
-      case 'get_tabs':
-        result = { ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) };
+      case 'get_tabs': {
+        const selectedId = await getReasoningTabId(false);
+        result = {
+          ok: true,
+          selectedTabId: selectedId == null ? null : String(selectedId),
+          tabs: [...aiTabs.entries()].map(([tabId, info]) => ({
+            tabId: String(tabId), ...info, selected: tabId === selectedId,
+          })),
+        };
         break;
+      }
       default:
         result = { ok: false, error: `Unknown request type: ${type}` };
     }
@@ -319,44 +329,68 @@ async function detectAiTabs() {
 
 // ── Prompt submission ────────────────────────────────────────────────────
 
-async function submitPrompt(text, timeout) {
-  const targetTabId = await getFirstAiTabId();
-  if (targetTabId == null) {
-    throw new Error('No AI chat tab found. Open ChatGPT, DeepSeek, Gemini, or Claude.');
+async function getReasoningTabId(allowActiveSelection = true) {
+  if (reasoningTabId == null && chrome.storage.session) {
+    const stored = await chrome.storage.session.get('reasoningTabId');
+    if (stored.reasoningTabId != null) reasoningTabId = Number(stored.reasoningTabId);
   }
 
-  // Ensure content script is injected
-  await injectContentScript(targetTabId);
-
-  // Wait for page to be ready
-  await waitForPageReady(targetTabId);
-
-  // Check for CAPTCHA before submitting
-  const captchaCheck = await chrome.tabs.sendMessage(targetTabId, { type: 'check_captcha' }).catch(() => null);
-  if (captchaCheck && captchaCheck.captchaDetected) {
-    await sendEvent({ type: 'captcha_detected', tabId: String(targetTabId) });
-    // Wait for the user to resolve the CAPTCHA
-    await waitForCaptchaResolved(targetTabId);
-    await sendEvent({ type: 'captcha_resolved', tabId: String(targetTabId) });
-    // Re-check after resolution
-    const recheck = await chrome.tabs.sendMessage(targetTabId, { type: 'check_captcha' }).catch(() => null);
-    if (recheck && recheck.captchaDetected) {
-      throw new Error('CAPTCHA still present after manual resolution attempt');
+  if (reasoningTabId != null) {
+    try {
+      const tab = await chrome.tabs.get(reasoningTabId);
+      if (detectProvider(tab.url)) return reasoningTabId;
+    } catch {
+      // The selected tab may have been closed.
     }
+    reasoningTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('reasoningTabId');
   }
 
-  // Submit the prompt
-  const result = await chrome.tabs.sendMessage(targetTabId, {
-    type: 'submit_prompt',
-    text,
-  });
+  if (!allowActiveSelection) return null;
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!activeTab?.id || !detectProvider(activeTab.url)) return null;
 
-  if (!result || !result.ok) {
-    throw new Error(result?.error || 'Failed to submit prompt to chat tab');
+  reasoningTabId = activeTab.id;
+  if (chrome.storage.session) await chrome.storage.session.set({ reasoningTabId });
+  return reasoningTabId;
+}
+
+async function selectReasoningTab(tabId) {
+  const id = Number(tabId);
+  const tab = await chrome.tabs.get(id);
+  const provider = detectProvider(tab.url);
+  if (!provider) throw new Error('Select an open ChatGPT, DeepSeek, Gemini or Claude tab.');
+
+  reasoningTabId = id;
+  if (chrome.storage.session) await chrome.storage.session.set({ reasoningTabId });
+  await chrome.tabs.update(id, { active: true });
+  return { ok: true, tabId: String(id), provider, title: tab.title || '' };
+}
+
+// ── Prompt submission ────────────────────────────────────────────────────
+
+async function submitPrompt(text, timeout) {
+  const selectedTabId = await getReasoningTabId(true);
+  if (selectedTabId == null) {
+    throw new Error('No reasoning AI tab selected. Open ChatGPT/DeepSeek/Gemini/Claude, activate its tab, or select it in the extension popup.');
   }
 
-  // Poll for the response
-  return pollForResponse(targetTabId, timeout || RESPONSE_TIMEOUT_MS);
+  await injectContentScript(selectedTabId);
+  const ready = await waitForPageReady(selectedTabId, 30_000);
+  if (!ready) {
+    throw new Error('Selected AI page is not ready. Check sign-in status and chat input availability.');
+  }
+
+  const captchaCheck = await chrome.tabs.sendMessage(selectedTabId, { type: 'check_captcha' }).catch(() => null);
+  if (captchaCheck?.captchaDetected) {
+    await sendEvent({ type: 'captcha_detected', tabId: String(selectedTabId) });
+    await waitForCaptchaResolved(selectedTabId);
+    await sendEvent({ type: 'captcha_resolved', tabId: String(selectedTabId) });
+  }
+
+  const result = await chrome.tabs.sendMessage(selectedTabId, { type: 'submit_prompt', text });
+  if (!result?.ok) throw new Error(result?.error || 'Failed to submit prompt to selected AI tab');
+  return pollForResponse(selectedTabId, timeout || RESPONSE_TIMEOUT_MS);
 }
 
 async function pollForResponse(tabId, timeout) {
@@ -413,70 +447,80 @@ async function pollForResponse(tabId, timeout) {
   throw new Error(`Timed out waiting for AI response after ${timeout}ms`);
 }
 
-async function getFirstAiTabId() {
-  if (aiTabs.size === 0) return null;
-  return Number([...aiTabs.keys()][0]);
-}
-
 // ── Action execution ─────────────────────────────────────────────────────
 
 async function injectContentScript(tabId) {
   try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ['content.js'],
-    });
-  } catch {
-    // Content script may already be injected
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+  } catch (error) {
+    throw new Error(`Cannot access this website tab. Grant website access in the BashirWeb popup, then retry. ${error.message}`);
   }
 }
 
-async function executeAction(action, args, _timeout) {
-  // Use the explicitly provided tabId, or fall back to the current browsing
-  // tab (set by navigate). Only fall back to the AI tab for actions that
-  // need it (wait_for_ready on the AI page).
-  let tabId;
-  if (args.tabId) {
-    tabId = Number(args.tabId);
-  } else if (targetTabId != null) {
-    tabId = targetTabId;
-  } else {
-    tabId = await getFirstAiTabId();
+async function getTargetTabId() {
+  if (targetTabId == null && chrome.storage.session) {
+    const stored = await chrome.storage.session.get('targetTabId');
+    if (stored.targetTabId != null) targetTabId = Number(stored.targetTabId);
   }
+  if (targetTabId == null) return null;
+  try {
+    await chrome.tabs.get(targetTabId);
+    return targetTabId;
+  } catch {
+    targetTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('targetTabId');
+    return null;
+  }
+}
+
+async function waitForTabComplete(tabId, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    let tab;
+    try { tab = await chrome.tabs.get(tabId); }
+    catch { throw new Error('Target browser tab was closed during navigation.'); }
+    if (tab.status === 'complete') return true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return false;
+}
+
+async function executeAction(action, args, _timeout) {
+  // The AI website is never used as a target website.
+  if (action === 'navigate') {
+    let parsed;
+    try { parsed = new URL(String(args.url || '')); }
+    catch { throw new Error('navigate requires a valid absolute URL'); }
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      throw new Error('Only HTTP and HTTPS navigation is supported.');
+    }
+
+    const tab = await chrome.tabs.create({ url: parsed.href, active: false });
+    targetTabId = tab.id;
+    if (chrome.storage.session) await chrome.storage.session.set({ targetTabId });
+    const loaded = await waitForTabComplete(tab.id, args.timeout || 30_000);
+    if (!loaded) return { ok: true, url: parsed.href, tabId: String(tab.id), navigated: true, ready: false };
+
+    await injectContentScript(tab.id);
+    const ready = await waitForPageReady(tab.id, args.timeout || 15_000);
+    return { ok: true, url: parsed.href, tabId: String(tab.id), navigated: true, ready };
+  }
+
+  const tabId = args.tabId != null ? Number(args.tabId) : await getTargetTabId();
   if (tabId == null) {
-    throw new Error('No target tab for action execution');
+    throw new Error('No target website tab exists. The AI must navigate to a website before inspecting or interacting with it.');
   }
 
   await injectContentScript(tabId);
-
-  // Navigation: open a NEW tab for the target URL instead of navigating the AI tab.
-  // This keeps the AI chat tab alive so the conversation is not lost.
-  if (action === 'navigate') {
-    const newTab = await chrome.tabs.create({ url: args.url, active: false });
-    const ready = await waitForPageReady(newTab.id, args.timeout || 15000);
-    targetTabId = newTab.id; // Track this as the current browsing tab
-    return { ok: true, url: args.url, tabId: String(newTab.id), navigated: true, ready };
-  }
-
   if (action === 'wait_for_ready') {
-    const ready = await waitForPageReady(tabId, args.timeout || 15000);
+    const ready = await waitForPageReady(tabId, args.timeout || 15_000);
     return { ok: true, ready };
   }
 
-  const result = await chrome.tabs.sendMessage(tabId, {
-    type: 'execute_action',
-    action,
-    args,
-  });
-
-  if (!result || !result.ok) {
-    throw new Error(result?.error || `Action ${action} failed`);
-  }
-
-  // Content script returns flat objects like { ok: true, url, title, text }
-  // Strip the ok flag and return the actual data
+  const result = await chrome.tabs.sendMessage(tabId, { type: 'execute_action', action, args });
+  if (!result?.ok) throw new Error(result?.error || `Action ${action} failed`);
   const { ok: _ok, ...data } = result;
-  return data;
+  return { ok: true, ...data };
 }
 
 async function waitForPageReady(tabId, timeout) {
@@ -536,9 +580,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'rescan_tabs') {
-    detectAiTabs().then(() => {
-      sendResponse({ ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) });
+    detectAiTabs().then(async () => {
+      const selectedId = await getReasoningTabId(false);
+      sendResponse({
+        ok: true,
+        selectedTabId: selectedId == null ? null : String(selectedId),
+        tabs: [...aiTabs.entries()].map(([tabId, info]) => ({
+          tabId: String(tabId), ...info, selected: tabId === selectedId,
+        })),
+      });
     });
+    return true;
+  }
+  if (msg.type === 'select_reasoning_tab') {
+    selectReasoningTab(msg.tabId)
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
   if (msg.type === 'get_status') {
@@ -568,15 +625,21 @@ chrome.runtime.onStartup.addListener(() => {
 
 // Detect tab changes
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, _tab) => {
-  if (changeInfo.url || changeInfo.status === 'complete') {
-    await detectAiTabs();
+  if (tabId === reasoningTabId && changeInfo.url && !detectProvider(changeInfo.url)) {
+    reasoningTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('reasoningTabId');
   }
+  if (changeInfo.url || changeInfo.status === 'complete') await detectAiTabs();
 });
 
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
-  // Clear the target tab if the browsing tab was closed
   if (targetTabId === closedTabId) {
     targetTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('targetTabId');
+  }
+  if (reasoningTabId === closedTabId) {
+    reasoningTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('reasoningTabId');
   }
   await detectAiTabs();
 });

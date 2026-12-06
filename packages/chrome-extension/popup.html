@@ -25,8 +25,12 @@
     </section>
 
     <section class="section">
-      <label for="auth-token">Auth Token (from Agent 1 terminal)</label>
-      <input type="password" id="auth-token" placeholder="Paste token from terminal" />
+      <label for="auth-token">10-character Agent 1 token</label>
+      <input type="password" id="auth-token" placeholder="Paste copied token from terminal" autocomplete="off" />
+    </section>
+    <section class="section">
+      <button id="grant-sites-btn" class="btn btn-secondary">Allow website access</button>
+      <p class="empty-state">Required so Agent 1 can inspect and interact with websites you ask it to open.</p>
     </section>
 
     <section class="section">
@@ -40,6 +44,10 @@
           <span id="tab-count" class="info-value">0</span>
         </div>
         <div class="info-row">
+          <span class="info-label">Reasoning tab:</span>
+          <span id="reasoning-tab" class="info-value">Not selected</span>
+        </div>
+        <div class="info-row">
           <span class="info-label">URL:</span>
           <span id="url-text" class="info-value">—</span>
         </div>
@@ -47,8 +55,9 @@
     </section>
 
     <section class="section">
+      <label>Choose the AI tab Agent 1 should use</label>
       <div class="tabs-list" id="tabs-list">
-        <p class="empty-state">No AI chat tabs detected.</p>
+        <p class="empty-state">Open ChatGPT, DeepSeek, Gemini or Claude first.</p>
       </div>
     </section>
 

@@ -24,7 +24,9 @@
 
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, randomInt } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
@@ -40,8 +42,8 @@ let host = '127.0.0.1';
 let fullAccess = false;
 let noSandbox = true;
 let maxSteps = 30;
-let stepTimeoutMs = 60_000;
-let responseTimeoutMs = 120_000;
+let stepTimeoutMs = 180_000;
+let responseTimeoutMs = 180_000;
 
 for (let i = 0; i < args.length; i++) {
   switch (args[i]) {
@@ -73,7 +75,7 @@ for (let i = 0; i < args.length; i++) {
     case '-h':
       console.log(`BashirWeb Agent 1 Terminal — Chrome Extension Bridge
 
-Usage: node agent1-terminal.mjs [options] "<task description>"
+Usage: node agent1-terminal.mjs [options]
 
 Options:
   --port <n>             Local service port (default: 8765)
@@ -83,13 +85,13 @@ Options:
   --no-sandbox           Launch Chrome with --no-sandbox (default: true)
   --sandbox              Launch Chrome with sandbox (overrides --no-sandbox)
   --max-steps <n>        Maximum reasoning steps (default: 30)
-  --step-timeout <ms>    Per-step timeout (default: 60000)
-  --response-timeout <ms> AI response timeout (default: 120000)
+  --step-timeout <ms>    Per-step timeout (default: 180000)
+  --response-timeout <ms> AI response timeout (default: 180000)
   -h, --help             Show this help
 
 The Chrome extension must be loaded from packages/chrome-extension/ and
-connected to this service. The extension detects AI chat tabs and relays
-prompts/responses between Agent 1 and the chat website.`);
+connected to this service. Open your preferred AI website in Chrome and select
+its tab in the extension. Then enter tasks at the BashirWeb> prompt.`);
       process.exit(0);
       break;
     default:
@@ -99,17 +101,29 @@ prompts/responses between Agent 1 and the chat website.`);
   }
 }
 
-if (!goal) {
-  console.error('Error: No task description provided.');
-  console.error('Usage: node agent1-terminal.mjs "Your task description"');
-  process.exit(1);
-}
-
 // ── Authentication ────────────────────────────────────────────────────────
-
-// Generate a cryptographically secure random token. Never logged.
-const AUTH_TOKEN = process.env.BASHIRWEB_TOKEN || randomBytes(32).toString('hex');
+const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*+-_';
+function createAuthToken(length = 10) {
+  return Array.from({ length }, () => TOKEN_ALPHABET[randomInt(TOKEN_ALPHABET.length)]).join('');
+}
+const AUTH_TOKEN = process.env.BASHIRWEB_TOKEN || createAuthToken();
+if (AUTH_TOKEN.length !== 10) throw new Error('BASHIRWEB_TOKEN must contain exactly 10 characters.');
 const TOKEN_HASH = createHash('sha256').update(AUTH_TOKEN).digest('hex');
+
+function copyTokenToClipboard(token) {
+  const commands = process.platform === 'darwin' ? [['pbcopy', []]]
+    : process.platform === 'win32' ? [['clip', []]]
+    : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]];
+  for (const [command, args] of commands) {
+    try {
+      const result = spawnSync(command, args, { input: token, encoding: 'utf8', stdio: ['pipe', 'ignore', 'ignore'], timeout: 3000 });
+      if (!result.error && result.status === 0) return command;
+    } catch {
+      // Continue to the next clipboard utility if this one is unavailable.
+    }
+  }
+  return null;
+}
 
 /**
  * Authenticates a request. Checks the Authorization: Bearer header only.
@@ -418,39 +432,16 @@ const server = createServer(async (req, res) => {
  * browser action, and each observation feeds back into the conversation.
  */
 
-// Conversation history maintained across turns
-const conversationHistory = [];
-
 /**
- * Sends a message to the AI and returns the structured response.
- * Preserves conversation context across turns.
+ * The selected AI website owns conversation history. Do not append a
+ * duplicate local transcript to every prompt.
  */
 async function askAi(message, stepNumber) {
-  // Build the full prompt with conversation context
-  const conversationContext = conversationHistory.length > 0
-    ? `\n\nConversation so far:\n${conversationHistory.map((h, i) => `${i + 1}. ${h}`).join('\n')}`
-    : '';
-
-  const prompt = `${message}${conversationContext}`;
-
-  console.log(`\n→ [Step ${stepNumber}] Sending to AI (${prompt.length} chars, ${conversationHistory.length} prior turns)...`);
-
-  const result = await sendToExtension('submit_prompt', {
-    text: prompt,
-    timeout: responseTimeoutMs,
-  }, responseTimeoutMs);
-
+  console.log(`\n→ [Step ${stepNumber}] Sending message to selected AI (${message.length} chars)...`);
+  const result = await sendToExtension('submit_prompt', { text: message, timeout: responseTimeoutMs }, responseTimeoutMs);
   const responseText = result?.text || '';
-  if (!responseText || responseText.trim().length === 0) {
-    throw new Error('AI returned an empty response');
-  }
-
+  if (!responseText.trim()) throw new Error('AI returned an empty response');
   console.log(`← AI response received (${responseText.length} chars)`);
-
-  // Record the conversation turn
-  conversationHistory.push(`User: ${message.slice(0, 200)}`);
-  conversationHistory.push(`AI: ${responseText.slice(0, 500)}`);
-
   return responseText;
 }
 
@@ -531,15 +522,10 @@ async function executeBrowserAction(decision, _stepNumber) {
         args: { url: decision.url },
       });
       if (result?.ok) {
-        // Wait for page to be ready, then inspect
-        await sendToExtension('execute_action', {
-          action: 'wait_for_ready',
-          args: { timeout: 15000 },
-        });
-        const pageInfo = await sendToExtension('execute_action', {
-          action: 'get_page_info',
-          args: {},
-        });
+        if (result.ready === false) {
+          return `Navigation to ${decision.url} opened a tab, but the page executor is not ready. Check website permission or loading state.`;
+        }
+        const pageInfo = await sendToExtension('execute_action', { action: 'get_page_info', args: {} });
         const observation = `Navigation to ${decision.url} complete. Page title: "${pageInfo?.title || 'unknown'}". URL: ${pageInfo?.url || 'unknown'}.`;
         console.log(`  ✓ ${observation}`);
         return observation;
@@ -623,7 +609,9 @@ async function executeBrowserAction(decision, _stepNumber) {
 /**
  * Runs the complete Agent 1 multi-turn reasoning loop.
  */
-async function runAgentLoop() {
+async function runAgentLoop(task) {
+  goal = task;
+  lastObservation = '';
   console.log(`\n╔═══════════════════════════════════════════════════════════════╗`);
   console.log(`║  BashirWeb Agent 1 — Chrome Extension Bridge                  ║`);
   console.log(`╠═══════════════════════════════════════════════════════════════╣`);
@@ -631,37 +619,10 @@ async function runAgentLoop() {
   console.log(`║  Port: ${port}  Full Access: ${fullAccess ? 'YES' : 'NO'}  No-Sandbox: ${noSandbox ? 'YES' : 'NO'}${' '.repeat(Math.max(0, 16 - String(noSandbox ? 'YES' : 'NO').length))}║`);
   console.log(`╚═══════════════════════════════════════════════════════════════╝\n`);
 
-  // Wait for the extension to connect
-  console.log('Waiting for Chrome extension to connect...');
-  console.log(`  Load the extension from: ${join(REPO_ROOT, 'packages/chrome-extension')}`);
-  console.log(`  Open chrome://extensions, enable Developer mode, click "Load unpacked"\n`);
-
-  for (let i = 0; i < 60; i++) {
-    if (extensionConnected) break;
-    await new Promise((r) => setTimeout(r, 500));
-    if (i % 10 === 9) console.log(`  Waiting... (${(i + 1) * 0.5}s)`);
-  }
-
   if (!extensionConnected) {
-    console.error('\n❌ Chrome extension did not connect within 30 seconds.');
-    console.error('  Make sure the extension is loaded and configured with the correct URL.');
-    console.error('  The extension must be connected to the Agent 1 service before starting a task.');
-    process.exit(1);
+    console.error('Extension disconnected. Reconnect it in the extension popup before continuing.');
+    return { status: 'disconnected', steps: 0 };
   }
-
-  console.log('✓ Chrome extension connected.\n');
-
-  // Verify an AI chat tab is available
-  console.log('Checking for AI chat tabs...');
-  const tabsResult = await sendToExtension('get_tabs', {}, 10_000);
-  const tabs = tabsResult?.tabs || [];
-  if (tabs.length === 0) {
-    console.error('\n❌ No AI chat tabs detected.');
-    console.error('  Open ChatGPT (chatgpt.com), DeepSeek (chat.deepseek.com), Gemini (gemini.google.com),');
-    console.error('  or Claude (claude.ai) in your Chrome browser, then restart Agent 1.');
-    process.exit(1);
-  }
-  console.log(`✓ Found ${tabs.length} AI chat tab(s): ${tabs.map((t) => t.provider).join(', ')}\n`);
 
   // ── Multi-turn reasoning loop ─────────────────────────────────────────
 
@@ -681,18 +642,13 @@ async function runAgentLoop() {
       }
 
       // Ask the AI for the next action — with per-step timeout
-      const systemPrompt = buildSystemPrompt(step, maxSteps);
       const userMessage = step === 1
-        ? `Task: ${goal}\n\nWhat is your first action? Return the JSON decision.`
-        : `Continue working on the task. Here is the observation from the last action:\n\n${lastObservation}\n\nWhat is your next action? Return the JSON decision. If the task is complete, return {"action":"done","summary":"<final answer>","verified":true}.`;
-
-      const stepPromise = (async () => {
-        const aiResponse = await askAi(`${systemPrompt}\n\n${userMessage}`, step);
-        return parseAiDecision(aiResponse);
-      })();
-
+        ? `${buildSystemPrompt(step, maxSteps)}\n\nNEW TASK: ${goal}\nPlan the task, then return only your first JSON action.`
+        : `The last browser action produced this observation:\n\n${lastObservation}\n\nAnalyse it and decide the next action. Return only one JSON action. If complete, return {"action":"done","summary":"<final answer>","verified":true}.`;
+      const stepPromise = askAi(userMessage, step).then(parseAiDecision);
+      let timeoutHandle;
       const stepTimeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error(`Step ${step} timed out after ${stepTimeoutMs}ms`)), stepTimeoutMs);
+        timeoutHandle = setTimeout(() => reject(new Error(`Step ${step} timed out after ${stepTimeoutMs}ms`)), stepTimeoutMs);
       });
 
       let decision;
@@ -702,6 +658,8 @@ async function runAgentLoop() {
         console.error(`\n❌ ${stepErr.message}`);
         needsHelp = stepErr.message;
         break;
+      } finally {
+        clearTimeout(timeoutHandle);
       }
 
       console.log(`  [Step ${step}] AI decision: ${decision.action}`);
@@ -730,9 +688,15 @@ async function runAgentLoop() {
         break;
       }
 
-      // Execute the browser action through the extension
+      // Execute the AI-selected browser action. Failures are observations too:
+      // send them back to the AI so it can analyse and choose the next step.
       console.log(`  [Step ${step}] Executing: ${decision.action}`);
-      lastObservation = await executeBrowserAction(decision, step);
+      try {
+        lastObservation = await executeBrowserAction(decision, step);
+      } catch (actionError) {
+        lastObservation = `Browser action "${decision.action}" failed: ${actionError.message}. No successful action is being reported. Analyse this failure and decide what to do next.`;
+        console.error(`  ✗ ${lastObservation}`);
+      }
 
       // Check if the observation indicates a CAPTCHA
       if (lastObservation.includes('captcha') || lastObservation.includes('challenge') || lastObservation.includes('cloudflare')) {
@@ -819,37 +783,59 @@ Step ${step} of ${maxSteps} maximum.`;
 // ── Start ─────────────────────────────────────────────────────────────────
 
 server.listen(port, host, async () => {
-  // Never log the actual token — only a prefix for identification
-  console.log(`\n🟢 Agent 1 service running at http://${host}:${port}`);
-  console.log(`   Auth token: ${AUTH_TOKEN}`);
-  console.log(`   (Copy this token into the extension popup to authenticate)`);
-  console.log(`   Full access: ${fullAccess}`);
-  console.log(`   No-sandbox: ${noSandbox}\n`);
+  console.log(`\n🟢 BashirWeb Agent 1 service running at http://${host}:${port}`);
+  console.log(`   Authentication token: ${AUTH_TOKEN}`);
+  const copiedWith = copyTokenToClipboard(AUTH_TOKEN);
+  if (copiedWith) console.log(`   ✓ Token copied to clipboard using ${copiedWith}.`);
+  else console.log('   ⚠ Clipboard utility unavailable. Copy the token above manually (wl-copy, xclip or xsel can enable auto-copy).');
+  console.log(`   Extension directory: ${join(REPO_ROOT, 'packages/chrome-extension')}`);
+  console.log('   Paste the token into the extension popup and press Connect.\n');
 
-  // Extension health check interval
-  setInterval(() => {
-    if (extensionConnected && Date.now() - extensionLastSeen > 15_000) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const heartbeat = setInterval(() => {
+    if (extensionConnected && Date.now() - extensionLastSeen > 75_000) {
       extensionConnected = false;
-      console.log('⚠️  Extension connection lost — waiting for reconnect...');
+      console.log('\n⚠️  Extension connection lost — reconnect in the popup.');
     }
   }, 5_000);
 
-  // Run the agent loop
   try {
-    await runAgentLoop();
-  } catch (error) {
-    console.error(`\nFatal error: ${error.message}`);
-    process.exitCode = 1;
-  }
+    console.log('Waiting for extension authentication...');
+    while (!extensionConnected) await new Promise((resolve) => setTimeout(resolve, 250));
 
-  // Keep the server running briefly for the extension to fetch final state
-  setTimeout(() => {
-    console.log('\nAgent 1 service shutting down.');
-    cleanupAllRequests('Service shutting down');
+    console.log('\n✓ Extension authenticated and connected.');
+    console.log('Open an AI website in Chrome, activate its tab or select it in the extension popup.');
+    console.log('Enter tasks below. Type "help" for commands or "exit" to stop.\n');
+
+    if (goal.trim()) await runAgentLoop(goal.trim());
+
+    while (true) {
+      let task;
+      try { task = (await rl.question('BashirWeb> ')).trim(); } catch { break; }
+      if (!task) continue;
+      if (['exit', 'quit'].includes(task.toLowerCase())) break;
+      if (task.toLowerCase() === 'help') {
+        console.log('Enter a browser task. Commands: help, exit, quit.\n');
+        continue;
+      }
+      if (!extensionConnected) {
+        console.log('Extension is disconnected. Reconnect it before submitting a task.\n');
+        continue;
+      }
+      try { await runAgentLoop(task); }
+      catch (error) { console.error(`\nTask failed: ${error.message}`); }
+      console.log('');
+    }
+  } catch (error) {
+    console.error(`\nFatal Agent 1 error: ${error.message}`);
+    process.exitCode = 1;
+  } finally {
+    clearInterval(heartbeat);
+    rl.close();
+    cleanupAllRequests('Agent 1 shutting down');
     server.close();
-    // Exit with the correct code — do not override a failure exitCode
-    process.exit(process.exitCode || 0);
-  }, 5_000);
+    console.log('\nBashirWeb Agent 1 stopped.');
+  }
 });
 
 // Handle graceful shutdown
