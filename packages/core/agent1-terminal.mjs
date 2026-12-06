@@ -117,7 +117,7 @@ async function main() {
     } catch (error) {
       console.error('❌ Could not load the Agent 1 Terminal module.');
       console.error('   Build the package first: pnpm build');
-      console.error(`   Error: ${(error as Error).message}`);
+      console.error(`   Error: ${error.message}`);
       process.exit(1);
     }
   }

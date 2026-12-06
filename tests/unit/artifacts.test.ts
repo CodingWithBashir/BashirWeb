@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -54,6 +54,9 @@ function manager(artifacts: Record<string, number> = {}, extra: Record<string, u
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'bw-art-'));
+  // On macOS, tmpdir() returns /var/folders/... but the real path is
+  // /private/var/... Resolve to the real path so path comparisons are stable.
+  root = realpathSync(root);
   dataDir = join(root, 'data');
   mkdirSync(dataDir);
 });
@@ -108,7 +111,11 @@ describe('ArtifactManager', () => {
     mkdirSync(join(dataDir, 'screenshots', 'dir'));
     expect(() => m.delete('screenshots/dir')).toThrow(ValidationError);
     expect(m.get('screenshots/missing.png')).toBeNull();
-    expect(existsSync('/etc/hostname')).toBe(true);
+    // Cross-platform: /etc/hostname exists on Unix but not Windows.
+    // Use a path that exists on all platforms to verify the method returns true.
+    const platformFile = process.platform === 'win32' ? join(root, 'exists.txt') : '/etc/hostname';
+    if (process.platform === 'win32') writeFileSync(platformFile, 'x');
+    expect(existsSync(platformFile)).toBe(true);
   });
 
   it('prunes by age, then by quota oldest first, keeping files younger than a minute', async () => {

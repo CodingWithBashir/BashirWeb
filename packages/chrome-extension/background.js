@@ -320,12 +320,6 @@ async function detectAiTabs() {
 
   aiTabs = currentAiTabs;
 
-  // Auto-select: if no tab is selected and there's exactly one AI tab,
-  // use it automatically so the user doesn't have to click "Use".
-  if (activeAiTabId == null && currentAiTabs.size === 1) {
-    activeAiTabId = Number([...currentAiTabs.keys()][0]);
-    chrome.storage.local.set({ selectedAiTabId: String(activeAiTabId) });
-  }
 }
 
 // ── Prompt submission ────────────────────────────────────────────────────
@@ -565,16 +559,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const tabId = Number(msg.tabId);
       if (aiTabs.has(tabId)) {
         activeAiTabId = tabId;
-        // Persist the selection so it survives service worker restarts
-        chrome.storage.local.set({ selectedAiTabId: String(tabId) });
-        sendResponse({ ok: true, activeAiTabId: String(tabId) });
+        // Persist the selection atomically — await completion before confirming
+        // so the selection survives service worker restarts without a race.
+        chrome.storage.local.set({ selectedAiTabId: String(tabId) }, () => {
+          sendResponse({ ok: true, activeAiTabId: String(tabId) });
+        });
       } else {
         sendResponse({ ok: false, error: 'Tab not found among detected AI tabs' });
       }
     } else {
       activeAiTabId = null;
-      chrome.storage.local.set({ selectedAiTabId: null });
-      sendResponse({ ok: true, activeAiTabId: null });
+      chrome.storage.local.set({ selectedAiTabId: null }, () => {
+        sendResponse({ ok: true, activeAiTabId: null });
+      });
     }
     return true;
   }

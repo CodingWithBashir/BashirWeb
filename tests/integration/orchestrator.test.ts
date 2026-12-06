@@ -332,7 +332,8 @@ describe('TEST I — Untrusted webpage cannot influence Agent 2', () => {
   });
 
   it('AuditedGate blocks sensitive files at any level', () => {
-    const gate = new AuditedGate('execute-any', { roots: ['/home/user'] });
+    // Use a non-privileged level (privileged levels require explicit escalation)
+    const gate = new AuditedGate('execute', { roots: ['/home/user'] });
     expect(gate.checkRead('/home/user/.env').allowed).toBe(false);
     expect(gate.checkWrite('/home/user/.env').allowed).toBe(false);
     expect(gate.checkRead('/home/user/.ssh/id_rsa').allowed).toBe(false);

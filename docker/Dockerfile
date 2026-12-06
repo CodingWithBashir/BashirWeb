@@ -24,6 +24,8 @@ COPY packages/search/package.json packages/search/
 COPY packages/workflow/package.json packages/workflow/
 COPY packages/agent/package.json packages/agent/
 COPY packages/server/package.json packages/server/
+COPY packages/computer/package.json packages/computer/
+COPY packages/testing/package.json packages/testing/
 COPY packages/bashirweb/package.json packages/bashirweb/
 COPY apps/dashboard/package.json apps/dashboard/
 RUN pnpm install --frozen-lockfile --ignore-scripts
