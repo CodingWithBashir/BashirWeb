@@ -324,6 +324,7 @@ async function detectAiTabs() {
   // use it automatically so the user doesn't have to click "Use".
   if (activeAiTabId == null && currentAiTabs.size === 1) {
     activeAiTabId = Number([...currentAiTabs.keys()][0]);
+    chrome.storage.local.set({ selectedAiTabId: String(activeAiTabId) });
   }
 }
 
@@ -429,16 +430,17 @@ async function getFirstAiTabId() {
 }
 
 /**
- * Returns the user-selected AI tab ID. Falls back to the first AI tab
- * if no tab has been explicitly selected yet.
+ * Returns the user-selected AI tab ID. Requires an explicit, valid
+ * selection — does NOT fall back to the first detected tab. This ensures
+ * Agent 1 always uses the tab the user intended, never an accidental one.
+ * Returns null if no tab has been explicitly selected or the selection
+ * is no longer valid (tab closed, no longer an AI chat tab).
  */
 async function getActiveAiTabId() {
-  // If the user has selected a tab, use it (verify it still exists)
   if (activeAiTabId != null && aiTabs.has(activeAiTabId)) {
     return activeAiTabId;
   }
-  // Fall back to the first AI tab if none is selected
-  return getFirstAiTabId();
+  return null;
 }
 
 // ── Action execution ─────────────────────────────────────────────────────
@@ -563,12 +565,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const tabId = Number(msg.tabId);
       if (aiTabs.has(tabId)) {
         activeAiTabId = tabId;
+        // Persist the selection so it survives service worker restarts
+        chrome.storage.local.set({ selectedAiTabId: String(tabId) });
         sendResponse({ ok: true, activeAiTabId: String(tabId) });
       } else {
         sendResponse({ ok: false, error: 'Tab not found among detected AI tabs' });
       }
     } else {
       activeAiTabId = null;
+      chrome.storage.local.set({ selectedAiTabId: null });
       sendResponse({ ok: true, activeAiTabId: null });
     }
     return true;
@@ -637,9 +642,21 @@ async function init() {
   const config = await loadConfig();
   agentUrl = config.agentUrl;
   authToken = config.authToken;
+  // Restore the persisted AI tab selection (survives service worker restarts)
+  const persisted = await chrome.storage.local.get(['selectedAiTabId']);
+  if (persisted.selectedAiTabId) {
+    const tabId = Number(persisted.selectedAiTabId);
+    // Only restore if the tab is still a valid AI tab (detected after detectAiTabs runs)
+    activeAiTabId = tabId;
+  }
   setStatus('reconnecting', `Connecting to Agent 1 at ${agentUrl}...`);
   await connectToAgent();
   await detectAiTabs();
+  // After detecting tabs, re-validate the restored selection
+  if (activeAiTabId != null && !aiTabs.has(activeAiTabId)) {
+    activeAiTabId = null;
+    chrome.storage.local.set({ selectedAiTabId: null });
+  }
 }
 
 init();

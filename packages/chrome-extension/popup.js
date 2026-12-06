@@ -129,14 +129,26 @@ async function renderTabs(tabs) {
 
 async function selectTab(tabId) {
   if (!tabId) return;
-  await chrome.storage.local.set({ selectedAiTabId: tabId });
-  // Notify background to update its active AI tab
-  chrome.runtime.sendMessage({ type: 'set_active_ai_tab', tabId }, (response) => {
-    if (!response?.ok) {
-      console.error('Failed to set active AI tab:', response);
-    }
+
+  // Send the message to the background and WAIT for confirmation before
+  // updating the UI. This prevents a race where the popup shows a selection
+  // that the background rejected (e.g. tab not found among detected AI tabs).
+  const confirmed = await new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: 'set_active_ai_tab', tabId }, (response) => {
+      resolve(response?.ok === true);
+    });
   });
-  // Re-render to show the selection
+
+  if (!confirmed) {
+    // Selection was rejected — don't save to storage, don't update UI
+    console.error('Failed to set active AI tab:', tabId);
+    return;
+  }
+
+  // Only save to storage and update the UI after confirmation
+  await chrome.storage.local.set({ selectedAiTabId: tabId });
+
+  // Re-render to show the confirmed selection
   chrome.runtime.sendMessage({ type: 'get_status' }, (response) => {
     if (response?.tabs) renderTabs(response.tabs);
   });
