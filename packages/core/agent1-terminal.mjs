@@ -785,7 +785,7 @@ server.listen(port, host, async () => {
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const heartbeat = setInterval(() => {
-    if (extensionConnected && Date.now() - extensionLastSeen > 15_000) {
+    if (extensionConnected && Date.now() - extensionLastSeen > 75_000) {
       extensionConnected = false;
       console.log('\n⚠️  Extension connection lost — reconnect in the popup.');
     }
