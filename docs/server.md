@@ -87,7 +87,7 @@ Job statuses are `queued`, `running`, `completed`, `failed` and `cancelled`.
 
 Instead of polling `GET /v1/jobs/:id?wait=...`, clients can open a live WebSocket stream at `WS /v1/ws` to receive job lifecycle events as they happen.
 
-- **Authentication.** Browser WebSocket APIs cannot set headers, so the bearer token is passed as a query param: `ws://host:port/v1/ws?token=<token>`. Without tokens (loopback-only servers) no token is required. Invalid or missing tokens are rejected with an `error` frame and the socket is closed (code `4001`).
+- **Authentication.** Browser WebSocket APIs cannot set custom headers, so the bearer token is passed via the `Sec-WebSocket-Protocol` header as a subprotocol: `bearer.<token>`. Tokens are **never** accepted via the `?token=` query parameter (to avoid leaking them in URLs, logs and browser history). Without tokens (loopback-only servers) no token is required. Invalid or missing tokens are rejected with an `error` frame and the socket is closed (code `4001`).
 - **Server frames.** `{ type: 'hello', info }` on connect; `{ type: 'event', event }` for each job event; `{ type: 'pong' }` in reply to a ping; `{ type: 'error', error }` for protocol/validation problems.
 - **Job events.** Each event carries `jobId`, `owner`, `type`, `status`, `progress`, `result`, `error` and `timestamp`. A job emits events when it starts running, on every progress update, and when it finishes.
 - **Owner isolation.** When tokens are configured, each client only receives events for jobs belonging to its own token.
@@ -96,7 +96,9 @@ Instead of polling `GET /v1/jobs/:id?wait=...`, clients can open a live WebSocke
 A minimal client:
 
 ```js
-const ws = new WebSocket(`${wsUrl}/v1/ws?token=${token}`);
+// The browser WebSocket constructor accepts protocols, which sets the
+// Sec-WebSocket-Protocol header. Pass 'bearer.<token>' to authenticate.
+const ws = new WebSocket(`${wsUrl}/v1/ws`, [`bearer.${token}`]);
 ws.onmessage = (msg) => {
   const frame = JSON.parse(msg.data);
   if (frame.type === 'event') console.log(frame.event.status, frame.event.progress);
