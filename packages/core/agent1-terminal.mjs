@@ -118,7 +118,9 @@ function copyTokenToClipboard(token) {
     try {
       const result = spawnSync(command, args, { input: token, encoding: 'utf8', stdio: ['pipe', 'ignore', 'ignore'], timeout: 3000 });
       if (!result.error && result.status === 0) return command;
-    } catch {}
+    } catch {
+      // Continue to the next clipboard utility if this one is unavailable.
+    }
   }
   return null;
 }
