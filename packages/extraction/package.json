@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/extraction",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "HTML parsing and content extraction for BashirWeb: metadata, Open Graph, JSON-LD, main content, Markdown and structured output.",
   "type": "module",
   "license": "MIT",

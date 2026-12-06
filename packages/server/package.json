@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/server",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Hosted runtime for BashirWeb: HTTP API, authentication, rate limiting, browser workers, job queue and session isolation.",
   "type": "module",
   "license": "MIT",

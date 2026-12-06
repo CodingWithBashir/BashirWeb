@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/security",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Security policies for BashirWeb: SSRF protection, egress proxy, path guards, approvals and untrusted-content handling.",
   "type": "module",
   "license": "MIT",

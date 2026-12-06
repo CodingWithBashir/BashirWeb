@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/browser",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Browser automation for BashirWeb: adapter abstraction, Playwright adapter, navigation, network monitoring, smart locators, forms, recovery and visual perception.",
   "type": "module",
   "license": "MIT",

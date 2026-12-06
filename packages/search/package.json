@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Search and crawling for BashirWeb: safe fetcher, robots.txt, sitemaps, crawler, SQLite FTS5 index, search-source adapters and hybrid search.",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/agent",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Agent tool interface, MCP server and optional local AI model adapters for BashirWeb.",
   "type": "module",
   "license": "MIT",
