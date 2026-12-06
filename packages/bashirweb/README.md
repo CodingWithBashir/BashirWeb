@@ -512,6 +512,71 @@ npx bashirweb search "query terms"
 npx bashirweb serve --port 3000
 ```
 
+## Agent 1 with Chrome Extension
+
+Agent 1 can drive your **existing Google Chrome session** — including your logged-in ChatGPT/DeepSeek/Gemini/Claude tabs — through a local Chrome extension. This means no separate browser profile, no second browser instance, and no `launchPersistentContext` against your normal profile.
+
+### How it works
+
+1. **Agent 1 terminal** starts a local service on `localhost:8765`
+2. **Chrome extension** connects to that service from your normal Chrome
+3. The extension detects AI chat tabs and relays prompts/responses
+4. Agent 1 uses ChatGPT (or DeepSeek/Gemini/Claude) as its reasoning engine
+5. BashirWeb remains the execution engine for browser actions
+
+### Install the Chrome extension
+
+1. Open `chrome://extensions` in your Google Chrome browser
+2. Enable **Developer mode** (toggle in the top-right corner)
+3. Click **Load unpacked**
+4. Select the `packages/chrome-extension` directory from the BashirWeb repository
+5. The **BashirWeb Agent 1** extension appears in your toolbar
+
+### Start Agent 1
+
+```bash
+# Basic usage (default: --no-sandbox, port 8765)
+node packages/core/agent1-terminal.mjs "Research the Playwright API and summarize the key concepts"
+
+# Custom port
+node packages/core/agent1-terminal.mjs --port 9000 "Write a test for the login flow"
+
+# Full access mode — no security restrictions (allow all URLs, shell commands, cookie access)
+node packages/core/agent1-terminal.mjs --full-access "Navigate to the admin panel and export user data"
+
+# With sandbox (not recommended)
+node packages/core/agent1-terminal.mjs --sandbox "Your task"
+
+# Limit reasoning steps
+node packages/core/agent1-terminal.mjs --max-steps 20 "Your task"
+```
+
+### Using the extension
+
+1. Start Agent 1 with a task description (see command above)
+2. Open ChatGPT (`chatgpt.com`), DeepSeek (`chat.deepseek.com`), Gemini (`gemini.google.com`), or Claude (`claude.ai`) in your normal Chrome
+3. The extension auto-detects the AI tab and shows it in the popup
+4. Agent 1 sends prompts through the chat website and reads the responses
+5. Agent 1 executes browser actions through BashirWeb and reports results in the terminal
+6. The popup shows connection status, detected AI tabs, and allows reconnection
+
+### Full access mode
+
+With `--full-access`:
+
+- All URLs are allowed (no SSRF/egress restrictions)
+- Shell commands can be executed when needed
+- Authentication cookies and passwords can be accessed when the user grants permission
+- No approval prompts for consequential actions
+- The user has granted full access — the agent operates without security guardrails
+
+### Chrome requirements
+
+- Google Chrome installed at `/opt/google/chrome/google-chrome`
+- Normal Chrome profile at `~/.config/google-chrome`
+- `--no-sandbox` is used by default (as requested)
+- Your normal Chrome profile is **never** modified or launched against
+
 ## Configuration
 
 BashirWeb accepts configuration via a config file (`bashirweb.config.ts`), programmatic options, or environment variables:

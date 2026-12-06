@@ -1,0 +1,163 @@
+/**
+ * BashirWeb Agent 1 Chrome Extension — Popup Script
+ *
+ * Displays connection status, agent URL configuration, and detected AI tabs.
+ */
+
+const DEFAULT_URL = 'http://localhost:8765';
+
+const elements = {
+  statusBadge: document.getElementById('status-badge'),
+  statusText: document.getElementById('status-text'),
+  agentUrl: document.getElementById('agent-url'),
+  connectBtn: document.getElementById('connect-btn'),
+  tabCount: document.getElementById('tab-count'),
+  urlText: document.getElementById('url-text'),
+  tabsList: document.getElementById('tabs-list'),
+  rescanBtn: document.getElementById('rescan-btn'),
+  testBtn: document.getElementById('test-btn'),
+};
+
+// ── Initialize ───────────────────────────────────────────────────────────
+
+async function init() {
+  const data = await chrome.storage.local.get(['agentUrl', 'status', 'connected', 'detail']);
+  elements.agentUrl.value = data.agentUrl || DEFAULT_URL;
+  updateStatusUI(data.status || 'unknown', data.detail || '', data.connected);
+
+  // Request current status from background
+  chrome.runtime.sendMessage({ type: 'get_status' }, (response) => {
+    if (response) {
+      updateStatusUI(response.status, response.detail, response.connected);
+      if (response.tabs) renderTabs(response.tabs);
+    }
+  });
+
+  elements.connectBtn.addEventListener('click', connect);
+  elements.rescanBtn.addEventListener('click', rescanTabs);
+  elements.testBtn.addEventListener('click', testConnection);
+
+  // Listen for status updates from background
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'status_update') {
+      updateStatusUI('connected', `Connected to ${msg.agentUrl}`, msg.connected);
+    }
+    if (msg.type === 'tabs_update') {
+      renderTabs(msg.tabs || []);
+    }
+  });
+}
+
+// ── UI updates ────────────────────────────────────────────────────────────
+
+function updateStatusUI(status, detail, connected) {
+  const badge = elements.statusBadge;
+  badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+  badge.className = `status-badge status-${status}`;
+  elements.statusText.textContent = detail || status;
+  if (connected !== undefined) {
+    elements.urlText.textContent = elements.agentUrl.value;
+  }
+}
+
+function renderTabs(tabs) {
+  elements.tabCount.textContent = String(tabs.length);
+  if (tabs.length === 0) {
+    elements.tabsList.innerHTML = '<p class="empty-state">No AI chat tabs detected. Open ChatGPT, DeepSeek, Gemini, or Claude.</p>';
+    return;
+  }
+  elements.tabsList.innerHTML = tabs.map((t) => `
+    <div class="tab-item">
+      <div class="tab-header">
+        <span class="tab-provider provider-${t.provider}">${t.provider}</span>
+      </div>
+      <div class="tab-title">${escapeHtml(t.title || t.url)}</div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────
+
+async function connect() {
+  const url = elements.agentUrl.value.trim() || DEFAULT_URL;
+  elements.connectBtn.disabled = true;
+  elements.connectBtn.textContent = 'Connecting...';
+  updateStatusUI('reconnecting', `Connecting to ${url}...`, false);
+
+  try {
+    chrome.runtime.sendMessage({ type: 'set_agent_url', url }, (response) => {
+      if (response?.ok) {
+        // Wait for background to confirm
+        setTimeout(() => {
+          elements.connectBtn.disabled = false;
+          elements.connectBtn.textContent = 'Connect';
+        }, 2000);
+      } else {
+        elements.connectBtn.disabled = false;
+        elements.connectBtn.textContent = 'Connect';
+        updateStatusUI('disconnected', 'Failed to send connection request', false);
+      }
+    });
+  } catch (error) {
+    elements.connectBtn.disabled = false;
+    elements.connectBtn.textContent = 'Connect';
+    updateStatusUI('disconnected', error.message, false);
+  }
+}
+
+async function rescanTabs() {
+  chrome.runtime.sendMessage({ type: 'rescan_tabs' }, (response) => {
+    if (response?.tabs) renderTabs(response.tabs);
+  });
+}
+
+async function testConnection() {
+  elements.testBtn.disabled = true;
+  elements.testBtn.textContent = 'Testing...';
+  try {
+    const url = elements.agentUrl.value.trim() || DEFAULT_URL;
+    const res = await fetch(`${url}/v1/extension/ping`, { method: 'GET' });
+    if (res.ok) {
+      const data = await res.json();
+      updateStatusUI('connected', `Agent 1 reachable at ${data.agentUrl || url}`, true);
+    } else {
+      updateStatusUI('disconnected', `HTTP ${res.status}`, false);
+    }
+  } catch (error) {
+    updateStatusUI('disconnected', `Cannot reach ${url}: ${error.message}`, false);
+  } finally {
+    elements.testBtn.disabled = false;
+    elements.testBtn.textContent = 'Test Connection';
+  }
+}
+
+// ── Listen for status updates from background ─────────────────────────────
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'get_status') {
+    chrome.storage.local.get(['status', 'detail', 'connected', 'agentUrl']).then((data) => {
+      sendResponse({
+        status: data.status || 'unknown',
+        detail: data.detail || '',
+        connected: data.connected,
+        agentUrl: data.agentUrl,
+      });
+    });
+    return true;
+  }
+  if (msg.type === 'rescan_tabs') {
+    chrome.runtime.sendMessage({ type: 'detect_tabs' }, (response) => {
+      if (response?.tabs) renderTabs(response.tabs);
+      sendResponse(response);
+    });
+    return true;
+  }
+});
+
+init();

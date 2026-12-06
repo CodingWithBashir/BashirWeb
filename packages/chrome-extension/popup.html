@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BashirWeb Agent 1</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="logo">
+        <span class="logo-icon">⚡</span>
+        <h1>BashirWeb</h1>
+      </div>
+      <span id="status-badge" class="status-badge status-disconnected">Disconnected</span>
+    </header>
+
+    <section class="section">
+      <label for="agent-url">Agent 1 Service URL</label>
+      <div class="input-row">
+        <input type="text" id="agent-url" placeholder="http://localhost:8765" />
+        <button id="connect-btn" class="btn btn-primary">Connect</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="status-info">
+        <div class="info-row">
+          <span class="info-label">Status:</span>
+          <span id="status-text" class="info-value">Unknown</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">AI Tabs:</span>
+          <span id="tab-count" class="info-value">0</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">URL:</span>
+          <span id="url-text" class="info-value">—</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="tabs-list" id="tabs-list">
+        <p class="empty-state">No AI chat tabs detected.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <button id="rescan-btn" class="btn btn-secondary">Rescan Tabs</button>
+      <button id="test-btn" class="btn btn-secondary">Test Connection</button>
+    </section>
+
+    <footer class="footer">
+      <span>v1.0.0</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
