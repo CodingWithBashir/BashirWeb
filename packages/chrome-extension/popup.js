@@ -18,6 +18,8 @@ const elements = {
   tabsList: document.getElementById('tabs-list'),
   rescanBtn: document.getElementById('rescan-btn'),
   testBtn: document.getElementById('test-btn'),
+  grantSitesBtn: document.getElementById('grant-sites-btn'),
+  reasoningTab: document.getElementById('reasoning-tab'),
 };
 
 // ── Initialize ───────────────────────────────────────────────────────────
@@ -32,13 +34,15 @@ async function init() {
   chrome.runtime.sendMessage({ type: 'get_status' }, (response) => {
     if (response) {
       updateStatusUI(response.status, response.detail, response.connected);
-      if (response.tabs) renderTabs(response.tabs);
+      if (response.tabs) renderTabs(response.tabs, response.selectedTabId);
     }
   });
 
   elements.connectBtn.addEventListener('click', connect);
   elements.rescanBtn.addEventListener('click', rescanTabs);
   elements.testBtn.addEventListener('click', testConnection);
+  elements.grantSitesBtn.addEventListener('click', grantWebsiteAccess);
+  elements.tabsList.addEventListener('click', selectReasoningTab);
 
   // Listen for status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
@@ -65,20 +69,65 @@ function updateStatusUI(status, detail, connected) {
   }
 }
 
-function renderTabs(tabs) {
+function renderTabs(tabs, selectedTabId = null) {
   elements.tabCount.textContent = String(tabs.length);
+  const selectedTab = tabs.find((tab) => tab.selected ||
+    (selectedTabId != null && String(tab.tabId) === String(selectedTabId)));
+  elements.reasoningTab.textContent = selectedTab
+    ? `${selectedTab.provider} — ${selectedTab.title || 'Selected'}`
+    : 'Not selected';
+
   if (tabs.length === 0) {
-    elements.tabsList.innerHTML = '<p class="empty-state">No AI chat tabs detected. Open ChatGPT, DeepSeek, Gemini, or Claude.</p>';
+    elements.tabsList.innerHTML = '<p class="empty-state">No supported AI tabs detected. Open ChatGPT, DeepSeek, Gemini or Claude.</p>';
     return;
   }
-  elements.tabsList.innerHTML = tabs.map((t) => `
-    <div class="tab-item">
-      <div class="tab-header">
-        <span class="tab-provider provider-${t.provider}">${t.provider}</span>
-      </div>
-      <div class="tab-title">${escapeHtml(t.title || t.url)}</div>
-    </div>
-  `).join('');
+
+  elements.tabsList.innerHTML = tabs.map((tab) => {
+    const selected = Boolean(tab.selected) ||
+      (selectedTabId != null && String(tab.tabId) === String(selectedTabId));
+    return `
+      <div class="tab-item">
+        <div class="tab-header">
+          <span class="tab-provider provider-${escapeHtml(tab.provider)}">${escapeHtml(tab.provider)}</span>
+          <button class="btn btn-secondary" data-select-tab="${escapeHtml(String(tab.tabId))}" ${selected ? 'disabled' : ''}>
+            ${selected ? 'Selected' : 'Use this AI'}
+          </button>
+        </div>
+        <div class="tab-title">${escapeHtml(tab.title || tab.url)}</div>
+      </div>`;
+  }).join('');
+}
+
+async function selectReasoningTab(event) {
+  const button = event.target.closest('[data-select-tab]');
+  if (!button) return;
+  button.disabled = true;
+  chrome.runtime.sendMessage(
+    { type: 'select_reasoning_tab', tabId: button.getAttribute('data-select-tab') },
+    (response) => {
+      if (response?.ok) rescanTabs();
+      else {
+        button.disabled = false;
+        updateStatusUI('disconnected', response?.error || 'Could not select AI tab', false);
+      }
+    }
+  );
+}
+
+async function grantWebsiteAccess() {
+  elements.grantSitesBtn.disabled = true;
+  try {
+    const granted = await chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] });
+    updateStatusUI(
+      granted ? 'connected' : 'disconnected',
+      granted ? 'Website access granted. Agent 1 can now execute browser actions on HTTP/HTTPS sites.' : 'Website access was not granted.',
+      connected
+    );
+  } catch (error) {
+    updateStatusUI('disconnected', `Could not request website access: ${error.message}`, false);
+  } finally {
+    elements.grantSitesBtn.disabled = false;
+  }
 }
 
 function escapeHtml(text) {
@@ -92,46 +141,27 @@ function escapeHtml(text) {
 async function connect() {
   const url = elements.agentUrl.value.trim() || DEFAULT_URL;
   const token = elements.authToken.value.trim();
+  if (!token) {
+    updateStatusUI('disconnected', 'Paste the 10-character token printed by Agent 1.', false);
+    return;
+  }
 
   elements.connectBtn.disabled = true;
   elements.connectBtn.textContent = 'Connecting...';
-  updateStatusUI('reconnecting', `Connecting to ${url}...`, false);
+  updateStatusUI('reconnecting', `Validating token with ${url}...`, false);
 
-  try {
-    // Set the auth token first and await its confirmation before connecting.
-    // Sending both messages without awaiting can cause set_agent_url to
-    // trigger connectToAgent before the token is stored, causing auth failure.
-    if (token) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'set_auth_token', token }, () => resolve());
-      });
-    }
-    // Then set the URL and connect
-    await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: 'set_agent_url', url, token }, (response) => {
-        if (response?.ok) {
-          setTimeout(() => {
-            elements.connectBtn.disabled = false;
-            elements.connectBtn.textContent = 'Connect';
-          }, 2000);
-        } else {
-          elements.connectBtn.disabled = false;
-          elements.connectBtn.textContent = 'Connect';
-          updateStatusUI('disconnected', 'Failed to send connection request', false);
-        }
-        resolve();
-      });
-    });
-  } catch (error) {
+  chrome.runtime.sendMessage({ type: 'set_agent_url', url, token }, (response) => {
     elements.connectBtn.disabled = false;
     elements.connectBtn.textContent = 'Connect';
-    updateStatusUI('disconnected', error.message, false);
-  }
+    if (!response?.ok) {
+      updateStatusUI('disconnected', response?.error || 'Could not start connection.', false);
+    }
+  });
 }
 
 async function rescanTabs() {
   chrome.runtime.sendMessage({ type: 'rescan_tabs' }, (response) => {
-    if (response?.tabs) renderTabs(response.tabs);
+    if (response?.tabs) renderTabs(response.tabs, response.selectedTabId);
   });
 }
 
