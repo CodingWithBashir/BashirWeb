@@ -688,9 +688,15 @@ async function runAgentLoop(task) {
         break;
       }
 
-      // Execute the browser action through the extension
+      // Execute the AI-selected browser action. Failures are observations too:
+      // send them back to the AI so it can analyse and choose the next step.
       console.log(`  [Step ${step}] Executing: ${decision.action}`);
-      lastObservation = await executeBrowserAction(decision, step);
+      try {
+        lastObservation = await executeBrowserAction(decision, step);
+      } catch (actionError) {
+        lastObservation = `Browser action "${decision.action}" failed: ${actionError.message}. No successful action is being reported. Analyse this failure and decide what to do next.`;
+        console.error(`  ✗ ${lastObservation}`);
+      }
 
       // Check if the observation indicates a CAPTCHA
       if (lastObservation.includes('captcha') || lastObservation.includes('challenge') || lastObservation.includes('cloudflare')) {
