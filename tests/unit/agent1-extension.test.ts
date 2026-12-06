@@ -395,7 +395,7 @@ describe('Agent 1 Chrome Extension Bridge Protocol', () => {
 
   it('accepts chrome-extension:// origin with valid 32-char ID in CORS preflight', async () => {
     // Real extension origins include the extension ID: chrome-extension://<32-char-id>/
-    const extOrigin = 'chrome-extension://abcdef0123456789abcdef0123456789';
+    const extOrigin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
     const res = await fetch(`${baseUrl}/v1/extension/ping`, {
       method: 'OPTIONS',
       headers: { 'Origin': extOrigin },
