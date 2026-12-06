@@ -18,6 +18,8 @@ const elements = {
   tabsList: document.getElementById('tabs-list'),
   rescanBtn: document.getElementById('rescan-btn'),
   testBtn: document.getElementById('test-btn'),
+  selectedTabInfo: document.getElementById('selected-tab-info'),
+  selectedTabName: document.getElementById('selected-tab-name'),
 };
 
 // ── Initialize ───────────────────────────────────────────────────────────
@@ -39,6 +41,21 @@ async function init() {
   elements.connectBtn.addEventListener('click', connect);
   elements.rescanBtn.addEventListener('click', rescanTabs);
   elements.testBtn.addEventListener('click', testConnection);
+
+  // Restore the selected tab indicator
+  chrome.storage.local.get(['selectedAiTabId']).then((data) => {
+    if (data.selectedAiTabId) {
+      chrome.runtime.sendMessage({ type: 'get_status' }, (response) => {
+        if (response?.tabs) {
+          const selected = response.tabs.find((t) => String(t.tabId) === String(data.selectedAiTabId));
+          if (selected) {
+            elements.selectedTabName.textContent = `${selected.provider} — ${selected.title || selected.url}`;
+            elements.selectedTabInfo.style.display = 'block';
+          }
+        }
+      });
+    }
+  });
 
   // Listen for status updates from background
   chrome.runtime.onMessage.addListener((msg) => {
@@ -65,20 +82,64 @@ function updateStatusUI(status, detail, connected) {
   }
 }
 
-function renderTabs(tabs) {
+async function renderTabs(tabs) {
   elements.tabCount.textContent = String(tabs.length);
   if (tabs.length === 0) {
     elements.tabsList.innerHTML = '<p class="empty-state">No AI chat tabs detected. Open ChatGPT, DeepSeek, Gemini, or Claude.</p>';
+    elements.selectedTabInfo.style.display = 'none';
     return;
   }
-  elements.tabsList.innerHTML = tabs.map((t) => `
-    <div class="tab-item">
+
+  // Get the currently selected tab from storage
+  const stored = await chrome.storage.local.get(['selectedAiTabId']);
+  const selectedId = stored.selectedAiTabId;
+
+  // Update the selected tab indicator
+  if (selectedId) {
+    const selected = tabs.find((t) => String(t.tabId) === String(selectedId));
+    if (selected) {
+      elements.selectedTabName.textContent = `${selected.provider} — ${selected.title || selected.url}`;
+      elements.selectedTabInfo.style.display = 'block';
+    } else {
+      elements.selectedTabInfo.style.display = 'none';
+    }
+  } else {
+    elements.selectedTabInfo.style.display = 'none';
+  }
+
+  elements.tabsList.innerHTML = tabs.map((t) => {
+    const isSelected = String(t.tabId) === String(selectedId);
+    return `
+    <div class="tab-item ${isSelected ? 'tab-selected' : ''}">
       <div class="tab-header">
         <span class="tab-provider provider-${t.provider}">${t.provider}</span>
+        ${isSelected ? '<span class="tab-badge">✓ Active</span>' : ''}
       </div>
       <div class="tab-title">${escapeHtml(t.title || t.url)}</div>
+      <button class="btn btn-small use-tab-btn" data-tab-id="${t.tabId}">Use</button>
     </div>
-  `).join('');
+  `;
+  }).join('');
+
+  // Attach click handlers to Use buttons
+  elements.tabsList.querySelectorAll('.use-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => selectTab(btn.dataset.tabId));
+  });
+}
+
+async function selectTab(tabId) {
+  if (!tabId) return;
+  await chrome.storage.local.set({ selectedAiTabId: tabId });
+  // Notify background to update its active AI tab
+  chrome.runtime.sendMessage({ type: 'set_active_ai_tab', tabId }, (response) => {
+    if (!response?.ok) {
+      console.error('Failed to set active AI tab:', response);
+    }
+  });
+  // Re-render to show the selection
+  chrome.runtime.sendMessage({ type: 'get_status' }, (response) => {
+    if (response?.tabs) renderTabs(response.tabs);
+  });
 }
 
 function escapeHtml(text) {

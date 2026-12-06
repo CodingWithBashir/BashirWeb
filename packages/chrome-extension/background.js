@@ -62,6 +62,10 @@ let pollTimer = null;
 // Track active AI tabs
 let aiTabs = new Map(); // tabId -> { url, title, provider }
 
+// The user-selected AI reasoning tab. Set from the popup's "Use" button.
+// Agent 1 sends prompts to this tab specifically, not the first one found.
+let activeAiTabId = null;
+
 // Track the current browsing/target tab (set by navigate action).
 // Browser actions (click, fill, inspect, extract) operate on this tab,
 // while AI prompts always go to the AI chat tab.
@@ -315,14 +319,20 @@ async function detectAiTabs() {
   }
 
   aiTabs = currentAiTabs;
+
+  // Auto-select: if no tab is selected and there's exactly one AI tab,
+  // use it automatically so the user doesn't have to click "Use".
+  if (activeAiTabId == null && currentAiTabs.size === 1) {
+    activeAiTabId = Number([...currentAiTabs.keys()][0]);
+  }
 }
 
 // ── Prompt submission ────────────────────────────────────────────────────
 
 async function submitPrompt(text, timeout) {
-  const targetTabId = await getFirstAiTabId();
+  const targetTabId = await getActiveAiTabId();
   if (targetTabId == null) {
-    throw new Error('No AI chat tab found. Open ChatGPT, DeepSeek, Gemini, or Claude.');
+    throw new Error('No AI chat tab selected. Open an AI chat tab and click "Use" in the extension popup.');
   }
 
   // Ensure content script is injected
@@ -416,6 +426,19 @@ async function pollForResponse(tabId, timeout) {
 async function getFirstAiTabId() {
   if (aiTabs.size === 0) return null;
   return Number([...aiTabs.keys()][0]);
+}
+
+/**
+ * Returns the user-selected AI tab ID. Falls back to the first AI tab
+ * if no tab has been explicitly selected yet.
+ */
+async function getActiveAiTabId() {
+  // If the user has selected a tab, use it (verify it still exists)
+  if (activeAiTabId != null && aiTabs.has(activeAiTabId)) {
+    return activeAiTabId;
+  }
+  // Fall back to the first AI tab if none is selected
+  return getFirstAiTabId();
 }
 
 // ── Action execution ─────────────────────────────────────────────────────
@@ -535,6 +558,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     connectToAgent().then(() => sendResponse({ ok: true }));
     return true;
   }
+  if (msg.type === 'set_active_ai_tab') {
+    if (msg.tabId) {
+      const tabId = Number(msg.tabId);
+      if (aiTabs.has(tabId)) {
+        activeAiTabId = tabId;
+        sendResponse({ ok: true, activeAiTabId: String(tabId) });
+      } else {
+        sendResponse({ ok: false, error: 'Tab not found among detected AI tabs' });
+      }
+    } else {
+      activeAiTabId = null;
+      sendResponse({ ok: true, activeAiTabId: null });
+    }
+    return true;
+  }
   if (msg.type === 'rescan_tabs') {
     detectAiTabs().then(() => {
       sendResponse({ ok: true, tabs: [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info })) });
@@ -543,11 +581,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'get_status') {
     chrome.storage.local.get(['status', 'detail', 'connected', 'agentUrl']).then((data) => {
+      // Include detected tabs and the active AI tab so the popup can show selection
+      const tabs = [...aiTabs.entries()].map(([tabId, info]) => ({ tabId: String(tabId), ...info }));
       sendResponse({
         status: data.status || 'unknown',
         detail: data.detail || '',
         connected: data.connected,
         agentUrl: data.agentUrl,
+        tabs,
+        activeAiTabId: activeAiTabId != null ? String(activeAiTabId) : null,
       });
     });
     return true;
@@ -577,6 +619,10 @@ chrome.tabs.onRemoved.addListener(async (closedTabId) => {
   // Clear the target tab if the browsing tab was closed
   if (targetTabId === closedTabId) {
     targetTabId = null;
+  }
+  // Clear the active AI tab if it was closed
+  if (activeAiTabId === closedTabId) {
+    activeAiTabId = null;
   }
   await detectAiTabs();
 });
