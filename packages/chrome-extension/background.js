@@ -89,10 +89,6 @@ function getAuthHeaders() {
   return headers;
 }
 
-function getAuthQuery() {
-  return authToken ? `?token=${encodeURIComponent(authToken)}` : '';
-}
-
 // ── Status notifications ──────────────────────────────────────────────────
 
 function setStatus(status, detail) {
@@ -148,7 +144,7 @@ async function connectToAgent() {
 
   // Try to poll to verify authentication works
   try {
-    const res = await fetch(`${agentUrl}/v1/extension/poll${getAuthQuery()}`, {
+    const res = await fetch(`${agentUrl}/v1/extension/poll`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({}),
@@ -193,7 +189,7 @@ function startPolling() {
       return;
     }
     try {
-      const res = await fetch(`${agentUrl}/v1/extension/poll${getAuthQuery()}`, {
+      const res = await fetch(`${agentUrl}/v1/extension/poll`, {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({}),

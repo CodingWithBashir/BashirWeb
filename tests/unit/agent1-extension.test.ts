@@ -26,23 +26,37 @@ function createExtensionServer() {
   const inbox = new Map<string, { type: string; data: unknown }>();
   let extensionConnected = false;
   let lastSeen = 0;
+  let req_origin: string | undefined = undefined;
+  let serverPort = 0;
+
+  function isAllowedOrigin(origin: string | undefined): boolean {
+    if (!origin) return false;
+    if (origin === 'http://localhost') return true;
+    if (origin === `http://127.0.0.1:${serverPort}`) return true;
+    if (origin.startsWith('chrome-extension://')) {
+      const id = origin.slice('chrome-extension://'.length).split('/')[0];
+      return !!id && /^[a-z0-9]{32}$/.test(id);
+    }
+    return false;
+  }
 
   function authenticate(req: import('node:http').IncomingMessage): boolean {
+    // Only Authorization: Bearer header — tokens are never accepted via
+    // query parameters to avoid URL leakage.
     const header = req.headers['authorization'];
     if (header && header.startsWith('Bearer ')) {
       return createHash('sha256').update(header.slice(7).trim()).digest('hex') === TOKEN_HASH;
     }
-    const url = new URL(req.url!, 'http://localhost');
-    const token = url.searchParams.get('token');
-    if (token) return createHash('sha256').update(token).digest('hex') === TOKEN_HASH;
     return false;
   }
 
   function sendJson(res: import('node:http').ServerResponse, status: number, body: unknown) {
     const payload = JSON.stringify(body);
+    let allowOrigin = 'null';
+    if (req_origin && isAllowedOrigin(req_origin)) allowOrigin = req_origin;
     res.writeHead(status, {
       'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': allowOrigin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     });
@@ -61,12 +75,18 @@ function createExtensionServer() {
   }
 
   const server = createServer(async (req, res) => {
+    req_origin = req.headers['origin'] as string | undefined;
+
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
+      const origin = req.headers['origin'];
+      const allowedOrigin = isAllowedOrigin(origin) ? origin : null;
+      const headers: Record<string, string> = {
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      });
+        'Vary': 'Origin',
+      };
+      if (allowedOrigin) headers['Access-Control-Allow-Origin'] = allowedOrigin;
+      res.writeHead(204, headers);
       res.end();
       return;
     }
@@ -164,7 +184,7 @@ function createExtensionServer() {
       }
       return requests;
     },
-    listen: (port: number) => new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve)),
+    listen: (port: number) => new Promise<void>((resolve) => { server.listen(port, '127.0.0.1', () => { serverPort = port; resolve(); }); }),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -227,13 +247,14 @@ describe('Agent 1 Chrome Extension Bridge Protocol', () => {
     expect(data.ok).toBe(true);
   });
 
-  it('accepts poll endpoint with valid query param token', async () => {
+  it('rejects poll endpoint with query param token (no token in URLs)', async () => {
+    // Tokens must not be accepted via query params to avoid URL leakage.
     const res = await fetch(`${baseUrl}/v1/extension/poll?token=${ext.AUTH_TOKEN}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 
   // ── Request delivery tests ─────────────────────────────────────────────
@@ -372,6 +393,28 @@ describe('Agent 1 Chrome Extension Bridge Protocol', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeDefined();
   });
 
+  it('accepts chrome-extension:// origin with valid 32-char ID in CORS preflight', async () => {
+    // Real extension origins include the extension ID: chrome-extension://<32-char-id>/
+    const extOrigin = 'chrome-extension://abcdef0123456789abcdef0123456789';
+    const res = await fetch(`${baseUrl}/v1/extension/ping`, {
+      method: 'OPTIONS',
+      headers: { 'Origin': extOrigin },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe(extOrigin);
+  });
+
+  it('rejects chrome-extension:// origin with invalid ID in CORS preflight', async () => {
+    // An origin with a non-32-char extension ID should not be echoed back
+    const badOrigin = 'chrome-extension://tooshort';
+    const res = await fetch(`${baseUrl}/v1/extension/ping`, {
+      method: 'OPTIONS',
+      headers: { 'Origin': badOrigin },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).not.toBe(badOrigin);
+  });
+
   it('returns 404 for unknown endpoints', async () => {
     const res = await fetch(`${baseUrl}/v1/nonexistent`, { headers: authHeaders() });
     expect(res.status).toBe(404);
@@ -413,8 +456,10 @@ describe('Agent 1 Chrome Extension manifest', () => {
     const bg = readFileSync(new URL('../../packages/chrome-extension/background.js', import.meta.url), 'utf-8');
     expect(bg).toContain('authToken');
     expect(bg).toContain('getAuthHeaders');
-    expect(bg).toContain('getAuthQuery');
     expect(bg).toContain('poll');
+    // getAuthQuery must NOT exist — tokens are not passed in URLs
+    expect(bg).not.toContain('getAuthQuery');
+    expect(bg).not.toContain('?token=');
   });
 
   it('content.js includes CAPTCHA detection', async () => {

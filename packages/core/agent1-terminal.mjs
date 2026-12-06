@@ -111,7 +111,9 @@ const AUTH_TOKEN = process.env.BASHIRWEB_TOKEN || randomBytes(32).toString('hex'
 const TOKEN_HASH = createHash('sha256').update(AUTH_TOKEN).digest('hex');
 
 /**
- * Authenticates a request. Checks Bearer header or ?token= query param.
+ * Authenticates a request. Checks the Authorization: Bearer header only.
+ * Tokens are never accepted via query parameters to avoid leaking them
+ * in URLs, logs, and diagnostic records.
  * Returns true if the token matches.
  */
 function authenticate(req) {
@@ -120,21 +122,23 @@ function authenticate(req) {
     const given = createHash('sha256').update(header.slice(7).trim()).digest('hex');
     if (given === TOKEN_HASH) return true;
   }
-  const url = new URL(req.url, `http://${host}:${port}`);
-  const token = url.searchParams.get('token');
-  if (token) {
-    const given = createHash('sha256').update(token).digest('hex');
-    if (given === TOKEN_HASH) return true;
-  }
   return false;
 }
 
 // ── Origin validation ──────────────────────────────────────────────────────
 
-/** Allowed origins: the Chrome extension and localhost. */
+/** Allowed origins: the Chrome extension (any ID) and localhost. */
 function isAllowedOrigin(origin) {
   if (!origin) return false;
-  return origin === `http://${host}:${port}` || origin === 'chrome-extension://';
+  // Localhost origins (exact match)
+  if (origin === `http://${host}:${port}`) return true;
+  // Chrome extension origins: chrome-extension://<32-char-id>/
+  // The extension ID is a 32-character lowercase hex string.
+  if (origin.startsWith('chrome-extension://')) {
+    const id = origin.slice('chrome-extension://'.length).split('/')[0];
+    return /^[a-z0-9]{32}$/.test(id);
+  }
+  return false;
 }
 
 // ── Pending request registry ───────────────────────────────────────────────
@@ -153,6 +157,9 @@ const extensionInbox = new Map();
 
 let extensionConnected = false;
 let extensionLastSeen = 0;
+
+// Per-request origin, set before sendJson is called so CORS headers can echo it.
+let req_headers_origin = null;
 
 /**
  * Creates a request that will be delivered to the extension.
@@ -219,10 +226,18 @@ function cleanupAllRequests(reason) {
 // ── HTTP server ───────────────────────────────────────────────────────────
 
 function sendJson(res, status, body, authRequired = false) {
+  // Echo the requesting origin only if it is allowed (extension or localhost).
+  // Never falls back to a permissive '*' when auth is required.
+  const origin = req_headers_origin;
+  let allowOrigin = 'null';
+  if (origin && isAllowedOrigin(origin)) {
+    allowOrigin = origin;
+  } else if (!authRequired) {
+    allowOrigin = '*';
+  }
   const headers = {
     'Content-Type': 'application/json',
-    // Restricted CORS — only allow the extension origin
-    'Access-Control-Allow-Origin': authRequired ? `http://${host}:${port}` : '*',
+    'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Cache-Control': 'no-store',
@@ -247,16 +262,21 @@ async function readBody(req) {
 }
 
 const server = createServer(async (req, res) => {
+  req_headers_origin = req.headers['origin'] || null;
+
   // CORS preflight
   if (req.method === 'OPTIONS') {
     const origin = req.headers['origin'];
-    const allowedOrigin = isAllowedOrigin(origin) ? origin : `http://${host}:${port}`;
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': allowedOrigin,
+    const allowedOrigin = isAllowedOrigin(origin) ? origin : null;
+    const headers = {
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Vary': 'Origin',
-    });
+    };
+    if (allowedOrigin) {
+      headers['Access-Control-Allow-Origin'] = allowedOrigin;
+    }
+    res.writeHead(204, headers);
     res.end();
     return;
   }
@@ -766,7 +786,8 @@ Step ${step} of ${maxSteps} maximum.`;
 server.listen(port, host, async () => {
   // Never log the actual token — only a prefix for identification
   console.log(`\n🟢 Agent 1 service running at http://${host}:${port}`);
-  console.log(`   Auth token: ${AUTH_TOKEN.slice(0, 8)}... (not shown in full for security)`);
+  console.log(`   Auth token: ${AUTH_TOKEN}`);
+  console.log(`   (Copy this token into the extension popup to authenticate)`);
   console.log(`   Full access: ${fullAccess}`);
   console.log(`   No-sandbox: ${noSandbox}\n`);
 

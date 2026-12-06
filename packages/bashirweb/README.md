@@ -563,7 +563,7 @@ node packages/core/agent1-terminal.mjs --sandbox "Your task"
 node packages/core/agent1-terminal.mjs --max-steps 20 --response-timeout 60000 "Your task"
 ```
 
-The terminal will display the auth token (first 8 chars only). Copy it — you need it for the extension.
+The terminal will display the full auth token. Copy it — you need it for the extension.
 
 ### Connect the extension to Agent 1
 
@@ -652,7 +652,7 @@ All endpoints except `/v1/extension/ping` require authentication:
 - **Token generation**: Cryptographically secure random token generated at startup
 - **Token transport**: Sent via `Authorization: Bearer <token>` header or `?token=` query param
 - **Token verification**: SHA-256 hash comparison (constant-time)
-- **Token security**: Never logged in full — only a 8-char prefix is shown
+- **Token security**: Token is only shown in the terminal once at startup so the user can copy it into the extension; it is never logged in request handlers or response bodies
 - **CORS**: Restricted to the localhost origin — no permissive `*` origin
 - **Binding**: Service binds to `127.0.0.1` only — no remote access
 
