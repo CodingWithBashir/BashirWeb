@@ -98,22 +98,29 @@ async function connect() {
   updateStatusUI('reconnecting', `Connecting to ${url}...`, false);
 
   try {
-    // First set the auth token if provided
+    // Set the auth token first and await its confirmation before connecting.
+    // Sending both messages without awaiting can cause set_agent_url to
+    // trigger connectToAgent before the token is stored, causing auth failure.
     if (token) {
-      chrome.runtime.sendMessage({ type: 'set_auth_token', token }, () => {});
+      await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'set_auth_token', token }, () => resolve());
+      });
     }
     // Then set the URL and connect
-    chrome.runtime.sendMessage({ type: 'set_agent_url', url, token }, (response) => {
-      if (response?.ok) {
-        setTimeout(() => {
+    await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: 'set_agent_url', url, token }, (response) => {
+        if (response?.ok) {
+          setTimeout(() => {
+            elements.connectBtn.disabled = false;
+            elements.connectBtn.textContent = 'Connect';
+          }, 2000);
+        } else {
           elements.connectBtn.disabled = false;
           elements.connectBtn.textContent = 'Connect';
-        }, 2000);
-      } else {
-        elements.connectBtn.disabled = false;
-        elements.connectBtn.textContent = 'Connect';
-        updateStatusUI('disconnected', 'Failed to send connection request', false);
-      }
+          updateStatusUI('disconnected', 'Failed to send connection request', false);
+        }
+        resolve();
+      });
     });
   } catch (error) {
     elements.connectBtn.disabled = false;

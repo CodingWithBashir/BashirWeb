@@ -443,7 +443,7 @@
         return { ok: true, title: document.title };
 
       case 'get_page_info':
-        return getPageInfo();
+        return { ok: true, ...getPageInfo() };
 
       case 'extract_text':
         return { ok: true, text: document.body ? document.body.innerText : '' };

@@ -62,6 +62,11 @@ let pollTimer = null;
 // Track active AI tabs
 let aiTabs = new Map(); // tabId -> { url, title, provider }
 
+// Track the current browsing/target tab (set by navigate action).
+// Browser actions (click, fill, inspect, extract) operate on this tab,
+// while AI prompts always go to the AI chat tab.
+let targetTabId = null;
+
 // Pending requests from Agent 1 that we need to respond to
 // requestId -> { type, data, resolve, reject, timer }
 const pendingRequests = new Map();
@@ -142,12 +147,11 @@ async function connectToAgent() {
     // (The server may allow the first connection to establish the token)
   }
 
-  // Try to poll to verify authentication works
+  // Verify authentication using /v1/status (does NOT consume pending requests)
   try {
-    const res = await fetch(`${agentUrl}/v1/extension/poll`, {
-      method: 'POST',
+    const res = await fetch(`${agentUrl}/v1/status`, {
+      method: 'GET',
       headers: getAuthHeaders(),
-      body: JSON.stringify({}),
     });
     if (res.status === 401) {
       // Auth failed — need a token
@@ -156,15 +160,8 @@ async function connectToAgent() {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-    const data = await res.json();
     await saveConfig(agentUrl, authToken);
     setStatus('connected', `Connected to Agent 1 at ${agentUrl}`);
-    // Process any requests that came in
-    if (data.requests && data.requests.length > 0) {
-      for (const req of data.requests) {
-        processRequest(req);
-      }
-    }
   } catch (error) {
     setStatus('disconnected', `Connection failed: ${error.message}`);
   }
@@ -435,7 +432,17 @@ async function injectContentScript(tabId) {
 }
 
 async function executeAction(action, args, _timeout) {
-  const tabId = args.tabId ? Number(args.tabId) : await getFirstAiTabId();
+  // Use the explicitly provided tabId, or fall back to the current browsing
+  // tab (set by navigate). Only fall back to the AI tab for actions that
+  // need it (wait_for_ready on the AI page).
+  let tabId;
+  if (args.tabId) {
+    tabId = Number(args.tabId);
+  } else if (targetTabId != null) {
+    tabId = targetTabId;
+  } else {
+    tabId = await getFirstAiTabId();
+  }
   if (tabId == null) {
     throw new Error('No target tab for action execution');
   }
@@ -446,13 +453,14 @@ async function executeAction(action, args, _timeout) {
   // This keeps the AI chat tab alive so the conversation is not lost.
   if (action === 'navigate') {
     const newTab = await chrome.tabs.create({ url: args.url, active: false });
-    await waitForPageReady(newTab.id, args.timeout || 15000);
-    return { ok: true, url: args.url, tabId: String(newTab.id), navigated: true };
+    const ready = await waitForPageReady(newTab.id, args.timeout || 15000);
+    targetTabId = newTab.id; // Track this as the current browsing tab
+    return { ok: true, url: args.url, tabId: String(newTab.id), navigated: true, ready };
   }
 
   if (action === 'wait_for_ready') {
-    await waitForPageReady(tabId, args.timeout || 15000);
-    return { ok: true, ready: true };
+    const ready = await waitForPageReady(tabId, args.timeout || 15000);
+    return { ok: true, ready };
   }
 
   const result = await chrome.tabs.sendMessage(tabId, {
@@ -482,8 +490,8 @@ async function waitForPageReady(tabId, timeout) {
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  // Return true anyway — the content script will handle partial readiness
-  return true;
+  // Return false on timeout — do NOT pretend the page is ready
+  return false;
 }
 
 async function waitForCaptchaResolved(tabId) {
@@ -565,7 +573,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, _tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener(async () => {
+chrome.tabs.onRemoved.addListener(async (closedTabId) => {
+  // Clear the target tab if the browsing tab was closed
+  if (targetTabId === closedTabId) {
+    targetTabId = null;
+  }
   await detectAiTabs();
 });
 
