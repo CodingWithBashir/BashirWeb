@@ -246,12 +246,8 @@
       return { ready: false, reason: `Document state: ${document.readyState}` };
     }
 
-    // Check for login redirects or error pages
-    const bodyText = (document.body.innerText || '').toLowerCase();
-    if (bodyText.includes('sign in to continue') || bodyText.includes('please log in') ||
-        bodyText.includes('authentication required') || bodyText.includes('login required')) {
-      return { ready: false, reason: 'Login required' };
-    }
+    // Login state is determined from actual controls below, not page-wide text.
+    // Existing conversation messages may mention login and must not block the agent.
 
     // Check for CAPTCHA
     if (detectCaptcha()) {
@@ -262,7 +258,11 @@
     if (selectors) {
       const inputEl = findFirst(selectors.input);
       if (!inputEl) {
-        return { ready: false, reason: 'Chat input not found' };
+        const loginControl = document.querySelector('input[type="password"], form[action*="login" i]');
+        return {
+          ready: false,
+          reason: loginControl ? 'Login required' : 'Chat input not found',
+        };
       }
     }
 
