@@ -396,9 +396,10 @@ describe('Test Agents', () => {
     const planner = new PlannerAgent(mockModel, new Logger('test', { level: 'silent' }));
     const scenarios = await planner.plan('Test login flow');
     expect(scenarios.length).toBe(1);
-    expect(scenarios[0].title).toBe('Login flow');
-    expect(scenarios[0].steps.length).toBe(1);
-    expect(scenarios[0].assertions.length).toBe(1);
+    const scenario = scenarios[0]!;
+    expect(scenario.title).toBe('Login flow');
+    expect(scenario.steps.length).toBe(1);
+    expect(scenario.assertions.length).toBe(1);
   });
 
   it('generator produces test code from scenario', async () => {
