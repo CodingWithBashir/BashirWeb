@@ -120,8 +120,7 @@ async function grantWebsiteAccess() {
     const granted = await chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] });
     updateStatusUI(
       granted ? 'connected' : 'disconnected',
-      granted ? 'Website access granted. Agent 1 can now execute browser actions on HTTP/HTTPS sites.' : 'Website access was not granted.',
-      connected
+      granted ? 'Website access granted. Agent 1 can now execute browser actions on HTTP/HTTPS sites.' : 'Website access was not granted.'
     );
   } catch (error) {
     updateStatusUI('disconnected', `Could not request website access: ${error.message}`, false);
