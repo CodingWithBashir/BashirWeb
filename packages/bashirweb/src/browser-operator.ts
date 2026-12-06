@@ -11,7 +11,7 @@ import {
   type AgentTask,
   type TaskStore,
 } from '@dream_engine/agent';
-import type { BashirBrowser, BashirPage } from '@dream_engine/browser';
+import type { BashirBrowser, BashirPage, BashirContext } from '@dream_engine/browser';
 import { createBrowserTools, type BrowserToolContext } from './browser-tools.js';
 import { BrowserConsole } from './browser-console.js';
 
@@ -31,22 +31,27 @@ export interface BrowserOperatorOptions {
 }
 
 /**
- * A single browser session: a named group of tabs sharing a browser context.
+ * A single browser session: a named group of tabs sharing an isolated browser context.
+ * Each session creates its own {@link BashirContext} so cookies, storage, and
+ * sessions are isolated between sessions.
  */
 export class BrowserSession {
   readonly id: string;
   readonly pages = new Map<string, BashirPage>();
+  readonly context: BashirContext;
 
   constructor(
     public readonly browser: BashirBrowser,
     id: string,
+    context: BashirContext,
   ) {
     this.id = id;
+    this.context = context;
   }
 
-  /** Opens a new tab and registers it. */
+  /** Opens a new tab and registers it within this session's context. */
   async newTab(url?: string): Promise<BashirPage> {
-    const page = await this.browser.newPage({ context: undefined });
+    const page = await this.browser.newPage({ context: this.context });
     this.pages.set(page.id, page);
     if (url) await page.goto(url).catch(() => undefined);
     return page;
@@ -75,12 +80,13 @@ export class BrowserSession {
     }
   }
 
-  /** Closes all tabs and the session's browser. */
+  /** Closes all tabs and the session's isolated context. */
   async destroy(): Promise<void> {
     for (const page of [...this.pages.values()]) {
       await page.close().catch(() => undefined);
     }
     this.pages.clear();
+    await this.context.close().catch(() => undefined);
   }
 }
 
@@ -101,12 +107,15 @@ export class BrowserSessionManager {
     this.maxSessions = options.maxSessions ?? 5;
   }
 
-  /** Creates a new session with one blank tab. */
+  /** Creates a new session with one blank tab and an isolated browser context. */
   async newSession(url?: string): Promise<BrowserSession> {
     if (this.sessions.size >= this.maxSessions) {
       throw new RuntimeError(`Maximum sessions (${this.maxSessions}) reached`);
     }
-    const session = new BrowserSession(this.browser, `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
+    const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    // Each session gets its own isolated browser context for cookie/storage isolation.
+    const context = await this.browser.newContext();
+    const session = new BrowserSession(this.browser, id, context);
     this.sessions.set(session.id, session);
     await session.newTab(url);
     return session;
@@ -189,6 +198,7 @@ export class BrowserOperator {
   private readonly maxSessions: number;
   private readonly maxSteps: number;
   readonly console: BrowserConsole;
+  private readonly approvalHandler?: (action: string, details: Record<string, unknown>) => Promise<boolean>;
 
   constructor(
     private readonly browser: BashirBrowser,
@@ -201,9 +211,10 @@ export class BrowserOperator {
     this.model = model;
 
     this.sessions = new BrowserSessionManager(browser, { maxSessions: this.maxSessions, tabs: { maxTabs: this.maxTabs } });
-    this.console = new BrowserConsole(options.approvalHandler ? undefined : undefined);
+    this.approvalHandler = options.approvalHandler;
+    this.console = new BrowserConsole();
 
-    this.tools = createBrowserTools();
+    this.tools = createBrowserTools({ approvalHandler: this.approvalHandler });
 
     const lazyModel: ReasoningModel = {
       nextAction: (input) => this.requireModel().nextAction(input),

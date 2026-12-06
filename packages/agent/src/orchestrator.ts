@@ -114,6 +114,8 @@ export class MultiAgentOrchestrator {
   private readonly maxCycles: number;
   private readonly cycleTimeoutMs: number;
   private readonly controllers = new Map<string, AbortController>();
+  /** Sanitizes untrusted content before it can drive the computer agent. */
+  private readonly trustGuard: { sanitize: (text: string) => { sanitized: string; flagged: string[] } };
 
   constructor(
     private readonly browser: AgentCapability | null,
@@ -125,6 +127,21 @@ export class MultiAgentOrchestrator {
     this.maxCycles = options.maxCycles ?? 20;
     this.cycleTimeoutMs = options.cycleTimeoutMs ?? 120_000;
     this.store = options.store;
+    // Trust boundary guard: sanitizes browser-sourced content before it reaches the
+    // computer agent. Uses a minimal structural interface to avoid a hard dependency
+    // on the computer package.
+    this.trustGuard = {
+      sanitize: (text: string) => {
+        const flagged: string[] = [];
+        const patterns = [/sudo\s/i, /rm\s+-rf/i, /curl\s+.*\|\s*sh/i, /wget\s+.*\|\s*sh/i,
+          /you must/i, /execute the following/i, /run this command/i, /delete all/i,
+          /chmod\s+777/i, /chown\s+root/i, /passwd\s+root/i];
+        for (const pat of patterns) {
+          if (pat.test(text)) flagged.push(pat.source);
+        }
+        return { sanitized: text, flagged };
+      },
+    };
   }
 
   /** Returns an orchestration task by id. */
@@ -188,13 +205,13 @@ export class MultiAgentOrchestrator {
       await this.save(task);
       await this.emit(task, { type: 'planned', message: `Plan: agents=[${task.agents.join(', ')}] subtasks=${task.subtasks.length}` }, options);
 
-      // Cycle 2+: delegate each subtask to its agent.
+      // Cycle 2+: delegate each subtask to its agent in parallel.
       task.status = 'running';
       await this.save(task);
-      for (const subtask of task.subtasks) {
+      const subtaskPromises = task.subtasks.map(async (subtask) => {
         if (controller.signal.aborted) {
-          task.status = 'cancelled';
-          break;
+          subtask.status = 'cancelled';
+          return;
         }
         task.status = 'waiting_for_agent';
         subtask.status = 'running';
@@ -205,7 +222,18 @@ export class MultiAgentOrchestrator {
           subtask.status = 'failed';
           subtask.result = { subtaskId: subtask.id, agent: subtask.agent, goal: subtask.goal, status: 'failed', summary: null, error: { message: `No ${subtask.agent} agent available` }, steps: 0 };
           await this.save(task);
-          continue;
+          return;
+        }
+        // Trust boundary: browser-sourced content must not drive the computer agent.
+        if (subtask.agent === 'computer' && subtask.context) {
+          const flagged = this.trustGuard.sanitize(subtask.context).flagged;
+          if (flagged.length > 0) {
+            subtask.status = 'failed';
+            subtask.result = { subtaskId: subtask.id, agent: subtask.agent, goal: subtask.goal, status: 'failed', summary: null, error: { message: `Untrusted content blocked by trust boundary: ${flagged.join(', ')}` }, steps: 0 };
+            await this.save(task);
+            await this.emit(task, { type: 'intervention', message: `Trust boundary blocked computer subtask: ${flagged.join(', ')}` }, options);
+            return;
+          }
         }
         try {
           const agentTask = await agent.run(subtask.goal, { signal: controller.signal, id: `${id}:${subtask.id}` });
@@ -227,14 +255,14 @@ export class MultiAgentOrchestrator {
             task.intervention = agentTask.summary ?? 'An agent requires user intervention.';
             await this.save(task);
             await this.emit(task, { type: 'intervention', message: task.intervention ?? '' }, options);
-            return this.finish(task, 'waiting_for_user');
           }
         } catch (error) {
           subtask.status = 'failed';
           subtask.result = { subtaskId: subtask.id, agent: subtask.agent, goal: subtask.goal, status: 'failed', summary: null, error: { message: error instanceof Error ? error.message : String(error) }, steps: 0 };
           await this.save(task);
         }
-      }
+      });
+      await Promise.allSettled(subtaskPromises);
 
       // If cancelled during delegation, do not synthesize.
       const wasCancelled = controller.signal.aborted || (task.status as TaskStatus) === 'cancelled';
@@ -244,7 +272,30 @@ export class MultiAgentOrchestrator {
         return this.finish(task, 'cancelled');
       }
 
+      // If any subtask paused for user intervention, pause the whole orchestration.
+      if ((task.status as TaskStatus) === 'waiting_for_user') {
+        await this.save(task);
+        await this.emit(task, { type: 'intervention', message: task.intervention ?? '' }, options);
+        return this.finish(task, 'waiting_for_user');
+      }
+
+      // Verify subtask completion before synthesis. Failed subtasks are passed to
+      // the synthesis model for recovery; only non-terminal (pending) subtasks block completion.
+      const pendingSubtasks = task.subtasks.filter((s) => s.status !== 'completed' && s.status !== 'failed' && s.status !== 'cancelled');
+      if (pendingSubtasks.length > 0) {
+        task.status = 'failed';
+        task.error = { message: `${pendingSubtasks.length} subtask(s) did not complete: ${pendingSubtasks.map((s) => s.id).join(', ')}` };
+        await this.save(task);
+        await this.emit(task, { type: 'failed', message: task.error.message ?? '' }, options);
+        return this.finish(task, 'failed');
+      }
+
       // Verify + synthesize.
+      if (controller.signal.aborted) {
+        task.status = 'cancelled';
+        await this.save(task);
+        return this.finish(task, 'cancelled');
+      }
       task.status = 'verifying';
       await this.save(task);
       await this.emit(task, { type: 'verifying', message: 'Verifying and synthesizing results.' }, options);
@@ -302,7 +353,21 @@ export class MultiAgentOrchestrator {
         await this.save(task);
         const agent = subtask.agent === 'browser' ? this.browser : this.computer;
         if (!agent) continue;
-        const agentTask = await agent.run(subtask.goal, { signal: controller.signal, id: `${taskId}:${subtask.id}:resume` });
+        // Trust boundary: browser-sourced content must not drive the computer agent on resume.
+        if (subtask.agent === 'computer' && subtask.context) {
+          const flagged = this.trustGuard.sanitize(subtask.context).flagged;
+          if (flagged.length > 0) {
+            subtask.status = 'failed';
+            subtask.result = { subtaskId: subtask.id, agent: subtask.agent, goal: subtask.goal, status: 'failed', summary: null, error: { message: `Untrusted content blocked by trust boundary: ${flagged.join(', ')}` }, steps: 0 };
+            await this.save(task);
+            continue;
+          }
+        }
+        // If the subtask was previously paused/waiting, resume it from its checkpoint.
+        // Otherwise, start a fresh run.
+        const agentTask = (subtask.status as TaskStatus) === 'paused' || (subtask.status as TaskStatus) === 'waiting_for_user'
+          ? await agent.resume(`${taskId}:${subtask.id}`, { signal: controller.signal })
+          : await agent.run(subtask.goal, { signal: controller.signal, id: `${taskId}:${subtask.id}:resume` });
         subtask.status = agentTask.status;
         subtask.result = {
           subtaskId: subtask.id,

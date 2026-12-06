@@ -14,6 +14,24 @@ export interface TerminalHost {
 const DEFAULT_MAX_OUTPUT = 64 * 1024;
 const DEFAULT_TIMEOUT = 30_000;
 
+/** Sensitive environment variable names that must never be passed to subprocesses. */
+const SENSITIVE_ENV_PATTERNS = /^(.*_(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|SESSION|COOKIE).*|.*\.(env|pem|key|crt|cert).*)$/i;
+
+/** Returns a sanitized copy of the environment with sensitive variables removed. */
+function getSafeEnv(): Record<string, string> {
+  const safe: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value == null) continue;
+    if (SENSITIVE_ENV_PATTERNS.test(key)) continue;
+    safe[key] = value;
+  }
+  // Always pass a minimal set required for basic operation.
+  if (!safe.PATH) safe.PATH = process.env.PATH ?? '/usr/bin:/bin';
+  if (!safe.HOME) safe.HOME = process.env.HOME ?? '/tmp';
+  if (!safe.LANG) safe.LANG = process.env.LANG ?? 'C.UTF-8';
+  return safe;
+}
+
 /**
  * Splits a command string into argv without invoking a shell.
  * This prevents shell injection — the command is executed as a single process
@@ -78,7 +96,10 @@ export function createTerminalTools(host: TerminalHost): ToolRegistry {
         return new Promise((resolve, reject) => {
           const proc = spawn(argv[0]!, argv.slice(1), {
             cwd: host.cwd,
-            env: { ...process.env },
+            // Pass a restricted environment: no secrets, tokens, or sensitive vars.
+            // The gate's checkCommand already validates the command; the env is sanitized
+            // to prevent leaking credentials through command execution.
+            env: { ...getSafeEnv() },
             stdio: ['ignore', 'pipe', 'pipe'],
           });
           let stdout = '';

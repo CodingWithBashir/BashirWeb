@@ -134,10 +134,13 @@ export class PermissionGate {
     });
   }
 
-  /** Checks a filesystem read. */
+  /** Checks a filesystem read. Reads must stay within roots unless the level grants unrestricted execution. */
   checkRead(path: string): PermissionCheck {
     if (!this.capabilities.read) return { allowed: false, reason: `Read is not permitted at level "${this._level}"` };
-    return { allowed: true };
+    // Reads must stay within roots unless the level grants unrestricted execution.
+    if (this.capabilities.executeAny) return { allowed: true };
+    if (this.isPathWithinRoots(path)) return { allowed: true };
+    return { allowed: false, reason: `Read to "${path}" is outside the configured roots at level "${this._level}"` };
   }
 
   /** Checks a filesystem write (create/modify/delete). */

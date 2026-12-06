@@ -16,10 +16,17 @@ export interface FilesystemHost {
 const DEFAULT_MAX_READ_BYTES = 256 * 1024;
 const DEFAULT_MAX_LIST = 200;
 
-/** Resolves a path against the host cwd and normalises it. */
-function resolvePath(host: FilesystemHost, p: string): string {
+/** Resolves a path against the host cwd, normalises it, and resolves symlinks. */
+async function resolvePath(host: FilesystemHost, p: string): Promise<string> {
   const abs = resolve(host.cwd, p);
-  return abs;
+  try {
+    // Resolve symlinks so path-boundary checks operate on the real file,
+    // preventing symlink escapes from bypassing root confinement.
+    return await fs.realpath(abs);
+  } catch {
+    // Path doesn't exist yet — return the normalised path for creation.
+    return abs;
+  }
 }
 
 /**
@@ -46,7 +53,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { readOnlyHint: true },
       handler: async (args: { path: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkRead(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Read denied');
         try {
@@ -74,7 +81,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { destructiveHint: true },
       handler: async (args: { path: string; content: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkWrite(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Write denied');
         try {
@@ -100,7 +107,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { readOnlyHint: true },
       handler: async (args: { path?: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path ?? '.');
+        const abs = await resolvePath(host, args.path ?? '.');
         const check = host.gate.checkRead(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Read denied');
         try {
@@ -141,8 +148,11 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { destructiveHint: true },
       handler: async (args: { from: string; to: string }, _ctx: ToolContext) => {
-        const fromAbs = resolvePath(host, args.from);
-        const toAbs = resolvePath(host, args.to);
+        const fromAbs = await resolvePath(host, args.from);
+        const toAbs = await resolvePath(host, args.to);
+        // Check both source (read) and destination (write) permissions.
+        const readCheck = host.gate.checkRead(fromAbs);
+        if (!readCheck.allowed) throw new RuntimeError(readCheck.reason ?? 'Read denied');
         const check = host.gate.checkWrite(toAbs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Write denied');
         try {
@@ -167,7 +177,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { destructiveHint: true },
       handler: async (args: { path: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkWrite(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Write denied');
         try {
@@ -192,7 +202,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { readOnlyHint: true },
       handler: async (args: { path: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkRead(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Read denied');
         try {
@@ -217,7 +227,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { destructiveHint: true },
       handler: async (args: { path: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkWrite(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Write denied');
         try {
@@ -242,7 +252,7 @@ export function createFilesystemTools(host: FilesystemHost): ToolRegistry {
       },
       annotations: { readOnlyHint: true },
       handler: async (args: { path: string }, _ctx: ToolContext) => {
-        const abs = resolvePath(host, args.path);
+        const abs = await resolvePath(host, args.path);
         const check = host.gate.checkRead(abs);
         if (!check.allowed) throw new RuntimeError(check.reason ?? 'Read denied');
         try {

@@ -14,6 +14,19 @@ export interface BrowserToolContext extends ToolContext {
   sessions: BrowserSessionManager;
 }
 
+/** Throws if the approval handler denies a consequential action. */
+async function assertApproved(
+  handler: ((action: string, details: Record<string, unknown>) => Promise<boolean>) | undefined,
+  action: string,
+  details: Record<string, unknown>,
+): Promise<void> {
+  if (!handler) return;
+  const approved = await handler(action, details);
+  if (!approved) {
+    throw new RuntimeError(`Action denied by approval handler: ${action}`);
+  }
+}
+
 /**
  * Creates the browser tool registry for Agent 1. Tools are:
  * browser_navigate, browser_extract, browser_click, browser_fill, browser_type,
@@ -21,7 +34,12 @@ export interface BrowserToolContext extends ToolContext {
  * browser_tab_list, browser_tab_select, browser_evaluate, browser_wait,
  * browser_get_text, browser_get_attribute, browser_is_visible.
  */
-export function createBrowserTools(): ToolRegistry {
+export interface BrowserToolOptions {
+  approvalHandler?: (action: string, details: Record<string, unknown>) => Promise<boolean>;
+}
+
+export function createBrowserTools(options: BrowserToolOptions = {}): ToolRegistry {
+  const approvalHandler = options.approvalHandler;
   const registry = new ToolRegistry();
 
   registry.register(
@@ -39,6 +57,7 @@ export function createBrowserTools(): ToolRegistry {
       },
       annotations: { openWorldHint: true },
       handler: async (args: { tabId?: string; url: string }, ctx: BrowserToolContext) => {
+        await assertApproved(approvalHandler, 'browser_navigate', { url: args.url, tabId: args.tabId });
         const page = args.tabId ? ctx.sessions.getPage(args.tabId) : await ctx.sessions.newTab();
         const result = await page.goto(args.url);
         const title = await page.title().catch(() => '');
@@ -85,6 +104,7 @@ export function createBrowserTools(): ToolRegistry {
         additionalProperties: false,
       },
       handler: async (args: { tabId: string; target: string }, ctx: BrowserToolContext) => {
+        await assertApproved(approvalHandler, 'browser_click', { tabId: args.tabId, target: args.target });
         const page = ctx.sessions.getPage(args.tabId);
         await page.click(args.target);
         return { data: { tabId: args.tabId, clicked: args.target } };
@@ -260,6 +280,7 @@ export function createBrowserTools(): ToolRegistry {
         additionalProperties: false,
       },
       handler: async (args: { tabId: string; expression: string }, ctx: BrowserToolContext) => {
+        await assertApproved(approvalHandler, 'browser_evaluate', { tabId: args.tabId, expression: args.expression });
         const page = ctx.sessions.getPage(args.tabId);
         const result = await page.evaluate((expr: string) => {
           // eslint-disable-next-line no-new-func
