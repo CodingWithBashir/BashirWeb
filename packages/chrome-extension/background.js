@@ -462,6 +462,22 @@ async function injectContentScript(tabId) {
   }
 }
 
+async function getTargetTabId() {
+  if (targetTabId == null && chrome.storage.session) {
+    const stored = await chrome.storage.session.get('targetTabId');
+    if (stored.targetTabId != null) targetTabId = Number(stored.targetTabId);
+  }
+  if (targetTabId == null) return null;
+  try {
+    await chrome.tabs.get(targetTabId);
+    return targetTabId;
+  } catch {
+    targetTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('targetTabId');
+    return null;
+  }
+}
+
 async function waitForTabComplete(tabId, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -486,6 +502,7 @@ async function executeAction(action, args, _timeout) {
 
     const tab = await chrome.tabs.create({ url: parsed.href, active: false });
     targetTabId = tab.id;
+    if (chrome.storage.session) await chrome.storage.session.set({ targetTabId });
     const loaded = await waitForTabComplete(tab.id, args.timeout || 30_000);
     if (!loaded) return { ok: true, url: parsed.href, tabId: String(tab.id), navigated: true, ready: false };
 
@@ -494,7 +511,7 @@ async function executeAction(action, args, _timeout) {
     return { ok: true, url: parsed.href, tabId: String(tab.id), navigated: true, ready };
   }
 
-  const tabId = args.tabId != null ? Number(args.tabId) : targetTabId;
+  const tabId = args.tabId != null ? Number(args.tabId) : await getTargetTabId();
   if (tabId == null) {
     throw new Error('No target website tab exists. The AI must navigate to a website before inspecting or interacting with it.');
   }
@@ -621,7 +638,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, _tab) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
-  if (targetTabId === closedTabId) targetTabId = null;
+  if (targetTabId === closedTabId) {
+    targetTabId = null;
+    if (chrome.storage.session) await chrome.storage.session.remove('targetTabId');
+  }
   if (reasoningTabId === closedTabId) {
     reasoningTabId = null;
     if (chrome.storage.session) await chrome.storage.session.remove('reasoningTabId');
