@@ -12,11 +12,11 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { promises as fs } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { AuditedGate, isSensitivePath, isPrivilegedLevel, TrustBoundaryGuard } from '@dream_engine/computer';
-import { PermissionGate, SAFE_COMMANDS } from '@dream_engine/computer';
+import { PermissionGate } from '@dream_engine/computer';
 import { createFilesystemTools } from '@dream_engine/computer';
 import { createTerminalTools, parseCommand } from '@dream_engine/computer';
 
@@ -60,7 +60,7 @@ describe('Filesystem symlink escape', () => {
     // Writing through the symlink should be blocked because the resolved
     // path is outside the roots.
     await expect(
-      tool!.handler({ path: join('escape-link', 'newfile.txt'), content: 'x' }, {} as never),
+      (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ path: join('escape-link', 'newfile.txt'), content: 'x' }, {})  // tool handler accepts unknown args,
     ).rejects.toThrow();
   });
 
@@ -79,7 +79,7 @@ describe('Filesystem symlink escape', () => {
     // The resolvePath function should resolve the symlink and find the real
     // path outside the workspace, blocking the write.
     await expect(
-      tool!.handler({ path: join('link-to-outside', 'child', 'file.txt'), content: 'x' }, {} as never),
+      (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ path: join('link-to-outside', 'child', 'file.txt'), content: 'x' }, {})  // tool handler accepts unknown args,
     ).rejects.toThrow();
   });
 
@@ -96,7 +96,7 @@ describe('Filesystem symlink escape', () => {
     const tool = tools.get('computer_read_file');
 
     await expect(
-      tool!.handler({ path: 'env-link' }, {} as never),
+      (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ path: 'env-link' }, {})  // tool handler accepts unknown args,
     ).rejects.toThrow();
   });
 });
@@ -110,7 +110,7 @@ describe('Filesystem root confinement', () => {
     const tool = tools.get('computer_read_file');
 
     await expect(
-      tool!.handler({ path: join(outsideDir, 'secrets.txt') }, {} as never),
+      (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ path: join(outsideDir, 'secrets.txt') }, {})  // tool handler accepts unknown args,
     ).rejects.toThrow();
   });
 
@@ -120,7 +120,7 @@ describe('Filesystem root confinement', () => {
     const tool = tools.get('computer_write_file');
 
     await expect(
-      tool!.handler({ path: join(outsideDir, 'newfile.txt'), content: 'x' }, {} as never),
+      (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ path: join(outsideDir, 'newfile.txt'), content: 'x' }, {})  // tool handler accepts unknown args,
     ).rejects.toThrow();
   });
 
@@ -130,7 +130,7 @@ describe('Filesystem root confinement', () => {
     const tools = createFilesystemTools({ gate, cwd: workspaceDir });
     const tool = tools.get('computer_read_file');
 
-    const result = await tool!.handler({ path: 'allowed.txt' }, {} as never);
+    const result = await (tool!.handler as (args: any, ctx: any) => Promise<{ data: { content: string } }>)({ path: 'allowed.txt' }, {});
     expect(result.data.content).toBe('hello');
   });
 });
@@ -351,7 +351,7 @@ describe('Terminal timeout and process cleanup', () => {
     const tool = tools.get('computer_run_command');
     expect(tool).toBeDefined();
 
-    const result = await tool!.handler({ command: 'echo hello' }, {} as never);
+    const result = await (tool!.handler as (args: any, ctx: any) => Promise<{ data: { exitCode: number; stdout: string } }>)({ command: 'echo hello' }, {});
     expect(result.data.exitCode).toBe(0);
     expect(result.data.stdout).toContain('hello');
   });
@@ -366,7 +366,7 @@ describe('Terminal timeout and process cleanup', () => {
 
     // The command will likely timeout with such a short timeout.
     try {
-      await tool!.handler({ command: 'date' }, {} as never);
+      await (tool!.handler as (args: any, ctx: any) => Promise<unknown>)({ command: 'date' }, {})  // tool handler accepts unknown args;
     } catch {
       // Timeout might cause a rejection or a timedOut result.
       // Both are acceptable — the important thing is the process is cleaned up.
