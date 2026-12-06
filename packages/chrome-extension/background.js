@@ -447,11 +447,6 @@ async function pollForResponse(tabId, timeout) {
   throw new Error(`Timed out waiting for AI response after ${timeout}ms`);
 }
 
-async function getFirstAiTabId() {
-  // Legacy name retained for compatibility; never picks an arbitrary AI tab.
-  return getReasoningTabId(false);
-}
-
 // ── Action execution ─────────────────────────────────────────────────────
 
 async function injectContentScript(tabId) {
