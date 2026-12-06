@@ -126,8 +126,19 @@ export class AuditedGate {
   private readonly onAudit?: (entry: SecurityAuditEntry) => void;
 
   constructor(level: PermissionLevel = 'observe', options: AuditedGateOptions = {}) {
+    // Reject privileged levels at construction time. A boolean from an
+    // autonomous model must never be treated as proof of human authorization.
+    // Privileged levels (execute-any, network, admin, root) require an explicit
+    // call to requestEscalation with authorized: true and a non-empty reason.
+    if (isPrivilegedLevel(level)) {
+      throw new ValidationError(
+        `Cannot initialize AuditedGate at privileged level "${level}". ` +
+        `Privileged levels require explicit human authorization via requestEscalation.`,
+      );
+    }
     this.inner = new PermissionGate(level, { roots: options.roots, commandAllowlist: options.commandAllowlist });
     this.onAudit = options.onAudit;
+    this.record('init', level, true, `AuditedGate initialized at level ${level}`);
   }
 
   get level(): PermissionLevel {

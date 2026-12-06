@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 const pkg = (name: string) => fileURLToPath(new URL(`./packages/${name}/src/index.ts`, import.meta.url));
-const names = ['core', 'security', 'storage', 'extraction', 'browser', 'search', 'workflow', 'agent', 'server', 'testing'];
+const names = ['core', 'security', 'storage', 'extraction', 'browser', 'search', 'workflow', 'agent', 'server', 'testing', 'computer'];
 
 // Tests run against the TypeScript sources (no build required).
 const alias = [...names.map((n) => ({ find: `@dream_engine/${n}`, replacement: pkg(n) })), { find: /^bashirweb$/, replacement: pkg('bashirweb') }];

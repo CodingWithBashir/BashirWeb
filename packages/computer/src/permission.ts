@@ -152,14 +152,32 @@ export class PermissionGate {
     return { allowed: false, reason: `Write to "${path}" is outside the configured roots at level "${this._level}"` };
   }
 
-  /** Checks a terminal command. */
+  /** Checks a terminal command. Also validates paths in arguments against
+   *  sensitive-file and root-boundary restrictions, so a command on the
+   *  allowlist cannot be used to access sensitive files outside the roots. */
   checkCommand(command: string): PermissionCheck {
     if (!this.capabilities.execute) return { allowed: false, reason: `Execution is not permitted at level "${this._level}"` };
     if (this.capabilities.executeAny) return { allowed: true };
     // Within roots but not execute-any: only allowlisted (safe) commands.
     const base = basenameOf(command.trim().split(/\s+/)[0] ?? '');
-    if (this.commandAllowlist.includes(base)) return { allowed: true };
-    return { allowed: false, reason: `Command "${base}" is not in the allowlist at level "${this._level}"` };
+    if (!this.commandAllowlist.includes(base)) {
+      return { allowed: false, reason: `Command "${base}" is not in the allowlist at level "${this._level}"` };
+    }
+    // Even for allowlisted commands, validate that argument paths don't
+    // escape the workspace roots or touch sensitive files. Commands like
+    // `cat /etc/passwd` or `find / -name secrets` must be blocked.
+    const argPaths = extractArgumentPaths(command, base);
+    for (const argPath of argPaths) {
+      const resolved = resolvePathImpl(argPath);
+      if (isSensitivePathArg(resolved)) {
+        return { allowed: false, reason: `Command "${base}" references a sensitive path: ${argPath}` };
+      }
+      // For read commands (cat, head, tail, grep, find), paths must be within roots.
+      if (isReadCommand(base) && !this.isPathWithinRoots(resolved)) {
+        return { allowed: false, reason: `Command "${base}" accesses path outside roots: ${argPath}` };
+      }
+    }
+    return { allowed: true };
   }
 
   /** Checks network access. */
@@ -186,4 +204,43 @@ function sep(): string {
 
 function basenameOf(p: string): string {
   return pathBasename(p);
+}
+
+/** Commands that read file paths from their arguments. */
+const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'grep', 'find', 'stat', 'file', 'diff', 'sort', 'uniq', 'cut', 'tr', 'awk', 'sed', 'tree', 'du']);
+
+function isReadCommand(base: string): boolean {
+  return READ_COMMANDS.has(base);
+}
+
+/** Sensitive path patterns for command-argument validation. */
+const SENSITIVE_ARG_PATTERNS = [
+  /\.env(\.|$)/i, /\.env\.[a-z0-9_.-]+$/i, /\.ssh\//i, /\.gnupg\//i,
+  /\.aws\/credentials$/i, /\.npmrc$/i, /\.netrc$/i, /\.git\/config$/i,
+  /\.git\/credentials$/i, /\.docker\/config\.json$/i, /\.kube\/config$/i,
+  /id_rsa$/i, /id_ed25519$/i, /\.password-store\//i, /\.secrets\b/i,
+  /\.token$/i, /\.credentials$/i, /cookies\.json$/i, /\.bash_history$/i, /\.zsh_history$/i,
+  /\.pem$/i, /\.key$/i, /\.pfx$/i, /\.p12$/i, /\.jks$/i, /\.keystore$/i,
+];
+
+function isSensitivePathArg(resolved: string): boolean {
+  const lower = resolved.toLowerCase();
+  return SENSITIVE_ARG_PATTERNS.some((p) => p.test(lower));
+}
+
+/** Extracts file-path-like arguments from a command string. */
+function extractArgumentPaths(command: string, _base: string): string[] {
+  const tokens = command.trim().split(/\s+/).slice(1);
+  const paths: string[] = [];
+  for (const token of tokens) {
+    // Skip options/flags
+    if (token.startsWith('-')) continue;
+    // Skip shell operators and pipes
+    if (['|', '>', '<', '2>', '&&', ';'].includes(token)) continue;
+    // Only consider tokens that look like paths
+    if (token.startsWith('/') || token.startsWith('.') || token.includes('/')) {
+      paths.push(token);
+    }
+  }
+  return paths;
 }

@@ -15,16 +15,43 @@ export interface FilesystemHost {
 const DEFAULT_MAX_READ_BYTES = 256 * 1024;
 const DEFAULT_MAX_LIST = 200;
 
-/** Resolves a path against the host cwd, normalises it, and resolves symlinks. */
+/**
+ * Resolves a path against the host cwd, normalises it, and resolves symlinks
+ * for the deepest existing ancestor. This prevents symlink escapes: if a
+ * parent directory is a symlink to outside the workspace, the resolved path
+ * will reveal the real target and the boundary check will catch it.
+ *
+ * For a new file inside a symlinked directory, we resolve the existing parent
+ * (which follows the symlink), then reconstruct the missing child path. This
+ * means the boundary check operates on the real path, not the lexical one.
+ */
 async function resolvePath(host: FilesystemHost, p: string): Promise<string> {
   const abs = resolve(host.cwd, p);
   try {
-    // Resolve symlinks so path-boundary checks operate on the real file,
-    // preventing symlink escapes from bypassing root confinement.
+    // Path exists — resolve all symlinks to the real path.
     return await fs.realpath(abs);
   } catch {
-    // Path doesn't exist yet — return the normalised path for creation.
-    return abs;
+    // Path doesn't exist yet. Find the deepest existing ancestor, resolve
+    // its symlinks, then reconstruct the missing portion lexically.
+    const missing = [];
+    let current = abs;
+    // Walk up until we find an existing ancestor.
+    while (true) {
+      try {
+        const real = await fs.realpath(current);
+        // Reconstruct the full path: real ancestor + missing components.
+        const rel = abs.slice(current.length);
+        return join(real, rel);
+      } catch {
+        const parent = dirname(current);
+        if (parent === current) {
+          // Reached filesystem root — return the resolved path.
+          return abs;
+        }
+        missing.unshift(current.slice(parent.length + 1));
+        current = parent;
+      }
+    }
   }
 }
 

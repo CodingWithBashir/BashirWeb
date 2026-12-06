@@ -140,12 +140,20 @@ export function createTerminalTools(host: TerminalHost): ToolRegistry {
             });
           });
 
-          if (ctx.signal) {
-            ctx.signal.addEventListener('abort', () => {
+          const signal = ctx.signal;
+          if (signal) {
+            const abortHandler = () => {
               clearTimeout(timer);
               proc.kill('SIGKILL');
               reject(new RuntimeError('Command aborted'));
-            }, { once: true });
+            };
+            signal.addEventListener('abort', abortHandler, { once: true });
+            // Remove the abort listener when the process exits normally to
+            // prevent listener accumulation on long-lived AbortSignals.
+            const closeHandler = () => {
+              signal.removeEventListener('abort', abortHandler);
+            };
+            proc.on('close', closeHandler);
           }
         });
       },
