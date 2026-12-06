@@ -54,7 +54,6 @@ export interface DesktopAssessment {
 
 /** Binaries that real desktop automation would need. */
 const REQUIRED_BINARIES = ['xdotool', 'wmctrl', 'scrot', 'import'];
-const WAYLAND_BINARIES = ['ydotool', 'grim'];
 
 /** Probes whether a binary is available on PATH. */
 async function hasBinary(name: string): Promise<boolean> {

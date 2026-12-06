@@ -12,16 +12,15 @@
  * ```
  */
 import { EventEmitter } from 'node:events';
-import { stat } from 'node:fs';
 import { watch, type FSWatcher } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { Logger, sleep, type BashirWebUserConfig } from '@dream_engine/core';
+import { resolve } from 'node:path';
+import { Logger, type BashirWebUserConfig } from '@dream_engine/core';
 import { resolveTestConfig } from './config.js';
-import { discoverFiles, fileToUrl, matcher, projectRoot, resolveProjects, type DiscoveredFile } from './discovery.js';
+import { discoverFiles, matcher, projectRoot, resolveProjects, type DiscoveredFile } from './discovery.js';
 import { loadTestFile, flattenSuites } from './runner.js';
 import { runTests, type RunTestsOptions } from './runner.js';
 import type { RunSummary } from './types.js';
-import type { Suite, TestCase } from './types.js';
+import type { Suite } from './types.js';
 
 /** Events emitted by the UI Mode runner. */
 export interface UiModeEvents {

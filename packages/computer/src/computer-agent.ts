@@ -1,8 +1,8 @@
-import { ConfigurationError, RuntimeError, serializeError, type SerializedError } from '@dream_engine/core';
-import { ToolRegistry, type AgentResult } from '@dream_engine/agent';
+import { ConfigurationError } from '@dream_engine/core';
+import { ToolRegistry } from '@dream_engine/agent';
 import { CollaborationOrchestrator, type ReasoningModel, type ProgressCallback, type StepRecord } from '@dream_engine/agent';
-import { TaskStore, type AgentTask } from '@dream_engine/agent';
-import { PermissionGate, type PermissionLevel } from './permission.js';
+import { type TaskStore, type AgentTask } from '@dream_engine/agent';
+import { type PermissionLevel } from './permission.js';
 import { AuditedGate } from './security-review.js';
 import { createFilesystemTools, type FilesystemHost } from './filesystem.js';
 import { createTerminalTools, type TerminalHost } from './terminal.js';

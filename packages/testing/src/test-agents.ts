@@ -18,7 +18,6 @@
 import { Logger, type BashirWebUserConfig } from '@dream_engine/core';
 import type { RunSummary } from './types.js';
 import { runTests } from './runner.js';
-import { resolveTestConfig } from './config.js';
 
 /** A reasoning model interface for driving test agents. */
 export interface ReasoningModel {

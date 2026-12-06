@@ -14,14 +14,11 @@
  * await expect(ct.page.locator('button')).toHaveText('Clicked');
  * ```
  */
-import { EventEmitter } from 'node:events';
-import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Logger, type BashirWebConfig } from '@dream_engine/core';
 import type { BashirBrowser, BashirPage } from '@dream_engine/browser';
 import { createBrowserFixtures, disposeBrowserHost, type BrowserFixtureOptions } from './browser-fixtures.js';
 import { resolveTestConfig } from './config.js';
-import type { Attachment, TestInfo } from './types.js';
 
 /** A function that renders a component to an HTML string. */
 export type MountFn = (component: unknown) => string | Promise<string>;

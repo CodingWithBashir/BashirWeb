@@ -419,7 +419,7 @@ async function injectContentScript(tabId) {
   }
 }
 
-async function executeAction(action, args, timeout) {
+async function executeAction(action, args, _timeout) {
   const tabId = args.tabId ? Number(args.tabId) : await getFirstAiTabId();
   if (tabId == null) {
     throw new Error('No target tab for action execution');
@@ -470,7 +470,7 @@ async function waitForPageReady(tabId, timeout) {
 
 async function waitForCaptchaResolved(tabId) {
   const deadline = Date.now() + 120_000; // 2 minutes max for manual CAPTCHA
-  console.log('Waiting for manual CAPTCHA resolution...');
+  console.warn('Waiting for manual CAPTCHA resolution...');
   while (Date.now() < deadline) {
     try {
       const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
@@ -529,7 +529,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // Detect tab changes
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, _tab) => {
   if (changeInfo.url || changeInfo.status === 'complete') {
     await detectAiTabs();
   }

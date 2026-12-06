@@ -5,7 +5,7 @@
  * request/response protocol between Agent 1 and the Chrome extension.
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
@@ -40,7 +40,7 @@ function createExtensionServer() {
     return false;
   }
 
-  function authenticate(req: import('node:http').IncomingMessage): boolean {
+  function authenticate(req: IncomingMessage): boolean {
     // Only Authorization: Bearer header — tokens are never accepted via
     // query parameters to avoid URL leakage.
     const header = req.headers['authorization'];
@@ -50,7 +50,7 @@ function createExtensionServer() {
     return false;
   }
 
-  function sendJson(res: import('node:http').ServerResponse, status: number, body: unknown) {
+  function sendJson(res: ServerResponse, status: number, body: unknown) {
     const payload = JSON.stringify(body);
     let allowOrigin = 'null';
     if (req_origin && isAllowedOrigin(req_origin)) allowOrigin = req_origin;
@@ -63,7 +63,7 @@ function createExtensionServer() {
     res.end(payload);
   }
 
-  function readBody(req: import('node:http').IncomingMessage): Promise<unknown> {
+  function readBody(req: IncomingMessage): Promise<unknown> {
     return new Promise((resolve, reject) => {
       let data = '';
       req.on('data', (chunk) => (data += chunk));
@@ -106,7 +106,7 @@ function createExtensionServer() {
     }
 
     if (url.pathname === '/v1/extension/poll' && req.method === 'POST') {
-      const body = await readBody(req) as Record<string, unknown>;
+      await readBody(req); // Body is discarded for poll
       extensionConnected = true;
       lastSeen = Date.now();
 
@@ -138,7 +138,7 @@ function createExtensionServer() {
     }
 
     if (url.pathname === '/v1/extension/event' && req.method === 'POST') {
-      const body = await readBody(req) as Record<string, unknown>;
+      await readBody(req); // Body is discarded for event
       extensionConnected = true;
       lastSeen = Date.now();
       sendJson(res, 200, { ok: true });

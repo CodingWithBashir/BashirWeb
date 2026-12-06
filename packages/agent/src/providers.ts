@@ -1,6 +1,7 @@
-import { ConfigurationError, RuntimeError, ValidationError, serializeError, redactUrl, type SerializedError } from '@dream_engine/core';
+import { ConfigurationError } from '@dream_engine/core';
+import type { AgentResult } from './tools.js';
 import type { LocalModelClient } from './local-model.js';
-import type { ToolRegistry, AgentResult } from './tools.js';
+
 
 /**
  * Provider-agnostic reasoning contract shared by Agent 1 (browser operator),

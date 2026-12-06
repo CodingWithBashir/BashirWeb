@@ -1,6 +1,6 @@
 import { ConfigurationError, RuntimeError, ValidationError } from '@dream_engine/core';
 import {
-  ToolRegistry,
+  type ToolRegistry,
   CollaborationOrchestrator,
   type ReasoningModel,
   type ReasoningInput,

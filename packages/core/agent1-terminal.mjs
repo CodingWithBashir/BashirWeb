@@ -39,7 +39,6 @@ let host = '127.0.0.1';
 let fullAccess = false;
 let noSandbox = true;
 let maxSteps = 30;
-let stepTimeoutMs = 60_000;
 let responseTimeoutMs = 120_000;
 
 for (let i = 0; i < args.length; i++) {
@@ -63,7 +62,8 @@ for (let i = 0; i < args.length; i++) {
       maxSteps = parseInt(args[++i], 10);
       break;
     case '--step-timeout':
-      stepTimeoutMs = parseInt(args[++i], 10);
+      // Accepted for CLI compatibility (step timeout is handled per-request)
+      parseInt(args[++i], 10);
       break;
     case '--response-timeout':
       responseTimeoutMs = parseInt(args[++i], 10);
@@ -311,7 +311,7 @@ const server = createServer(async (req, res) => {
 
     // Extension polls this to retrieve pending requests from Agent 1
     if (url.pathname === '/v1/extension/poll' && req.method === 'POST') {
-      const body = await readBody(req);
+      await readBody(req); // Read and discard body (poll sends empty JSON)
       extensionConnected = true;
       extensionLastSeen = Date.now();
 
@@ -332,7 +332,7 @@ const server = createServer(async (req, res) => {
 
     // Extension sends a response back to a pending request
     if (url.pathname === '/v1/extension/respond' && req.method === 'POST') {
-      const body = await readBody(req);
+      const body = await readBody(req); // Read and discard body (poll sends empty JSON)
       extensionConnected = true;
       extensionLastSeen = Date.now();
 
@@ -349,7 +349,7 @@ const server = createServer(async (req, res) => {
 
     // Extension sends an event (tab detected, status, etc.)
     if (url.pathname === '/v1/extension/event' && req.method === 'POST') {
-      const body = await readBody(req);
+      const body = await readBody(req); // Read and discard body (poll sends empty JSON)
       extensionConnected = true;
       extensionLastSeen = Date.now();
 
@@ -512,7 +512,7 @@ function parseAiDecision(text) {
  * Executes a browser action through the extension.
  * Returns an observation string describing what happened.
  */
-async function executeBrowserAction(decision, stepNumber) {
+async function executeBrowserAction(decision, _stepNumber) {
   const { action } = decision;
 
   switch (action) {

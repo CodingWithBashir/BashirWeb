@@ -20,7 +20,6 @@
 
   // ── Response detection state ────────────────────────────────────────────
 
-  let lastResponseText = '';
   let responseComplete = false;
   let responseStartTime = 0;
   let responseObserver = null;
@@ -269,7 +268,6 @@
     currentSubmitText = text;
     responseComplete = false;
     responseStartTime = Date.now();
-    lastResponseText = '';
     responseSignature = '';
 
     // Clear the response observer
@@ -384,20 +382,17 @@
         if (!stopBtn || stopBtn.disabled) {
           if (!typing) {
             responseComplete = true;
-            lastResponseText = text;
           }
         }
         // Also consider complete if we've waited long enough and text is substantial
         else if (text.length > 100 && Date.now() - responseStartTime > 20000) {
           if (!typing) {
             responseComplete = true;
-            lastResponseText = text;
           }
         }
       }
     } else {
       responseSignature = signature;
-      lastResponseText = text;
       responseComplete = false; // Still generating
     }
   }

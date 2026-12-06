@@ -1,7 +1,6 @@
 import { promises as fs } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { ValidationError, RuntimeError, serializeError } from '@dream_engine/core';
-import { isPathInside, sanitizeFilename } from '@dream_engine/security';
+import { dirname, join, resolve } from 'node:path';
+import { RuntimeError } from '@dream_engine/core';
 import { ToolRegistry, defineTool, type ToolContext } from '@dream_engine/agent';
 import type { GateLike } from './permission.js';
 

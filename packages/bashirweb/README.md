@@ -650,7 +650,7 @@ Press **Ctrl+C** in the terminal. Agent 1:
 All endpoints except `/v1/extension/ping` require authentication:
 
 - **Token generation**: Cryptographically secure random token generated at startup
-- **Token transport**: Sent via `Authorization: Bearer <token>` header or `?token=` query param
+- **Token transport**: Sent via `Authorization: Bearer <token>` header only (tokens are never accepted via URL query parameters to avoid leakage in logs)
 - **Token verification**: SHA-256 hash comparison (constant-time)
 - **Token security**: Token is only shown in the terminal once at startup so the user can copy it into the extension; it is never logged in request handlers or response bodies
 - **CORS**: Restricted to the localhost origin — no permissive `*` origin

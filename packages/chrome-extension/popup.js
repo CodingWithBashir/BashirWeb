@@ -129,10 +129,10 @@ async function rescanTabs() {
 async function testConnection() {
   elements.testBtn.disabled = true;
   elements.testBtn.textContent = 'Testing...';
+  const url = elements.agentUrl.value.trim() || DEFAULT_URL;
+  const token = elements.authToken.value.trim();
+  const authHeader = token ? { 'Authorization': `Bearer ${token}` } : {};
   try {
-    const url = elements.agentUrl.value.trim() || DEFAULT_URL;
-    const token = elements.authToken.value.trim();
-    const authHeader = token ? { 'Authorization': `Bearer ${token}` } : {};
 
     const res = await fetch(`${url}/v1/extension/ping`);
     if (res.ok) {
@@ -141,7 +141,7 @@ async function testConnection() {
         updateStatusUI('disconnected', 'Agent 1 requires authentication. Enter the token in the field above.', false);
       } else {
         // Test authenticated endpoint
-        const authRes = await fetch(`${url}/v1/extension/poll${token ? `?token=${encodeURIComponent(token)}` : ''}`, {
+        const authRes = await fetch(`${url}/v1/extension/poll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeader },
           body: '{}',

@@ -15,8 +15,8 @@
  * const code = generator.generate('My test');
  * ```
  */
-import { ValidationError } from '@dream_engine/core';
 import type { BashirBrowser, BashirPage } from '@dream_engine/browser';
+import type { BashirContext } from './context.js';
 
 /** A single recorded browser action. */
 export interface RecordedAction {
@@ -73,7 +73,7 @@ export class CodegenGenerator {
   /** Attaches to a browser and intercepts all page actions for recording. */
   async attach(browser: BashirBrowser): Promise<void> {
     this.attachedBrowser = browser;
-    browser.on('context', (context: import('./context.js').BashirContext) => {
+    browser.on('context', (context: BashirContext) => {
       context.on('page', (page: BashirPage) => this.attachPage(page));
     });
     // Also attach to existing pages

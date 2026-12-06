@@ -1,8 +1,8 @@
 import { ConfigurationError, RuntimeError, ValidationError, serializeError } from '@dream_engine/core';
-import { TaskStore, type AgentTask, type TaskStatus } from './engine.js';
-import type { ToolRegistry, AgentResult } from './tools.js';
+import { type TaskStore, type AgentTask, type TaskStatus } from './engine.js';
+import type { ToolRegistry } from './tools.js';
 import type { ReasoningModel, ReasoningInput, ModelDecision } from './providers.js';
-import type { LocalModelClient } from './local-model.js';
+
 
 export type { ReasoningModel, ReasoningInput, ModelDecision } from './providers.js';
 export type { AgentTask, TaskStatus, TaskStore } from './engine.js';
@@ -453,10 +453,6 @@ export class MultiAgentOrchestrator {
   }
 
   private planInput(task: OrchestrationTask): ReasoningInput {
-    const toolNames = [
-      ...(this.browser?.toolNames() ?? []).map((n) => `browser:${n}`),
-      ...(this.computer?.toolNames() ?? []).map((n) => `computer:${n}`),
-    ];
     return {
       goal: task.objective,
       tools: this.planTools(),

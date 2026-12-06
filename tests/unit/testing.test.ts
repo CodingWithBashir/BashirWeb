@@ -298,8 +298,8 @@ describe('Codegen', () => {
     expect(code).toContain("await page.locator('input[name=user]').fill('admin')");
   });
 
-  it('records type, press, check, select, hover, dragAndDrop, waitFor, screenshot', () => {
-    const { CodegenGenerator } = require('@dream_engine/browser');
+  it('records type, press, check, select, hover, dragAndDrop, waitFor, screenshot', async () => {
+    const { CodegenGenerator } = await import('@dream_engine/browser');
     const gen = new CodegenGenerator();
     gen.recordType('input', 'hello');
     gen.recordPress('input', 'Enter');
@@ -320,8 +320,8 @@ describe('Codegen', () => {
     expect(code).toContain("screenshot");
   });
 
-  it('clears recorded actions', () => {
-    const { CodegenGenerator } = require('@dream_engine/browser');
+  it('clears recorded actions', async () => {
+    const { CodegenGenerator } = await import('@dream_engine/browser');
     const gen = new CodegenGenerator();
     gen.recordGoto('https://a.com');
     expect(gen.getActions().length).toBeGreaterThan(0);

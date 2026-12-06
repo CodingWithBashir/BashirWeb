@@ -35,6 +35,35 @@ export default tseslint.config(
   },
   {
     files: ['**/*.mjs', '**/*.js'],
-    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+    languageOptions: { globals: { process: 'readonly', console: 'readonly', setInterval: 'readonly', clearInterval: 'readonly' } },
+  },
+  {
+    // Chrome extension files run in the extension context with chrome.* APIs
+    // and browser globals that Node.js doesn't provide.
+    files: ['packages/chrome-extension/**/*.js'],
+    languageOptions: {
+      globals: {
+        chrome: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        window: 'readonly',
+        document: 'readonly',
+        Event: 'readonly',
+        InputEvent: 'readonly',
+        KeyboardEvent: 'readonly',
+        MutationObserver: 'readonly',
+        Element: 'readonly',
+        Node: 'readonly',
+        MessageEvent: 'readonly',
+      },
+    },
+  },
+  {
+    // Agent 1 terminal is a CLI tool — console.log is its primary output.
+    files: ['packages/core/agent1-terminal.mjs'],
+    rules: { 'no-console': 'off' },
   },
 );

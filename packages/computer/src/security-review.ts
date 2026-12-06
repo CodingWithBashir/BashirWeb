@@ -4,8 +4,7 @@ import {
   type PermissionLevel,
   type PermissionCheck,
   PermissionGate,
-  PERMISSION_LEVELS,
-  capabilitiesFor,
+  type capabilitiesFor,
 } from './permission.js';
 
 export type { PermissionLevel, PermissionCheck, PermissionGate, PermissionCapabilities } from './permission.js';
