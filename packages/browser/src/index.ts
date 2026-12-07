@@ -114,3 +114,39 @@ export type { ScannedElement, ScanResult } from './smart/dom-scan.js';
 
 // Codegen — record browser interactions and generate test code.
 export { CodegenGenerator, createCodegen, type RecordedAction, type CodegenActionType, type CodegenOptions } from './codegen.js';
+
+// Visual diff — pixel-by-pixel screenshot comparison for visual regression testing.
+export {
+  diffScreenshots,
+  saveBaseline,
+  loadBaseline,
+  visualRegression,
+  type VisualDiffOptions,
+  type VisualDiffResult,
+} from './visual-diff.js';
+
+// Accessibility audit — WCAG 2.1 A/AA conformance checks.
+export {
+  auditAccessibility,
+  quickA11yCheck,
+  type A11yReport,
+  type A11yIssue,
+  type A11ySeverity,
+  type A11yRuleId,
+} from './accessibility.js';
+
+// Performance profiling — Core Web Vitals collection and scoring.
+export {
+  collectPerformance,
+  profilePerformance,
+  type PerformanceReport,
+  type PerformanceMetric,
+} from './performance.js';
+
+// Screen recording — capture webm video of the page during automation.
+export {
+  startScreencast,
+  screencastUntil,
+  type ScreencastHandle,
+  type ScreencastOptions,
+} from './screencast.js';

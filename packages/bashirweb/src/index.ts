@@ -15,6 +15,42 @@ export { BrowserConsole, type ConsoleEntry, type ConsoleSink } from './browser-c
 // Agent 1 Terminal — Chrome Extension Bridge (library API).
 export { startAgent1Terminal, type Agent1TerminalOptions, type Agent1TaskResult } from './agent1-terminal.js';
 
+// Feature catalog — 30 features beyond Playwright.
+export { FEATURES, listFeatures, featuresByStatus, featureSummary, formatFeatureTable, TOTAL_FEATURES, type FeatureInfo, type FeatureCategory, type FeatureStatus } from './features.js';
+
+// New browser capability modules (re-exported from @dream_engine/browser).
+export {
+  diffScreenshots,
+  saveBaseline,
+  loadBaseline,
+  visualRegression,
+  type VisualDiffOptions,
+  type VisualDiffResult,
+} from '@dream_engine/browser';
+
+export {
+  auditAccessibility,
+  quickA11yCheck,
+  type A11yReport,
+  type A11yIssue,
+  type A11ySeverity,
+  type A11yRuleId,
+} from '@dream_engine/browser';
+
+export {
+  collectPerformance,
+  profilePerformance,
+  type PerformanceReport,
+  type PerformanceMetric,
+} from '@dream_engine/browser';
+
+export {
+  startScreencast,
+  screencastUntil,
+  type ScreencastHandle,
+  type ScreencastOptions,
+} from '@dream_engine/browser';
+
 // Re-export the building blocks so most users only need the `bashirweb` package.
 export * from '@dream_engine/core';
 export * from '@dream_engine/security';

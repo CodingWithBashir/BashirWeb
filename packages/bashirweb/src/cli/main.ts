@@ -66,6 +66,11 @@ COMMANDS
   agent status                          Show orchestration task persistence location
 
   trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer
+  features                              List all 30 BashirWeb features
+  compare                               BashirWeb vs Playwright comparison table
+  a11y <url> [--json]                   Run WCAG accessibility audit on a page
+  perf <url> [--json]                   Collect performance metrics (Core Web Vitals)
+  diff <baseline.png> <current.png>     Visual diff between two screenshots
 
 GLOBAL OPTIONS
   --config <file>     Use a specific config file
@@ -282,6 +287,80 @@ Examples:
   bashirweb artifacts prune
   bashirweb artifacts delete screenshots/old.png
 `,
+  features: `bashirweb features
+
+List all 30 BashirWeb features beyond Playwright, categorized by type.
+
+Shows the full feature catalog with categories and status (exclusive, better,
+enhanced, or parity) for each feature.
+
+Examples:
+  bashirweb features
+`,
+  compare: `bashirweb compare
+
+Display the BashirWeb vs Playwright feature comparison table.
+
+Shows all 30 features side-by-side with BashirWeb's status and Playwright's
+equivalent (if any). Each row has a green checkmark for BashirWeb performance
+and a mark for Playwright.
+
+Examples:
+  bashirweb compare
+`,
+  a11y: `bashirweb a11y <url> [--json]
+
+Run a WCAG 2.1 A/AA accessibility audit on a web page.
+
+Arguments:
+  <url>                   The URL to audit
+
+Options:
+  --json                  Machine-readable output
+
+Checks: image alt text, button names, form labels, heading order, document
+title, HTML lang, duplicate IDs, link names, and empty headings.
+
+Examples:
+  bashirweb a11y https://example.com
+  bashirweb a11y https://example.com --json
+`,
+  perf: `bashirweb perf <url> [--json]
+
+Collect web performance metrics (Core Web Vitals) from a page.
+
+Arguments:
+  <url>                   The URL to profile
+
+Options:
+  --json                  Machine-readable output
+
+Metrics: LCP, FCP, TTI, DOM Content Loaded, Load Complete, Transfer Size.
+Each metric is scored 0-100 with a good / needs-improvement / poor rating.
+
+Examples:
+  bashirweb perf https://example.com
+  bashirweb perf https://example.com --json
+`,
+  diff: `bashirweb diff <baseline.png> <current.png> [--threshold 0.01] [--json]
+
+Compare two screenshots with pixel-level visual diff.
+
+Arguments:
+  <baseline.png>           Baseline screenshot
+  <current.png>           Current screenshot to compare
+
+Options:
+  --threshold <0-1>       Maximum allowed diff ratio (default: 0.01)
+  --json                  Machine-readable output
+
+Returns similarity score, diff ratio, changed pixel count, and pass/fail
+based on the threshold.
+
+Examples:
+  bashirweb diff baseline.png current.png
+  bashirweb diff baseline.png current.png --threshold 0.05
+`,
 };
 
 /** Gets help for a specific command, or the general help if not found. */
@@ -324,6 +403,10 @@ const OPTIONS = {
   bail: { type: 'boolean' },
   list: { type: 'boolean' },
   timeout: { type: 'string' },
+  threshold: { type: 'string' },
+  // new feature commands
+  a11y: { type: 'boolean' },
+  perf: { type: 'boolean' },
   retries: { type: 'string' },
   workers: { type: 'string' },
   reporter: { type: 'string' },
@@ -750,6 +833,104 @@ async function main(argv: string[]): Promise<number> {
         process.on('SIGTERM', stop);
       });
       return 0;
+    }
+
+    case 'features': {
+      // List all 30 BashirWeb features beyond Playwright.
+      const { formatFeatureTable } = await import('../features.js');
+      process.stdout.write(formatFeatureTable());
+      return 0;
+    }
+
+    case 'compare': {
+      // BashirWeb vs Playwright feature comparison.
+      const { formatComparisonTable } = await import('../features.js');
+      process.stdout.write(formatComparisonTable());
+      return 0;
+    }
+
+    case 'a11y': {
+      const url = rest[0];
+      if (!url) {
+        process.stderr.write('Usage: bashirweb a11y <url> [--json]\n');
+        return 1;
+      }
+      return withBw(values, async (bw) => {
+        const page = await bw.openPage(url);
+        try {
+          const { auditAccessibility } = await import('@dream_engine/browser');
+          const report = await auditAccessibility(page as never);
+          if (values.json) {
+            process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          } else {
+            process.stdout.write(`\nAccessibility Audit: ${url}\n`);
+            process.stdout.write('═'.repeat(70) + '\n');
+            process.stdout.write(`  Score: ${report.summary.score}/100  ${report.summary.passed ? '✓ PASSED' : '✗ FAILED'}\n`);
+            process.stdout.write(`  Issues: ${report.summary.total} (Critical: ${report.summary.critical}, Serious: ${report.summary.serious}, Moderate: ${report.summary.moderate}, Minor: ${report.summary.minor})\n`);
+            if (report.issues.length > 0) {
+              process.stdout.write('─'.repeat(70) + '\n');
+              for (const issue of report.issues) {
+                const mark = issue.severity === 'critical' ? '✗' : issue.severity === 'serious' ? '⚠' : issue.severity === 'moderate' ? '△' : '○';
+                process.stdout.write(`  ${mark} [${issue.severity}] ${issue.message}${issue.selector ? ` (${issue.selector})` : ''}\n`);
+              }
+            }
+            process.stdout.write('\n');
+          }
+          return report.summary.passed ? 0 : 1;
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
+    case 'perf': {
+      const url = rest[0];
+      if (!url) {
+        process.stderr.write('Usage: bashirweb perf <url> [--json]\n');
+        return 1;
+      }
+      return withBw(values, async (bw) => {
+        const page = await bw.openPage(url);
+        try {
+          const { profilePerformance } = await import('@dream_engine/browser');
+          const report = await profilePerformance(page as never, { json: Boolean(values['json']) });
+          if (values.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          return report.overallRating === 'good' ? 0 : 1;
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
+    case 'diff': {
+      const baselinePath = rest[0];
+      const currentPath = rest[1];
+      if (!baselinePath || !currentPath) {
+        process.stderr.write('Usage: bashirweb diff <baseline.png> <current.png> [--threshold 0.01] [--json]\n');
+        return 1;
+      }
+      return withBw(values, async () => {
+        const { diffScreenshots } = await import('@dream_engine/browser');
+        const { readFileSync } = await import('node:fs');
+        const baseline = readFileSync(baselinePath);
+        const current = readFileSync(currentPath);
+        const threshold = values.threshold ? parseFloat(String(values.threshold)) : 0.01;
+        const result = diffScreenshots(baseline, current, { threshold });
+        if (values.json) {
+          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } else {
+          process.stdout.write(`\nVisual Diff Comparison\n`);
+          process.stdout.write('═'.repeat(70) + '\n');
+          process.stdout.write(`  Baseline: ${baselinePath}\n`);
+          process.stdout.write(`  Current:  ${currentPath}\n`);
+          process.stdout.write(`  Similarity: ${(result.similarity * 100).toFixed(2)}%\n`);
+          process.stdout.write(`  Diff ratio: ${(result.diffRatio * 100).toFixed(2)}%\n`);
+          process.stdout.write(`  Changed pixels: ${result.changedPixels} / ${result.totalPixels}\n`);
+          process.stdout.write(`  Result: ${result.passed ? '✓ PASSED' : '✗ FAILED'} (threshold ${threshold})\n`);
+          process.stdout.write('\n');
+        }
+        return result.passed ? 0 : 1;
+      });
     }
 
     case 'mcp':
