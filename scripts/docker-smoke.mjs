@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* global fetch */
 // End-to-end smoke test for a running BashirWeb server (used by CI against the Docker image).
 //
 //   BW_URL=http://127.0.0.1:7070 BW_TOKEN=... FIXTURES_URL=http://fixtures node scripts/docker-smoke.mjs

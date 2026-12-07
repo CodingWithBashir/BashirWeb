@@ -1,7 +1,7 @@
 {
   "name": "bashirweb",
   "version": "0.1.3",
-  "description": "BashirWeb \u2014 universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
+  "description": "BashirWeb — universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -23,11 +23,13 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "scripts"
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "postinstall": "node scripts/postinstall.mjs"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",

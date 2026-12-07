@@ -163,3 +163,4 @@ dist/
 *.png.actual
 test-results/
 apps/dashboard/dist/
+packages/bashirweb/.bashirweb-version-cache.json

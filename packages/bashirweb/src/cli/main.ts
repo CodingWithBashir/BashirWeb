@@ -15,45 +15,284 @@ import { createLocalModel } from '@dream_engine/agent';
 
 const HELP = `bashirweb ${VERSION} — browser automation, search and crawling
 
-Usage: bashirweb <command> [options]
+BashirWeb is a universal browser automation, web search, crawling, content
+extraction, and AI-ready web interaction toolkit for TypeScript.
 
-Commands:
+USAGE
+  bashirweb <command> [options]
+  bashirweb help [command]    Show detailed help for a specific command
+
+COMMANDS
   init [--force]                         Create bashirweb.config.json in the current directory
   version                                Print the version
+  help [command]                         Show detailed help (use: help search, help crawl, help agent, etc.)
   config [--json]                        Print the resolved configuration (secrets redacted)
   doctor                                 Check Node.js, SQLite FTS5, browsers, data dir and sources
   status [--json]                        Show index, crawl history and server status
-  search <query> [--mode local|sources|hybrid|live] [--limit n] [--page n] [--json]
-  crawl <url...> [--depth n] [--max-pages n] [--delay ms] [--no-sitemaps] [--render] [--json]
+
+  search <query>                         Search the web or local index
+        [--mode local|sources|hybrid|live] [--limit n] [--page n] [--json]
+
+  crawl <url...>                         Crawl one or more URLs
+        [--depth n] [--max-pages n] [--delay ms] [--no-sitemaps] [--render] [--json]
+
   index add <url> | index stats          Manage the local search index
-  extract <url> [--format markdown|text|html|json] [--render]
+  extract <url>                         Extract page content
+        [--format markdown|text|html|json] [--render]
+
   browser list                           List detected browser engines
   browser launch [url] [--engine e] [--headed]   Launch a browser and keep it open until Ctrl+C
-  browser install [engine...] [--with-deps]      Download browsers (and ffmpeg, for video) for the bundled Playwright
-  artifacts list [kind] | artifacts stats       Files under the data directory (screenshots, traces, HAR ...)
-  artifacts prune | artifacts delete <id>       Apply the artifacts.* limits now / delete one artifact by id
+  browser install [engine...] [--with-deps]      Download browsers (chromium, firefox, webkit, ffmpeg)
+
+  artifacts list [kind] | artifacts stats       Files under the data directory
+  artifacts prune | artifacts delete <id>       Apply limits / delete one artifact by id
+
   workflow validate <file>               Validate a workflow JSON file
   workflow run <file|id> [--input k=v]...        Run a workflow
   workflow list | workflow history       List saved workflows / recent runs
-  test [files...] [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>]
-                                          Run tests (see @dream_engine/testing)
-                                          [--bail] [--list] [--timeout ms] [--retries n]
-                                          [--workers n] [--reporter r] [--browser e]
+
+  test [files...]                       Run tests
+        [--grep <re>] [--grep-invert] [--tags a,b] [--project <n>]
+        [--bail] [--list] [--timeout ms] [--retries n] [--workers n]
+        [--reporter r] [--browser e]
+
   server start [--host h] [--port p]     Start the hosted HTTP API (foreground)
   server stop                            Stop a server started from this data directory
+
   mcp                                    Serve the agent tools over MCP (stdio)
+
   agent run "<objective>"                Run the unified multi-agent orchestrator (LOCAL AI only)
   agent models                          Detect installed local models (Ollama / OpenAI-compatible)
   agent status                          Show orchestration task persistence location
-  trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer for a recorded trace
 
-Global options:
+  trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer
+
+GLOBAL OPTIONS
   --config <file>     Use a specific config file
   --data-dir <dir>    Override the data directory
   --remote <url>      Use a remote BashirWeb server (token from BASHIRWEB_TOKEN)
   --json              Machine-readable output
-  -h, --help          Show help
+  -h, --help          Show this help
+
+AGENT 1 — CHROME EXTENSION BRIDGE
+  Agent 1 uses your existing Google Chrome session (with logged-in ChatGPT/
+  DeepSeek/Gemini/Claude tabs) as its reasoning engine. It starts a local
+  service, generates a short auth token, and connects to a Chrome extension
+  that relays prompts/responses between the AI chat and the browser.
+
+  Quick start (CLI wrapper):
+    node packages/core/agent1-terminal.mjs --full-access
+
+  Programmatic (import in your own code):
+    import { startAgent1Terminal } from 'bashirweb';
+    await startAgent1Terminal({ fullAccess: true, noSandbox: true });
+
+  After starting, paste the auth token into the extension popup, select your
+  AI chat tab, then type tasks at the Bashirweb> prompt.
+
+EXAMPLES
+  bashirweb init                          Create a config file
+  bashirweb doctor                        Check your environment
+  bashirweb search "pumped storage" --mode hybrid
+  bashirweb crawl https://docs.example.com --depth 2 --max-pages 50
+  bashirweb extract https://example.com --format markdown
+  bashirweb browser launch https://example.com
+  bashirweb workflow run ./my-workflow.json --input url=https://example.com
+  bashirweb test --project unit --grep "search"
+  bashirweb server start --host 0.0.0.0 --port 7070
+  bashirweb agent run "Research top-rated laptops and compare specs"
+
+DOCUMENTATION
+  GitHub:     https://github.com/CodingWithBashir/BashirWeb
+  Docs:       https://github.com/CodingWithBashir/BashirWeb/tree/main/docs
+  Agent 1:    See "Agent 1 with Chrome Extension" section in README.md
 `;
+
+/** Detailed per-command help. */
+const COMMANDS_HELP: Record<string, string> = {
+  search: `bashirweb search <query> [options]
+
+Search the web or local index.
+
+Arguments:
+  <query>               The search query string
+
+Options:
+  --mode <local|sources|hybrid|live>  Search mode (default: from config)
+  --limit <n>           Maximum results (default: from config)
+  --page <n>            Result page number
+  --json                Machine-readable output
+
+Examples:
+  bashirweb search "pumped storage"
+  bashirweb search "typescript browser automation" --mode hybrid --limit 10
+`,
+  crawl: `bashirweb crawl <url...> [options]
+
+Crawl one or more URLs and index their content.
+
+Arguments:
+  <url...>              One or more seed URLs to crawl
+
+Options:
+  --depth <n>           Maximum crawl depth (default: from config)
+  --max-pages <n>       Maximum pages to crawl (default: from config)
+  --delay <ms>          Delay between requests to the same host
+  --no-sitemaps         Do not use sitemaps
+  --render              Render pages in a browser (for JS-heavy sites)
+  --json                Machine-readable output
+
+Examples:
+  bashirweb crawl https://docs.example.com
+  bashirweb crawl https://docs.example.com --depth 3 --max-pages 200
+`,
+  extract: `bashirweb extract <url> [options]
+
+Extract structured content from a web page.
+
+Arguments:
+  <url>                 The URL to extract
+
+Options:
+  --format <markdown|text|html|json>  Output format (default: markdown)
+  --render              Render the page in a browser before extracting
+
+Examples:
+  bashirweb extract https://example.com
+  bashirweb extract https://example.com --format json
+`,
+  browser: `bashirweb browser <subcommand> [options]
+
+Manage browser engines.
+
+Subcommands:
+  list                  List detected browser engines
+  launch [url] [--engine e] [--headed]  Launch a browser interactively
+  install [engine...] [--with-deps]     Install browsers (chromium, firefox, webkit, ffmpeg)
+
+Options:
+  --engine <chromium|firefox|webkit>   Browser engine (for launch)
+  --headed                             Show the browser window
+  --with-deps                          Install system dependencies
+
+Examples:
+  bashirweb browser list
+  bashirweb browser launch https://example.com
+  bashirweb browser install chromium firefox --with-deps
+`,
+  workflow: `bashirweb workflow <subcommand> [options]
+
+Validate, run, and manage workflows.
+
+Subcommands:
+  validate <file>              Validate a workflow JSON file
+  run <file|id> [--input k=v]  Run a workflow (file path or saved id)
+  list                         List saved workflows
+  history                      Show recent run history
+
+Options:
+  --input <key=value>          Provide workflow inputs (repeatable)
+
+Examples:
+  bashirweb workflow validate ./workflow.json
+  bashirweb workflow run ./workflow.json --input url=https://example.com
+  bashirweb workflow list
+  bashirweb workflow history
+`,
+  agent: `bashirweb agent <subcommand> [options]
+
+Run the unified multi-agent orchestrator using a LOCAL AI model.
+
+Subcommands:
+  run "<objective>"   Run the orchestrator with a natural-language objective
+  models              Detect installed local models (Ollama / OpenAI-compatible)
+  status              Show orchestration task persistence location
+
+The orchestrator uses Agent 1 (browser) and Agent 2 (computer) to work
+towards your objective. It requires a local AI model (Ollama or
+OpenAI-compatible endpoint). No cloud AI APIs are used.
+
+Examples:
+  bashirweb agent models
+  bashirweb agent run "Research top-rated laptops and compare specs"
+  bashirweb agent status
+`,
+  server: `bashirweb server <subcommand> [options]
+
+Manage the hosted HTTP API server.
+
+Subcommands:
+  start [--host h] [--port p]   Start the server (foreground)
+  stop                          Stop a server for this data directory
+
+Options:
+  --host <host>                 Bind host (default: from config)
+  --port <port>                 Bind port (default: from config)
+
+The server exposes the BashirWeb API over HTTP with bearer token
+authentication. Set BASHIRWEB_SERVER_TOKENS for shared use.
+
+Examples:
+  bashirweb server start
+  bashirweb server start --host 0.0.0.0 --port 7070
+  bashirweb server stop
+`,
+  test: `bashirweb test [files...] [options]
+
+Run tests using the built-in test runner.
+
+Arguments:
+  [files...]              Specific test files to run
+
+Options:
+  --grep <re>             Only run tests matching the pattern
+  --grep-invert           Skip tests matching the pattern
+  --tags <a,b>            Filter by tags
+  --project <n>           Run a specific project
+  --bail                  Stop on first failure
+  --list                  List tests without running
+  --timeout <ms>          Per-test timeout
+  --retries <n>           Number of retries on failure
+  --workers <n>           Number of worker processes
+  --reporter <r>          Reporter (dot, list, json, junit, html, terminal)
+  --browser <e>           Browser engine for browser tests
+
+Examples:
+  bashirweb test
+  bashirweb test tests/unit/search.test.ts --grep "index"
+  bashirweb test --project unit --bail
+`,
+  artifacts: `bashirweb artifacts <subcommand> [options]
+
+Manage files under the data directory (screenshots, traces, HAR, etc.).
+
+Subcommands:
+  list [kind]              List artifacts (optionally by kind)
+  stats                    Show artifact statistics
+  prune                    Apply age/size limits and delete old files
+  delete <id>              Delete a specific artifact by id
+
+Options:
+  --json                   Machine-readable output
+
+Examples:
+  bashirweb artifacts list
+  bashirweb artifacts list screenshots
+  bashirweb artifacts stats
+  bashirweb artifacts prune
+  bashirweb artifacts delete screenshots/old.png
+`,
+};
+
+/** Gets help for a specific command, or the general help if not found. */
+function getCommandHelp(command: string): string {
+  return COMMANDS_HELP[command] ?? `bashirweb ${command}
+
+No detailed help available for this command.
+
+Run "bashirweb --help" for the full list of commands and options.
+`;
+}
 
 const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
@@ -142,8 +381,13 @@ async function main(argv: string[]): Promise<number> {
   const values = parsed.values as Values;
   const positionals = parsed.positionals;
   const [cmd, sub, ...rest] = positionals;
-  if (values['help'] || !cmd || cmd === 'help') {
+  if (values['help'] || !cmd) {
     process.stdout.write(HELP);
+    return 0;
+  }
+  if (cmd === 'help') {
+    const topic = sub;
+    process.stdout.write(topic ? getCommandHelp(topic) : HELP);
     return 0;
   }
   switch (cmd) {
