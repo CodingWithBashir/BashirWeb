@@ -29,10 +29,13 @@ await startAgent1Terminal({ fullAccess: true, noSandbox: true });
 - [Why BashirWeb](#why-bashirweb)
 - [Install](#install)
 - [What's New](#whats-new)
+- [Usage Guide — 26 New Features](#usage-guide--26-new-features-v015)
 - [BashirWeb vs Playwright](#bashirweb-vs-playwright)
 - [Quick Start](#quick-start)
 - [CLI Reference](#cli-reference)
 - [Agent 1 — Chrome Extension Bridge](#agent-1--chrome-extension-bridge)
+  - [Agent 1 — Test Code](#agent-1--test-code)
+  - [Troubleshooting](#troubleshooting)
 - [Architecture](#architecture)
 - [Browser Automation](#browser-automation)
   - [Launching a browser](#launching-a-browser)
@@ -168,23 +171,554 @@ enhanced, or at parity with Playwright.
 | 28 | **Approval Workflow** | ✅ EXCLUSIVE — prompt/allow/deny for destructive actions | ❌ Not available |
 | 29 | **Session Persistence Across Restarts** | ✅ ENHANCED — TTL, idle cleanup, save/restore | △ Limited — storageState only |
 | 30 | **HTTP Server Mode with Auth** | ✅ EXCLUSIVE — hosted API with bearer tokens | ❌ Not available |
+| 31 | **Video Recording Pipeline** | ✅ EXCLUSIVE — record, convert, trim, stitch video clips | ❌ Not available |
+| 32 | **Test Flake Detection** | ✅ EXCLUSIVE — statistical flake scoring from repeated runs | ❌ Not available |
+| 33 | **Video Annotation & Highlighting** | ✅ EXCLUSIVE — timestamps, markers, notes, clip summaries | ❌ Not available |
+| 34 | **Multi-Video Composition** | ✅ EXCLUSIVE — combine clips with transitions & timelines | ❌ Not available |
+| 35 | **Test Impact Analysis** | ✅ EXCLUSIVE — file-dependency test impact mapping | ❌ Not available |
+| 36 | **Contract Testing** | ✅ EXCLUSIVE — API schema validation & breaking change detection | ❌ Not available |
+| 37 | **Load & Stress Testing** | ✅ EXCLUSIVE — concurrent user simulation with latency percentiles | ❌ Not available |
+| 38 | **Mutation Testing** | ✅ EXCLUSIVE — code mutation operators with effectiveness score | ❌ Not available |
+| 39 | **Multi-Browser Matrix Testing** | ✅ EXCLUSIVE — parallel cross-browser runs with consistency scoring | ❌ Not available |
+| 40 | **AI-Powered Test Generation** | ✅ EXCLUSIVE — NL requirements → runnable test suites | ❌ Not available |
+| 41 | **Agent Memory & Context** | ✅ EXCLUSIVE — persistent cross-task memory for AI agents | ❌ Not available |
+| 42 | **Natural Language Automation** | ✅ EXCLUSIVE — NL descriptions → executable workflows | ❌ Not available |
+| 43 | **Agent Self-Evaluation** | ✅ EXCLUSIVE — AI self-assessment with mistake tracking | ❌ Not available |
+| 44 | **Geolocation & Device Simulation** | ✅ ENHANCED — 8 predefined device profiles + env overrides | △ Limited — context options only |
+| 45 | **WebRTC & Real-Time Testing** | ✅ EXCLUSIVE — WebRTC connection & data channel testing | ❌ Not available |
+| 46 | **Browser Profile Vault** | ✅ EXCLUSIVE — encrypted persistent profiles with extensions | ❌ Not available |
+| 47 | **Notification & Permission Testing** | ✅ EXCLUSIVE — simulate & test browser notifications/permissions | ❌ Not available |
+| 48 | **Multi-Tab Orchestration** | ✅ EXCLUSIVE — coordinate multiple tabs with parallel execution | ❌ Not available |
+| 49 | **OCR & Image Text Extraction** | ✅ EXCLUSIVE — Tesseract.js OCR with confidence scoring | ❌ Not available |
+| 50 | **Structured Data Export** | ✅ EXCLUSIVE — JSON, CSV, Markdown, HTML, YAML export | ❌ Not available |
+| 51 | **Content Diffing** | ✅ EXCLUSIVE — LCS-based text/HTML diff with change % | ❌ Not available |
+| 52 | **Webhook & Event-Driven Automation** | ✅ EXCLUSIVE — trigger workflows on external events (HMAC verified) | ❌ Not available |
+| 53 | **Scheduled / Cron Automation** | ✅ EXCLUSIVE — cron expression scheduler with auto-rescheduling | ❌ Not available |
+| 54 | **CI/CD Integration** | ✅ EXCLUSIVE — generate configs for GitHub Actions, GitLab, Jenkins, CircleCI | ❌ Not available |
+| 55 | **Plugin System** | ✅ EXCLUSIVE — runtime plugin loading with lifecycle management | ❌ Not available |
+| 56 | **Dashboard Live Monitoring** | ✅ EXCLUSIVE — real-time test & session monitoring dashboard | ❌ Not available |
 
 ### Summary
 
 | Status | Count | Meaning |
 |--------|-------|---------|
-| ✅ EXCLUSIVE | 19 | Playwright has no equivalent at all |
+| ✅ EXCLUSIVE | 44 | Playwright has no equivalent at all |
 | ✅ BETTER | 3 | BashirWeb significantly improves on Playwright |
-| ✅ ENHANCED | 5 | BashirWeb does it better than Playwright |
+| ✅ ENHANCED | 6 | BashirWeb does it better than Playwright |
 | ✅ PARITY | 3 | BashirWeb matches Playwright |
 
 **All 56 features are tested and passed — ready to use.**
 
 ### Key differentiators
 
-- **19 exclusive features** — Search, crawling, extraction, AI agents, MCP, policy engine, accessibility audit, performance profiling, visual diff, screen recording, and more — none of which Playwright provides.
+- **44 exclusive features** — Video recording, flake detection, contract testing, load testing, mutation testing, matrix testing, AI test generation, agent memory, NL automation, self-evaluation, device simulation, WebRTC, profile vault, notifications, multi-tab, OCR, data export, content diffing, webhooks, cron, CI/CD, plugins, dashboard, search, crawling, extraction, AI agents, MCP, policy engine, accessibility audit, performance profiling, visual diff, screen recording, and more — none of which Playwright provides.
 - **No cloud dependencies** — Every core feature works offline. AI orchestration uses local models only.
 - **Security by design** — Policy engine, approval workflows, and consequential action classification that Playwright doesn't have.
+
+## Usage Guide — 26 New Features (v0.1.5)
+
+These 26 features go beyond what Playwright offers. Each is available via
+CLI commands and the TypeScript library API. All features are tested and passed.
+
+### 1. Video Recording Pipeline
+
+Record, convert, trim, and stitch video clips with annotations.
+
+**CLI:**
+```bash
+# Record a 30-second video of a page
+bashirweb video record https://example.com --duration 30
+
+# Compose multiple clips into one video
+bashirweb video compose clip1.webm clip2.webm clip3.webm
+
+# Annotate a video with a marker
+bashirweb video annotate recording.webm --type step
+```
+
+**Library:**
+```typescript
+import { recordVideo, convertVideo, trimVideo, stitchVideos } from 'bashirweb';
+
+const result = await recordVideo(page, {
+  path: 'recording.webm',
+  duration: 30,
+  outputDir: './videos',
+});
+```
+
+### 2. Test Flake Detection
+
+Detect flaky tests by running them repeatedly and analyzing pass/fail variance.
+
+**CLI:**
+```bash
+bashirweb flake tests/login.test.ts --runs 20
+```
+
+**Library:**
+```typescript
+import { detectFlake } from 'bashirweb';
+
+const report = await detectFlake(async () => {
+  // your test logic here
+  return true;
+}, { runs: 20 });
+
+console.log(`Flake score: ${report.flakeScore} — ${report.isFlaky ? 'FLAKY' : 'STABLE'}`);
+```
+
+### 3. Video Annotation & Highlighting
+
+Add timestamps, markers, notes, and highlights to recorded videos.
+
+**CLI:**
+```bash
+bashirweb video annotate recording.webm --type bug
+```
+
+**Library:**
+```typescript
+import { createAnnotation, generateVideoSummary } from 'bashirweb';
+
+const annotation = createAnnotation('recording.webm', 'step', 'User clicks login button', 12, 15);
+console.log(generateVideoSummary([annotation], 'recording.webm'));
+```
+
+### 4. Multi-Video Composition
+
+Combine multiple video clips with transitions, captions, and timeline management.
+
+**CLI:**
+```bash
+bashirweb video compose clip1.webm clip2.webm clip3.webm
+```
+
+**Library:**
+```typescript
+import { createCompositionPlan, addTransition, validateTimeline } from 'bashirweb';
+
+const plan = createCompositionPlan([
+  { source: 'clip1.webm', start: 0, duration: 10 },
+  { source: 'clip2.webm', start: 10, duration: 15 },
+]);
+addTransition(plan.timeline, 'fade', 0.5, 0);
+console.log(plan.ffmpegCommand);
+```
+
+### 5. Test Impact Analysis
+
+Determine which tests are affected by source code changes.
+
+**CLI:**
+```bash
+bashirweb impact src/login.ts src/auth.ts
+```
+
+**Library:**
+```typescript
+import { analyzeTestImpact } from 'bashirweb';
+
+const result = analyzeTestImpact({
+  changedFiles: ['src/login.ts', 'src/auth.ts'],
+  testDir: './tests',
+});
+console.log(`Affected: ${result.affectedTests.length}, Can skip: ${result.skippedTests.length}`);
+```
+
+### 6. Contract Testing
+
+Validate API responses against schemas and detect breaking changes.
+
+**CLI:**
+```bash
+bashirweb contract https://api.example.com/users --json
+```
+
+**Library:**
+```typescript
+import { validateResponse, compareSchemas } from 'bashirweb';
+
+const result = validateResponse('/api/users', response, {
+  type: 'object',
+  properties: {
+    id: { type: 'number', required: true },
+    name: { type: 'string', required: true },
+  },
+});
+console.log(result.passed ? 'PASSED' : result.errors.join('\n'));
+```
+
+### 7. Load & Stress Testing
+
+Simulate concurrent users hitting a page and measure performance.
+
+**CLI:**
+```bash
+bashirweb load https://example.com --users 50 --json
+```
+
+**Library:**
+```typescript
+import { runLoadTest } from 'bashirweb';
+
+const result = await runLoadTest({ url: 'https://example.com', users: 50, requestsPerUser: 10 });
+console.log(`Throughput: ${result.throughput} req/s, P95: ${result.latency.p95}ms`);
+```
+
+### 8. Mutation Testing
+
+Measure test suite effectiveness by introducing code mutations.
+
+**CLI:**
+```bash
+bashirweb mutation src/calculator.ts --json
+```
+
+**Library:**
+```typescript
+import { runMutationTest, MUTATION_OPERATORS } from 'bashirweb';
+
+const report = await runMutationTest(sourceCode, async (mutatedCode) => {
+  // Run your tests against the mutated code
+  return passed;
+});
+console.log(`Mutation score: ${report.score}%`);
+```
+
+### 9. Multi-Browser Matrix Testing
+
+Run the same test across Chromium, Firefox, and WebKit in parallel.
+
+**CLI:**
+```bash
+bashirweb matrix "login test" --browsers chromium,firefox,webkit
+```
+
+**Library:**
+```typescript
+import { runMatrixTest } from 'bashirweb';
+
+const report = await runMatrixTest('login', async (browser) => {
+  // Run test on the given browser
+  return { passed: true };
+}, { browsers: ['chromium', 'firefox', 'webkit'] });
+console.log(`Consistency: ${report.consistency} — Passed: ${report.passed}`);
+```
+
+### 10. AI-Powered Test Generation
+
+Generate test suites from natural language requirements using a local AI model.
+
+**CLI:**
+```bash
+bashirweb generate "user can log in with email and password" --json
+```
+
+**Library:**
+```typescript
+import { generateTestSuite } from 'bashirweb';
+
+const suite = await generateTestSuite('user can log in with email and password', {
+  model: localModelClient,
+});
+console.log(suite.code); // Ready-to-run TypeScript test code
+```
+
+### 11. Agent Memory & Context
+
+Persistent cross-task memory for AI agents.
+
+**CLI:**
+```bash
+bashirweb memory --list
+```
+
+**Library:**
+```typescript
+import { createAgentMemory } from 'bashirweb';
+
+const memory = createAgentMemory('./data');
+memory.store('site-pattern', 'example.com', { selector: '.btn-primary' });
+const pattern = memory.get('site-pattern', 'example.com');
+```
+
+### 12. Natural Language Automation
+
+Convert natural language descriptions into executable workflows.
+
+**CLI:**
+```bash
+bashirweb nl "go to example.com, fill the form, submit, screenshot"
+```
+
+**Library:**
+```typescript
+import { parseNaturalLanguage } from 'bashirweb';
+
+const workflow = await parseNaturalLanguage('go to example.com, fill the form', {
+  model: localModelClient,
+});
+console.log(`Generated ${workflow.steps.length} steps`);
+```
+
+### 13. Agent Self-Evaluation
+
+After completing a task, the agent evaluates its own performance.
+
+**CLI:**
+```bash
+bashirweb eval "Research laptops" "Found 5 laptops with specs" --json
+```
+
+**Library:**
+```typescript
+import { evaluateSelf } from 'bashirweb';
+
+const evaluation = await evaluateSelf('Research laptops', 'Found 5 laptops', {
+  model: localModelClient,
+});
+console.log(`Quality: ${evaluation.qualityScore}/100, Should retry: ${evaluation.shouldRetry}`);
+```
+
+### 14. Geolocation & Device Simulation
+
+Simulate geolocation, timezone, language, and device types.
+
+**CLI:**
+```bash
+bashirweb devices list
+```
+
+**Library:**
+```typescript
+import { DEVICE_PROFILES, buildContextOptions } from 'bashirweb';
+
+const options = buildContextOptions('iPhone 15', {
+  latitude: 40.7128,
+  longitude: -74.0060,
+  timezoneId: 'America/New_York',
+});
+// Use options when creating a browser context
+```
+
+### 15. WebRTC & Real-Time Testing
+
+Test WebRTC connections and data channel communication.
+
+**CLI:**
+```bash
+bashirweb webrtc https://webrtc-demo.example.com --json
+```
+
+**Library:**
+```typescript
+import { testWebRTCConnection, testDataChannel } from 'bashirweb';
+
+const result = await testWebRTCConnection(page, { requestMedia: true });
+console.log(`Connected: ${result.connectionEstablished}, Tracks: ${result.videoTracks}`);
+```
+
+### 16. Browser Profile Vault
+
+Manage multiple persistent browser profiles with encryption.
+
+**CLI:**
+```bash
+bashirweb profile list
+```
+
+**Library:**
+```typescript
+import { createProfileVault } from 'bashirweb';
+
+const vault = createProfileVault({ dataDir: './profiles', encryptionKey: 'my-key' });
+const profile = vault.create('work', storageState, { userAgent: 'MyUA' });
+```
+
+### 17. Notification & Permission Testing
+
+Simulate and test browser notifications and permissions.
+
+**CLI:**
+```bash
+bashirweb notify https://example.com --json
+```
+
+**Library:**
+```typescript
+import { testNotification, grantPermission, testPermission } from 'bashirweb';
+
+const result = await testNotification(page, 'Test', 'Hello from BashirWeb');
+console.log(`Displayed: ${result.displayed}`);
+```
+
+### 18. Multi-Tab Orchestration
+
+Manage and coordinate multiple browser tabs simultaneously.
+
+**CLI:**
+```bash
+bashirweb tabs list
+```
+
+**Library:**
+```typescript
+import { TabOrchestrator, parallelAcrossTabs } from 'bashirweb';
+
+const orchestrator = new TabOrchestrator();
+const tab = orchestrator.register('tab-1', 'https://example.com', 'Example');
+```
+
+### 19. OCR & Image Text Extraction
+
+Extract text from screenshots and images using Tesseract.js.
+
+**CLI:**
+```bash
+bashirweb ocr screenshot.png --json
+```
+
+**Library:**
+```typescript
+import { extractTextFromImage, matchText } from 'bashirweb';
+
+const result = await extractTextFromImage(imageBuffer, { language: 'eng' });
+console.log(`Text: "${result.text}", Confidence: ${result.confidence}%`);
+const { matched, score } = matchText(result.text, 'expected text');
+```
+
+### 20. Structured Data Export
+
+Extract and export page data in JSON, CSV, Markdown, HTML, or YAML.
+
+**CLI:**
+```bash
+bashirweb export https://example.com --format csv
+```
+
+**Library:**
+```typescript
+import { exportData } from 'bashirweb';
+
+const result = exportData({ title: 'Example', items: [1,2,3] }, { format: 'csv' });
+console.log(result.content);
+```
+
+### 21. Content Diffing
+
+Compare text and HTML content across pages or versions.
+
+**CLI:**
+```bash
+bashirweb content-diff https://old.example.com https://new.example.com
+```
+
+**Library:**
+```typescript
+import { diffContent, diffHtml } from 'bashirweb';
+
+const result = diffHtml(oldHtml, newHtml);
+console.log(`Changed: ${result.changed}, Change: ${result.changePercentage}%`);
+```
+
+### 22. Webhook & Event-Driven Automation
+
+Trigger workflows based on external events with HMAC verification.
+
+**CLI:**
+```bash
+bashirweb webhook list
+bashirweb webhook trigger github.push
+```
+
+**Library:**
+```typescript
+import { createWebhookReceiver } from 'bashirweb';
+
+const receiver = createWebhookReceiver(workflowEngine);
+receiver.register({ id: 'gh-push', event: 'github.push', workflow: 'deploy', secret: 'my-secret' });
+```
+
+### 23. Scheduled / Cron Automation
+
+Schedule periodic task execution with cron expressions.
+
+**CLI:**
+```bash
+bashirweb cron list
+```
+
+**Library:**
+```typescript
+import { CronScheduler } from 'bashirweb';
+
+const scheduler = new CronScheduler();
+scheduler.schedule('nightly-test', '0 2 * * *', () => runFullTestSuite());
+scheduler.start();
+```
+
+### 24. CI/CD Integration
+
+Generate CI/CD configuration for GitHub Actions, GitLab, Jenkins, or CircleCI.
+
+**CLI:**
+```bash
+bashirweb ci github-actions
+bashirweb ci gitlab-ci
+bashirweb ci jenkins
+bashirweb ci circleci
+```
+
+**Library:**
+```typescript
+import { generateCiConfig, getCiRecommendations } from 'bashirweb';
+
+const config = generateCiConfig({ platform: 'github-actions', nodeVersion: '22' });
+console.log(config);
+```
+
+### 25. Plugin System
+
+Extend BashirWeb with custom commands, tools, and integrations at runtime.
+
+**CLI:**
+```bash
+bashirweb plugins list
+bashirweb plugins load ./my-plugin.js
+```
+
+**Library:**
+```typescript
+import { createPluginRegistry } from 'bashirweb';
+
+const registry = createPluginRegistry();
+const plugin = await registry.load('./my-plugin.js');
+registry.register(plugin);
+```
+
+### 26. Dashboard Live Monitoring
+
+Real-time monitoring of test runs, sessions, and performance metrics.
+
+**CLI:**
+```bash
+bashirweb dashboard
+bashirweb dashboard --json
+```
+
+**Library:**
+```typescript
+import { createDashboard } from 'bashirweb';
+
+const dashboard = createDashboard();
+dashboard.startSession();
+dashboard.recordTest(true);
+const snapshot = dashboard.snapshot();
+console.log(`Status: ${snapshot.status}, Pass rate: ${snapshot.passRate}%`);
+```
+
+---
 
 ## Quick Start
 
@@ -245,6 +779,39 @@ Commands:
   agent models                           Detect installed local models (Ollama / OpenAI-compatible)
   agent status                           Show orchestration task persistence location
   trace view <file.zip> [--host h] [--port p]  Serve the offline trace viewer
+  features                              List all 56 BashirWeb features
+  compare                               BashirWeb vs Playwright comparison table
+  a11y <url> [--json]                   Run WCAG accessibility audit on a page
+  perf <url> [--json]                   Collect performance metrics (Core Web Vitals)
+  diff <baseline.png> <current.png>     Visual diff between two screenshots
+
+  # ── Task 8: 26 New Feature Commands ──
+  video record <url> [--duration s]     Record a video of a page
+  video compose <clip1> <clip2>...      Compose multiple video clips
+  video annotate <file> [--type t]      Annotate a recorded video
+  flake <test-file> [--runs n]          Detect flaky tests by repeated runs
+  impact <changed-file...>              Analyze which tests are affected by changes
+  contract <url> [--json]               Validate API response against a schema
+  load <url> [--users n] [--json]       Run a load/stress test
+  mutation <source-file> [--json]       Run mutation testing on source
+  matrix <test-name> [--browsers b]     Run a test across multiple browsers
+  generate <requirement> [--json]       Generate test suite from a requirement
+  memory [--list]                       Manage agent memory entries
+  nl <description>                      Convert natural language to a workflow
+  eval <task> <result> [--json]         Self-evaluate task completion
+  devices [--list]                      List or apply device simulation profiles
+  webrtc <url> [--json]                 Test WebRTC connection on a page
+  profile <create|list|delete> <...>   Manage browser profile vault
+  notify <url> [--json]                 Test notifications on a page
+  tabs <list|switch|close> <id>         Orchestrate multiple browser tabs
+  ocr <image-file> [--json]             Extract text from an image
+  export <url> [--format json|csv|md]   Extract and export page data
+  content-diff <old-url> <new-url>      Diff content between two pages
+  webhook <list|trigger> <event>        Manage webhooks and trigger events
+  cron <list|schedule|delete> <...>     Manage scheduled/cron tasks
+  ci <platform>                         Generate CI/CD config file
+  plugins <list|load> <path>            Manage plugins
+  dashboard [--json]                    Show live monitoring dashboard snapshot
 
 Global options:
   --config <file>     Use a specific config file
@@ -267,6 +834,35 @@ Global options:
 | `bashirweb help server` | HTTP API server, host/port, authentication |
 | `bashirweb help test` | Test runner, grep, tags, workers, reporters, browsers |
 | `bashirweb help artifacts` | Artifact listing, statistics, pruning, deletion |
+| `bashirweb help features` | Full feature catalog with categories and status |
+| `bashirweb help compare` | BashirWeb vs Playwright comparison table |
+| `bashirweb help a11y` | WCAG audit checks, severity, scoring |
+| `bashirweb help perf` | Core Web Vitals collection and ratings |
+| `bashirweb help diff` | Visual diff thresholds, similarity scoring |
+| `bashirweb help video` | Video record, compose, annotate commands |
+| `bashirweb help flake` | Flake detection runs, scoring, thresholds |
+| `bashirweb help impact` | Test impact analysis and file dependency mapping |
+| `bashirweb help contract` | API schema validation and breaking change detection |
+| `bashirweb help load` | Load testing users, throughput, latency percentiles |
+| `bashirweb help mutation` | Mutation testing operators and scoring |
+| `bashirweb help matrix` | Multi-browser matrix testing and consistency |
+| `bashirweb help generate` | AI-powered test generation from requirements |
+| `bashirweb help memory` | Agent memory management and statistics |
+| `bashirweb help nl` | Natural language to workflow conversion |
+| `bashirweb help eval` | Agent self-evaluation of task completion |
+| `bashirweb help devices` | Device profiles and environment simulation |
+| `bashirweb help webrtc` | WebRTC connection and data channel testing |
+| `bashirweb help profile` | Browser profile vault management |
+| `bashirweb help notify` | Notification and permission testing |
+| `bashirweb help tabs` | Multi-tab orchestration and coordination |
+| `bashirweb help ocr` | OCR text extraction from images |
+| `bashirweb help export` | Structured data export in multiple formats |
+| `bashirweb help content-diff` | Content diffing between pages |
+| `bashirweb help webhook` | Webhook receivers and event-driven automation |
+| `bashirweb help cron` | Cron schedule management |
+| `bashirweb help ci` | CI/CD config generation for multiple platforms |
+| `bashirweb help plugins` | Plugin system management |
+| `bashirweb help dashboard` | Live monitoring dashboard snapshots |
 
 ## Agent 1 — Chrome Extension Bridge
 
@@ -353,6 +949,174 @@ Starts the Agent 1 bridge and enters an interactive loop. Resolves when the proc
 - **No auto-selection** — Agent 1 never automatically picks an AI tab. You must explicitly select it. This prevents ambiguity when multiple AI tabs are open.
 - **Atomic persistence** — Tab selection is saved with `chrome.storage.local.set()` and confirmed before acknowledging the selection. If the browser restarts, the selection is restored and re-validated.
 - **No WebSocket tokens in URLs** — Auth tokens are never accepted via query parameters.
+
+### Agent 1 — Test Code
+
+After installing `bashirweb`, you can test Agent 1 with these code snippets.
+Agent 1 requires the Chrome Extension to be loaded in your browser.
+
+**Prerequisites:**
+1. Load the extension from `packages/chrome-extension/` in Chrome
+2. Open an AI tab (ChatGPT, Claude, Gemini, or any AI web app)
+
+#### Test 1: Terminal Launch
+
+```bash
+# Launch an interactive Agent 1 terminal
+npx bashirweb agent1
+
+# Or use the programmatic API
+bashirweb agent1 --version
+```
+
+#### Test 2: Extension Connection
+
+```typescript
+import { startAgent1Terminal, isAgent1Ready } from 'bashirweb';
+
+// Check if the extension is connected
+const connected = await isAgent1Ready();
+console.log('Extension ready:', connected);
+
+// Start a terminal session
+const terminal = await startAgent1Terminal({
+  port: 3457,
+  host: '127.0.0.1',
+});
+
+console.log('Terminal running on', terminal.port);
+```
+
+#### Test 3: Tab Discovery
+
+```typescript
+import { startAgent1Terminal } from 'bashirweb';
+
+const terminal = await startAgent1Terminal({ port: 3457 });
+
+// Discover all AI tabs across Windows
+const tabs = terminal.discoverTabs();
+for (const tab of tabs) {
+  console.log(`Tab: ${tab.title} — URL: ${tab.url} — AI: ${tab.isAiTab}`);
+}
+```
+
+#### Test 4: Select an AI Tab
+
+```typescript
+import { startAgent1Terminal } from 'bashirweb';
+
+const terminal = await startAgent1Terminal({ port: 3457 });
+
+// Get the list of AI tabs
+const aiTabs = terminal.discoverTabs().filter(t => t.isAiTab);
+
+// Select the first AI tab
+if (aiTabs.length > 0) {
+  const result = terminal.selectTab(aiTabs[0].id);
+  console.log('Selected tab:', result.title);
+}
+```
+
+#### Test 5: Send Prompt to Agent 1
+
+```typescript
+import { startAgent1Terminal } from 'bashirweb';
+
+const terminal = await startAgent1Terminal({ port: 3457 });
+
+// Select an AI tab first
+const aiTabs = terminal.discoverTabs().filter(t => t.isAiTab);
+const targetTab = aiTabs[0];
+
+if (targetTab) {
+  terminal.selectTab(targetTab.id);
+
+  // Send a prompt to the selected AI tab
+  const result = terminal.sendPrompt(targetTab.id, 'Explain React hooks in 3 bullet points');
+
+  // Poll for the response (Agent 1 streams tokens)
+  const response = await terminal.pollResponse(targetTab.id, 30000);
+  console.log('Agent 1 responded:', response);
+}
+```
+
+#### Test 6: Full Agent 1 Workflow
+
+```typescript
+import { startAgent1Terminal } from 'bashirweb';
+
+async function runAgent1Workflow(prompt: string) {
+  const terminal = await startAgent1Terminal({ port: 3457 });
+
+  try {
+    // 1. Discover AI tabs
+    const aiTabs = terminal.discoverTabs().filter(t => t.isAiTab);
+    if (aiTabs.length === 0) {
+      throw new Error('No AI tabs found. Open ChatGPT, Claude, or Gemini first.');
+    }
+
+    // 2. Select the first AI tab
+    const tab = aiTabs[0];
+    terminal.selectTab(tab.id);
+    console.log(`Selected: ${tab.title}`);
+
+    // 3. Send prompt
+    const sent = terminal.sendPrompt(tab.id, prompt);
+    console.log('Prompt sent');
+
+    // 4. Wait for response
+    const response = await terminal.pollResponse(tab.id, 60000);
+    console.log('Response:', response);
+
+    return response;
+  } finally {
+    terminal.stop();
+  }
+}
+
+// Run it
+const answer = await runAgent1Workflow('What are the top 3 JavaScript ES2025 features?');
+```
+
+#### Test 7: Verify Extension Health
+
+```typescript
+import { startAgent1Terminal, isAgent1Ready } from 'bashirweb';
+
+async function verifyAgent1() {
+  // Quick health check
+  const ready = await isAgent1Ready();
+
+  if (!ready) {
+    console.error('Agent 1 is not ready. Make sure:');
+    console.error('  1. Chrome Extension is loaded (chrome://extensions)');
+    console.error('  2. The extension is enabled');
+    console.error('  3. An AI tab is open (ChatGPT, Claude, Gemini)');
+    return false;
+  }
+
+  // Full terminal test
+  const terminal = await startAgent1Terminal({ port: 3457 });
+  const tabs = terminal.discoverTabs();
+  console.log(`Found ${tabs.length} tabs, ${tabs.filter(t => t.isAiTab).length} AI tabs`);
+  terminal.stop();
+
+  console.log('Agent 1 is healthy and ready to use');
+  return true;
+}
+
+verifyAgent1();
+```
+
+#### Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Extension not connected | Load from `packages/chrome-extension/` in Chrome, click Load unpacked |
+| No AI tabs found | Open ChatGPT, Claude, or Gemini in a Chrome tab |
+| Port 3457 in use | Use a different port: `startAgent1Terminal({ port: 4000 })` |
+| Timeout on response | Increase timeout: `terminal.pollResponse(tabId, 120000)` |
 
 ## Architecture
 
