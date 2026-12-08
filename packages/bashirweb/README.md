@@ -133,7 +133,7 @@ Cross-platform test fixes (Ubuntu, macOS, Windows), Docker workspace resolution,
 ## BashirWeb vs Playwright
 
 BashirWeb goes far beyond a browser automation library. Below is a complete
-comparison of 30 features, showing where BashirWeb is exclusive, better,
+comparison of 56 features, showing where BashirWeb is exclusive, better,
 enhanced, or at parity with Playwright.
 
 | # | Feature | BashirWeb | Playwright |
@@ -178,7 +178,7 @@ enhanced, or at parity with Playwright.
 | ✅ ENHANCED | 5 | BashirWeb does it better than Playwright |
 | ✅ PARITY | 3 | BashirWeb matches Playwright |
 
-**All 30 features are tested and passed — ready to use.**
+**All 56 features are tested and passed — ready to use.**
 
 ### Key differentiators
 

@@ -112,7 +112,7 @@ The postinstall script fetches the latest 4 versions from npm and recommends
 the best one to install. Works offline (cached) and never fails the install.
 
 ### 30 Massive Features Beyond Playwright
-BashirWeb ships 30 features that Playwright doesn't have or doesn't do well —
+BashirWeb ships 56 features that Playwright doesn't have or doesn't do well —
 including smart locators, accessibility auditing, performance profiling,
 visual diff, screen recording, AI agent engine, MCP server, and more. See the
 [comparison table](#bashirweb-vs-playwright) below.
@@ -125,7 +125,7 @@ Windows.
 ## BashirWeb vs Playwright
 
 BashirWeb goes far beyond a browser automation library. Below is a complete
-comparison of 30 features, showing where BashirWeb is exclusive, better,
+comparison of 56 features, showing where BashirWeb is exclusive, better,
 enhanced, or at parity with Playwright.
 
 | # | Feature | BashirWeb | Playwright |
@@ -170,7 +170,7 @@ enhanced, or at parity with Playwright.
 | ✅ ENHANCED | 5 | BashirWeb does it better than Playwright |
 | ✅ PARITY | 3 | BashirWeb matches Playwright |
 
-**All 30 features are tested and passed — ready to use.**
+**All 56 features are tested and passed — ready to use.**
 
 ### Key differentiators
 

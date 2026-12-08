@@ -5,3 +5,5 @@ export * from './engine.js';
 export * from './providers.js';
 export * from './collaboration.js';
 export * from './orchestrator.js';
+export * from './agent-memory.js';
+export * from './agent-self-eval.js';

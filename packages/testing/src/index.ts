@@ -76,3 +76,24 @@ export type {
   RunSummary,
   RunOptions,
 } from './types.js';
+
+// Test flake detection — identify flaky tests via repeated runs and statistics.
+export { detectFlake, detectFlakes, type FlakeReport, type FlakeOptions, type FlakeRun } from './flake-detection.js';
+
+// Test impact analysis — determine which tests are affected by code changes.
+export { analyzeTestImpact, getAffectedTests, type TestImpactResult, type TestImpactOptions } from './test-impact.js';
+
+// Contract testing — validate API responses against schemas and detect breaking changes.
+export { validateResponse, compareSchemas, type SchemaField, type SchemaType, type ContractTestResult, type BreakingChange } from './contract-testing.js';
+
+// Load & stress testing — concurrent user simulation and performance measurement.
+export { runLoadTest, quickLoadTest, type LoadTestOptions, type LoadTestResult } from './load-testing.js';
+
+// Mutation testing — measure test suite effectiveness by introducing code mutations.
+export { runMutationTest, MUTATION_OPERATORS, type MutationOperator, type MutationResult, type MutationTestReport } from './mutation-testing.js';
+
+// Multi-browser matrix testing — run tests across browsers and compare results.
+export { runMatrixTest, type MatrixTestResult, type MatrixReport, type MatrixTestOptions } from './matrix-testing.js';
+
+// AI-powered test generation — generate test suites from natural language requirements.
+export { generateTestSuite, generateTestCases, generateCode, type GeneratedTestCase, type GeneratedTestStep, type GeneratedTestSuite, type TestGenerationOptions } from './test-generation.js';

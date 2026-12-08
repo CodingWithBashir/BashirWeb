@@ -150,3 +150,114 @@ export {
   type ScreencastHandle,
   type ScreencastOptions,
 } from './screencast.js';
+
+// Video recording pipeline — record, convert, trim, and stitch video clips.
+export {
+  recordVideo,
+  VideoAnnotator,
+  convertVideo,
+  trimVideo,
+  stitchVideos,
+  type VideoRecordingOptions,
+  type VideoRecordingResult,
+  type VideoAnnotationEntry,
+} from './video-pipeline.js';
+
+// Video annotation & highlighting — timestamps, notes, and highlights on videos.
+export {
+  createAnnotation,
+  summarizeAnnotations,
+  mergeHighlightSegments,
+  generateVideoSummary,
+  type VideoAnnotation,
+  type VideoAnnotationSet,
+  type AnnotationSummary,
+} from './video-annotation.js';
+
+// Multi-video composition — combine clips with transitions and timelines.
+export {
+  createTimeline,
+  addTransition,
+  generateFfmpegCommand,
+  createCompositionPlan,
+  validateTimeline,
+  type VideoClip,
+  type TransitionType,
+  type CompositionTimeline,
+  type TransitionConfig,
+  type CompositionPlan,
+} from './video-composition.js';
+
+// Device & environment simulation — geolocation, timezone, device profiles.
+export {
+  DEVICE_PROFILES,
+  TIMEZONES,
+  LOCALES,
+  getDevice,
+  listDevices,
+  buildContextOptions,
+  applyEnvironmentOverrides,
+  type DeviceProfile,
+  type EnvironmentOverrides,
+} from './device-simulation.js';
+
+// WebRTC & real-time testing — WebRTC connection and data channel testing.
+export {
+  testWebRTCConnection,
+  testDataChannel,
+  type WebRTCTestResult,
+  type WebRTCOptions,
+} from './webrtc-testing.js';
+
+// Notification & permission testing — simulate and test browser permissions.
+export {
+  grantPermission,
+  testNotification,
+  testPermission,
+  type PermissionType,
+  type PermissionTestResult,
+  type NotificationTestResult,
+} from './notification-testing.js';
+
+// Multi-tab orchestration — manage and coordinate multiple browser tabs.
+export {
+  TabOrchestrator,
+  parallelAcrossTabs,
+  type TabInfo,
+  type TabOperationResult,
+} from './multi-tab.js';
+
+// OCR & image text extraction — extract text from screenshots and images.
+export {
+  extractTextFromImage,
+  extractTextFromScreenshot,
+  matchText,
+  type OcrOptions,
+  type OcrResult,
+  type OcrWord,
+} from './ocr.js';
+
+// Structured data export — export page data in JSON, CSV, Markdown, HTML, YAML.
+export {
+  exportData,
+  convertToFormat,
+  type ExportFormat,
+  type ExportOptions,
+  type ExportResult,
+} from './data-export.js';
+
+// Content diffing — compare text/HTML content across navigations or versions.
+export {
+  diffContent,
+  diffHtml,
+  type ContentDiffResult,
+  type DiffHunk,
+} from './content-diff.js';
+
+// Browser profile vault — manage persistent browser profiles with encryption.
+export {
+  ProfileVault,
+  createProfileVault,
+  type BrowserProfile,
+  type ProfileVaultOptions,
+} from './profile-vault.js';

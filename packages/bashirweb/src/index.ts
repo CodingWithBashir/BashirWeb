@@ -51,6 +51,50 @@ export {
   type ScreencastOptions,
 } from '@dream_engine/browser';
 
+// Webhook & event-driven automation — trigger workflows on external events.
+export {
+  createWebhookReceiver,
+  CronScheduler,
+  type WebhookConfig,
+  type WebhookReceiver,
+  type WebhookTrigger,
+} from './webhooks.js';
+
+// CI/CD integration — generate CI/CD configs for GitHub Actions, GitLab, Jenkins, CircleCI.
+export {
+  generateCiConfig,
+  getCiRecommendations,
+  type CiPlatform,
+  type CiConfigOptions,
+} from './ci-cd.js';
+
+// Dashboard live monitoring — real-time test run and session monitoring.
+export {
+  LiveDashboard,
+  createDashboard,
+  type DashboardMetric,
+  type DashboardSnapshot,
+  type DashboardActivity,
+  type DashboardOptions,
+} from './dashboard.js';
+
+// Natural language automation — convert NL descriptions into workflows.
+export {
+  parseNaturalLanguage,
+  type NlWorkflow,
+  type NlWorkflowStep,
+  type NlAutomationOptions,
+} from './nl-automation.js';
+
+// Plugin system — extensible runtime plugin loading and management.
+export {
+  createPluginRegistry,
+  type PluginManifest,
+  type Plugin,
+  type PluginContext,
+  type PluginRegistry,
+} from './plugin-system.js';
+
 // Re-export the building blocks so most users only need the `bashirweb` package.
 export * from '@dream_engine/core';
 export * from '@dream_engine/security';
