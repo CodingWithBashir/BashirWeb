@@ -264,6 +264,44 @@ interface AiDecision {
   captchaType?: string;
 }
 
+/**
+ * Sanitizes a URL string that may contain markdown link syntax,
+ * trailing text, or other noise from the AI's response.
+ * Extracts just the clean URL.
+ */
+function sanitizeUrl(raw: string): string {
+  if (!raw) return '';
+  let url = raw.trim();
+  // Strip markdown link syntax: [text](url) -> url
+  const markdownMatch = url.match(/\]\(([^)]+)\)/);
+  if (markdownMatch) {
+    url = markdownMatch[1] ?? url;
+  } else {
+    // Strip markdown link syntax: [url] -> url
+    const bracketMatch = url.match(/^\[([^\]]+)\]/);
+    if (bracketMatch) {
+      url = bracketMatch[1] ?? url;
+    }
+  }
+  // Strip trailing punctuation and quotes
+  url = url.replace(/[\)\],;.]+$/, '').replace(/^["']|["']$/g, '');
+  return url.trim();
+}
+
+/**
+ * Sanitizes reasoning text by stripping markdown link syntax
+ * and cleaning up the string.
+ */
+function sanitizeReasoning(raw: string): string {
+  if (!raw) return '';
+  let text = raw.trim();
+  // Remove markdown links: [text](url) -> text
+  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  // Remove leftover brackets
+  text = text.replace(/[\[\]]/g, '');
+  return text.trim();
+}
+
 function parseAiDecision(text: string): AiDecision {
   const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i) || text.match(/(\{[\s\S]*\})/);
   const raw = jsonMatch?.[1] ? jsonMatch[1].trim() : text.trim();
@@ -280,15 +318,17 @@ function parseAiDecision(text: string): AiDecision {
     }
     if (action === 'navigate') {
       if (!obj['url']) return { action: 'needsHelp', reasoning: 'navigate action missing url' };
-      return { action: 'navigate', url: obj['url'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      const cleanUrl = sanitizeUrl(obj['url'] as string);
+      if (!cleanUrl) return { action: 'needsHelp', reasoning: 'navigate action missing url (after sanitization)' };
+      return { action: 'navigate', url: cleanUrl, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
     }
     if (action === 'click') {
       if (!obj['selector']) return { action: 'needsHelp', reasoning: 'click action missing selector' };
-      return { action: 'click', selector: obj['selector'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'click', selector: sanitizeReasoning(obj['selector'] as string), reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
     }
     if (action === 'fill') {
       if (!obj['selector'] || obj['value'] == null) return { action: 'needsHelp', reasoning: 'fill action missing selector or value' };
-      return { action: 'fill', selector: obj['selector'] as string, value: obj['value'], reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'fill', selector: sanitizeReasoning(obj['selector'] as string), value: obj['value'], reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
     }
     if (action === 'inspect') {
       return { action: 'inspect', reasoning: (obj['reasoning'] as string) || '' };
@@ -337,7 +377,7 @@ ${fullAccessInstruction}
 
 You control a real browser through a Chrome extension. You must decide the next single action each turn.
 
-You MUST return ONLY a JSON object (no markdown, no extra text). The JSON must be one of:
+You MUST return ONLY a clean JSON object (no markdown formatting, no extra text, no brackets in URLs). The JSON must be one of:
 ${tools.join('\n')}
 
 Rules:

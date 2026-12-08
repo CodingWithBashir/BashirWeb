@@ -269,6 +269,36 @@ interface AiDecision {
   verified?: boolean;
 }
 
+/**
+ * Sanitizes a path/command string by stripping markdown link syntax
+ * and trailing noise from the AI's response.
+ */
+function sanitizePath(raw: string): string {
+  if (!raw) return '';
+  let path = raw.trim();
+  // Strip markdown link syntax: [text](path) -> path
+  const markdownMatch = path.match(/\]\(([^)]+)\)/);
+  if (markdownMatch) {
+    path = markdownMatch[1] ?? path;
+  } else {
+    const bracketMatch = path.match(/^\[([^\]]+)\]/);
+    if (bracketMatch) {
+      path = bracketMatch[1] ?? path;
+    }
+  }
+  // Strip trailing punctuation and quotes
+  path = path.replace(/[\)\],;.]+$/, '').replace(/^["']|["']$/g, '');
+  return path.trim();
+}
+
+function sanitizeReasoning2(raw: string): string {
+  if (!raw) return '';
+  let text = raw.trim();
+  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  text = text.replace(/[\[\]]/g, '');
+  return text.trim();
+}
+
 function parseAiDecision(text: string): AiDecision {
   const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i) || text.match(/(\{[\s\S]*\})/);
   const raw = jsonMatch?.[1] ? jsonMatch[1].trim() : text.trim();
@@ -285,27 +315,27 @@ function parseAiDecision(text: string): AiDecision {
     }
     if (action === 'read_file') {
       if (!obj['path']) return { action: 'needsHelp', reasoning: 'read_file action missing path' };
-      return { action: 'read_file', path: obj['path'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'read_file', path: sanitizePath(obj['path'] as string), reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'write_file') {
       if (!obj['path'] || obj['content'] == null) return { action: 'needsHelp', reasoning: 'write_file action missing path or content' };
-      return { action: 'write_file', path: obj['path'] as string, content: obj['content'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'write_file', path: sanitizePath(obj['path'] as string), content: obj['content'] as string, reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'list_files') {
       if (!obj['path']) return { action: 'needsHelp', reasoning: 'list_files action missing path' };
-      return { action: 'list_files', path: obj['path'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'list_files', path: sanitizePath(obj['path'] as string), reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'run_command') {
       if (!obj['command']) return { action: 'needsHelp', reasoning: 'run_command action missing command' };
-      return { action: 'run_command', command: obj['command'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'run_command', command: sanitizePath(obj['command'] as string), reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'create_directory') {
       if (!obj['path']) return { action: 'needsHelp', reasoning: 'create_directory action missing path' };
-      return { action: 'create_directory', path: obj['path'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'create_directory', path: sanitizePath(obj['path'] as string), reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'delete_file') {
       if (!obj['path']) return { action: 'needsHelp', reasoning: 'delete_file action missing path' };
-      return { action: 'delete_file', path: obj['path'] as string, reasoning: (obj['reasoning'] as string) || '' };
+      return { action: 'delete_file', path: sanitizePath(obj['path'] as string), reasoning: sanitizeReasoning2((obj['reasoning'] as string) || '') };
     }
     if (action === 'inspect') {
       return { action: 'inspect', reasoning: (obj['reasoning'] as string) || '' };
@@ -351,7 +381,7 @@ ${permissionInfo}
 
 You control a local computer through a permission-gated terminal. You must decide the next single action each turn.
 
-You MUST return ONLY a JSON object (no markdown, no extra text). The JSON must be one of:
+You MUST return ONLY a clean JSON object (no markdown formatting, no extra text, no brackets in paths/commands). The JSON must be one of:
 ${tools.join('\n')}
 
 Rules:

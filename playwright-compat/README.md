@@ -111,7 +111,7 @@ This is the same discipline applied to the rest of BashirWeb: deterministic, aud
 
 ## What BashirWeb will not do
 
-BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
+BashirWeb's core library does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. **Note:** Agent 1 (Chrome Extension Bridge) can auto-attempt to solve CAPTCHAs (reCAPTCHA, hCaptcha, Turnstile, Cloudflare) as an interactive browser automation feature — this is an opt-in capability, not a core library bypass. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
 
 This is why some Playwright members are classified `UNSUPPORTED_BY_DESIGN`: low-level escape hatches that would let automation slip past BashirWeb's safety layers are intentionally left out, even where Playwright exposes them.
 

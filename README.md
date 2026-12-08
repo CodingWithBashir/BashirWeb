@@ -8,10 +8,13 @@ orchestrator into a single, dependency-light workspace. It ships as a CLI, a
 library, an HTTP server, and an MCP server — so you can use it from the
 terminal, from your code, from other tools, or from an AI agent.
 
-> **New:** Agent 1 — use your existing Chrome session (with logged-in
-> ChatGPT/DeepSeek/Gemini/Claude tabs) as the AI reasoning engine. No cloud
-> AI API needed. Paste a short auth token, pick your AI tab, and chat with
-> the browser.
+> **New in v0.1.5:** Agent 1 — use your existing Chrome session (with
+> logged-in ChatGPT/DeepSeek/Gemini/Claude tabs) as the AI reasoning engine.
+> No cloud AI API needed. Paste a short auth token, pick your AI tab, and
+> chat with the browser. **Agent 2** — same Chrome extension bridge, but
+> executes local filesystem and terminal commands. **CAPTCHA auto-solve** —
+> Agent 1 now automatically attempts to resolve CAPTCHAs (reCAPTCHA,
+> hCaptcha, Turnstile, Cloudflare) instead of just reporting them.
 
 ## Table of Contents
 
@@ -19,6 +22,7 @@ terminal, from your code, from other tools, or from an AI agent.
 - [What's New](#whats-new)
 - [BashirWeb vs Playwright](#bashirweb-vs-playwright)
 - [Agent 1 — Chrome Extension Bridge](#agent-1--chrome-extension-bridge)
+- [Agent 2 — Computer Agent Bridge](#agent-2--computer-agent-bridge)
 - [CLI Reference](#cli-reference)
 - [Library API](#library-api)
 - [Browser Automation](#browser-automation)
@@ -260,6 +264,79 @@ process exits.
 | `responseTimeoutMs` | `number` | `120000` | AI response timeout (ms) |
 | `debug` | `boolean` | `false` | Enable debug logging |
 | `onLog` | `(level, msg) => void` | — | Log callback |
+
+## Agent 2 — Computer Agent Bridge
+
+Agent 2 works exactly like Agent 1 — it uses the **same Chrome extension + AI
+chat tab** as its reasoning engine (no Ollama, no local model needed). The
+difference is that Agent 2 executes **local filesystem and terminal commands**
+instead of browser actions.
+
+**Auth token flow:** terminal → extension → AI chat tab → extension → terminal.
+AI responses are relayed through the extension back to the terminal. Terminal
+output (file reads, command results) is sent back through the extension to
+the AI for the next reasoning step.
+
+### Start Agent 2
+
+```bash
+# Read-only mode (safest — list and read files, no writes/commands)
+node packages/core/agent2-terminal.mjs --permission observe
+
+# Safe command execution (ls, cat, echo, find, grep, etc.)
+node packages/core/agent2-terminal.mjs --permission execute-safe
+
+# Full command execution within working directory
+node packages/core/agent2-terminal.mjs --permission execute
+
+# Unrestricted access
+node packages/core/agent2-terminal.mjs --permission full
+```
+
+### Agent 2 Actions
+
+| Action | Description |
+|--------|-------------|
+| `read_file` | Read a file from the local filesystem |
+| `write_file` | Write content to a file |
+| `list_files` | List files and directories in a path |
+| `run_command` | Run a shell command on the local machine |
+| `create_directory` | Create a new directory |
+| `delete_file` | Delete a file |
+| `inspect` | Show current directory and recent file summary |
+| `wait` | Wait briefly before the next action |
+
+### Agent 2 Permission Levels
+
+| Level | Capabilities |
+|-------|-------------|
+| `observe` | Read-only: list files, read files, no writes, no execution |
+| `execute-safe` | Run allowlisted safe commands (ls, cat, echo, find, grep) |
+| `execute` | Run any command within allowed root directories |
+| `full` | Unrestricted: any filesystem and terminal operation |
+
+### Programmatic API
+
+```ts
+import { startAgent2Terminal } from 'bashirweb';
+
+await startAgent2Terminal({
+  permission: 'execute',
+  cwd: process.cwd(),
+  port: 8766,
+});
+```
+
+### Agent 1 CAPTCHA Auto-Solve
+
+When Agent 1 detects a CAPTCHA, it now **automatically attempts to resolve it**:
+
+- **reCAPTCHA** — clicks the checkbox iframe
+- **hCaptcha** — clicks the checkbox iframe
+- **Cloudflare Turnstile** — clicks the checkbox iframe
+- **Cloudflare "Just a moment"** — waits for auto-resolution (usually 5–15s)
+
+If auto-solve fails, Agent 1 reports `needsHelp` with a clear reason.
 
 ## CLI Reference
 

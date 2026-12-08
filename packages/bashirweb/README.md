@@ -36,6 +36,7 @@ await startAgent1Terminal({ fullAccess: true, noSandbox: true });
 - [Agent 1 — Chrome Extension Bridge](#agent-1--chrome-extension-bridge)
   - [Agent 1 — Test Code](#agent-1--test-code)
   - [Troubleshooting](#troubleshooting)
+- [Agent 2 — Computer Agent Bridge](#agent-2--computer-agent-bridge)
 - [Architecture](#architecture)
 - [Browser Automation](#browser-automation)
   - [Launching a browser](#launching-a-browser)
@@ -113,6 +114,22 @@ On install, BashirWeb automatically fetches the latest 4 published versions from
 The postinstall script is best-effort: it caches the registry response for 24 hours, works offline, and never fails the install.
 
 ## What's New
+
+**v0.1.5 — Agent 2, CAPTCHA auto-solve, and 26 new features:**
+
+- **Agent 2 — Computer Agent Bridge**: Same Chrome extension + AI chat tab as
+  Agent 1, but executes local filesystem and terminal commands. No Ollama
+  needed. Four permission levels: `observe`, `execute-safe`, `execute`, `full`.
+- **Agent 1 CAPTCHA auto-solve**: When a CAPTCHA is detected, Agent 1 now
+  automatically attempts to resolve it (reCAPTCHA, hCaptcha, Turnstile,
+  Cloudflare) instead of just reporting it.
+- **26 new features**: video pipeline, flake detection, contract testing,
+  load testing, mutation testing, matrix testing, AI test generation, agent
+  memory, NL automation, self-evaluation, device simulation, WebRTC, profile
+  vault, notifications, multi-tab, OCR, data export, content diffing, webhooks,
+  cron, CI/CD, plugins, dashboard, and more.
+- **56 total features** in the catalog (44 exclusive to BashirWeb)
+
 
 ### Agent 1 — Chrome Extension Bridge
 Use your existing Chrome session as an AI reasoning engine. Agent 1 starts a local HTTP service, generates a short auth token (auto-copied to clipboard), and connects to a Chrome extension that relays prompts between the AI chat tab and the browser.
@@ -787,6 +804,7 @@ Commands:
 
   # ── Task 8: 26 New Feature Commands ──
   video record <url> [--duration s]     Record a video of a page
+  # CAPTCHA is auto-detected and auto-solved when Agent 1 encounters it
   video compose <clip1> <clip2>...      Compose multiple video clips
   video annotate <file> [--type t]      Annotate a recorded video
   flake <test-file> [--runs n]          Detect flaky tests by repeated runs
@@ -1117,6 +1135,87 @@ verifyAgent1();
 | No AI tabs found | Open ChatGPT, Claude, or Gemini in a Chrome tab |
 | Port 3457 in use | Use a different port: `startAgent1Terminal({ port: 4000 })` |
 | Timeout on response | Increase timeout: `terminal.pollResponse(tabId, 120000)` |
+
+## Agent 2 — Computer Agent Bridge
+
+Agent 2 works exactly like Agent 1 — it uses the **same Chrome extension + AI
+chat tab** as its reasoning engine (no Ollama, no local model needed). The
+difference is that Agent 2 executes **local filesystem and terminal commands**
+instead of browser actions.
+
+**Auth token flow:** terminal → extension → AI chat tab → extension → terminal.
+AI responses are relayed through the extension back to the terminal. Terminal
+output (file reads, command results) is sent back through the extension to
+the AI for the next reasoning step.
+
+### Start Agent 2
+
+```bash
+# Read-only mode (safest — list and read files, no writes/commands)
+node packages/core/agent2-terminal.mjs --permission observe
+
+# Safe command execution (ls, cat, echo, find, grep, etc.)
+node packages/core/agent2-terminal.mjs --permission execute-safe
+
+# Full command execution within working directory
+node packages/core/agent2-terminal.mjs --permission execute
+
+# Unrestricted access
+node packages/core/agent2-terminal.mjs --permission full
+```
+
+### Agent 2 Actions
+
+| Action | Description |
+|--------|-------------|
+| `read_file` | Read a file from the local filesystem |
+| `write_file` | Write content to a file |
+| `list_files` | List files and directories in a path |
+| `run_command` | Run a shell command on the local machine |
+| `create_directory` | Create a new directory |
+| `delete_file` | Delete a file |
+| `inspect` | Show current directory and recent file summary |
+| `wait` | Wait briefly before the next action |
+
+### Agent 2 Permission Levels
+
+| Level | Capabilities |
+|-------|-------------|
+| `observe` | Read-only: list files, read files, no writes, no execution |
+| `execute-safe` | Run allowlisted safe commands (ls, cat, echo, find, grep) |
+| `execute` | Run any command within allowed root directories |
+| `full` | Unrestricted: any filesystem and terminal operation |
+
+### Programmatic API
+
+```typescript
+import { startAgent2Terminal } from 'bashirweb';
+
+await startAgent2Terminal({
+  permission: 'execute',
+  cwd: process.cwd(),
+  port: 8766,
+  maxSteps: 25,
+});
+```
+
+### Agent 2 Test Code
+
+```typescript
+import { startAgent2Terminal } from 'bashirweb';
+
+// Start Agent 2 in execute mode
+const terminal = await startAgent2Terminal({
+  permission: 'execute',
+  cwd: process.cwd(),
+  port: 8766,
+});
+
+// In the interactive Bashirweb> prompt, type:
+// "List all files in the current directory"
+// "Read package.json and summarize it"
+// "Create a file called test.txt with 'Hello from Agent 2'"
+```
 
 ## Architecture
 

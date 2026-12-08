@@ -144,7 +144,7 @@ Several patterns recur across the examples. Recognising them will help you read 
 
 ## What BashirWeb will not do
 
-BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls, and it ships no stealth or anti-detection features. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
+BashirWeb does not bypass CAPTCHAs, paywalls, logins or other access controls in its core library, and it ships no stealth or anti-detection features. **Note:** Agent 1 (Chrome Extension Bridge) can auto-attempt to solve CAPTCHAs (reCAPTCHA, hCaptcha, Turnstile, Cloudflare) as an interactive feature — this is an opt-in browser automation capability, not a core library bypass. Crawling respects robots.txt and rate limits by default. Consequential actions (purchases, deletions, payments, publishing, sending messages, account changes) are denied unless you configure an approval mechanism, and they are never retried automatically. Model output (when AI is enabled) is treated as untrusted text and never used to bypass these safeguards.
 
 The examples here follow the same rules: they crawl the bundled offline demo site, respect its robots.txt, and never attempt to bypass access controls.
 
