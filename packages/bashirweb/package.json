@@ -29,7 +29,8 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "postinstall": "node scripts/postinstall.mjs"
+    "postinstall": "node scripts/postinstall.mjs",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
@@ -54,5 +55,8 @@
     "pg": {
       "optional": true
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

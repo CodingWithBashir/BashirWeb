@@ -138,7 +138,6 @@ export async function runLoadTest(
   // Compute latency statistics
   const sorted = [...allLatencies].sort((a, b) => a - b);
   const pct = (p: number): number => { const idx = Math.floor((p / 100) * sorted.length); return sorted.length > 0 ? (sorted[idx] ?? 0) : 0; };
-  const p50 = pct(50);
   const p95 = pct(95);
   const p99 = pct(99);
 

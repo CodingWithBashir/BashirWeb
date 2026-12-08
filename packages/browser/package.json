@@ -27,7 +27,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
@@ -36,5 +37,8 @@
     "@dream_engine/storage": "workspace:*",
     "playwright-core": "^1.50.0",
     "pngjs": "^7.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

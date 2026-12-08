@@ -1,7 +1,7 @@
 {
   "name": "@dream_engine/testing",
   "version": "0.1.2",
-  "description": "BashirWeb Test \u2014 a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
+  "description": "BashirWeb Test — a first-class testing framework for BashirWeb: test API, auto-retrying expect assertions, fixtures, runner, reporters and configuration.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -27,12 +27,16 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
     "@dream_engine/security": "workspace:*",
     "@dream_engine/browser": "workspace:*",
     "@dream_engine/storage": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

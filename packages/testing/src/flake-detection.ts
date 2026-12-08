@@ -100,7 +100,6 @@ export async function detectFlake(
   // Flake score: based on variance in results.
   // If all pass or all fail consistently, score is 0.
   // If pass/fail alternates, score is 1.
-  const passRatio = passes / results.length;
   // Variance-based score: use the standard deviation of pass/fail as a proxy
   const passValues: number[] = results.map((r) => (r.passed ? 1 : 0));
   const mean = passValues.reduce((a, b) => a + b, 0) / passValues.length;

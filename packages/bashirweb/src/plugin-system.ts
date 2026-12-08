@@ -80,7 +80,6 @@ export function createPluginRegistry(): PluginRegistry {
           commands.set(`${name}:${cmdName}`, handler);
         },
         registerHook: (hookName, handler) => {
-          const key = `${name}:${hookName}`;
           const arr = hooks.get(hookName) ?? [];
           arr.push(handler);
           hooks.set(hookName, arr);

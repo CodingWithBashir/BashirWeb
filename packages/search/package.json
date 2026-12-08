@@ -27,7 +27,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
@@ -43,5 +44,8 @@
     "pg": {
       "optional": true
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

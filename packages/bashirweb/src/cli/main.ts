@@ -1068,7 +1068,6 @@ async function main(argv: string[]): Promise<number> {
         }
         if (action === 'compose' && rest.length > 0) {
           const { createCompositionPlan, validateTimeline } = await import('@dream_engine/browser');
-          const { statSync } = await import('node:fs');
           const clips = rest.map((source, i) => ({ source, start: i === 0 ? 0 : 10, duration: 10 }));
           const plan = createCompositionPlan(clips);
           const validation = validateTimeline(plan.timeline);
@@ -1150,7 +1149,7 @@ async function main(argv: string[]): Promise<number> {
     case 'load': {
       const url = rest[0];
       if (!url) { process.stderr.write('Usage: bashirweb load <url> [--users n] [--json]\n'); return 1; }
-      return withBw(values, async (bw) => {
+      {
         const { runLoadTest } = await import('@dream_engine/testing');
         const users = values.users ? parseInt(String(values.users)) : 10;
         const result = await runLoadTest({ url, users });
@@ -1164,7 +1163,7 @@ async function main(argv: string[]): Promise<number> {
           for (const s of result.suggestions) process.stdout.write(`  ${s}\n`);
         }
         return 0;
-      });
+      }
     }
 
     case 'mutation': {
@@ -1174,7 +1173,7 @@ async function main(argv: string[]): Promise<number> {
         const { readFileSync } = await import('node:fs');
         const { runMutationTest } = await import('@dream_engine/testing');
         const source = readFileSync(src, 'utf8');
-        const report = await runMutationTest(source, async (code) => {
+        const report = await runMutationTest(source, async (_code) => {
           // Simplified: assume all mutations are caught (no test runner inline)
           return { passed: true };
         });
@@ -1190,7 +1189,7 @@ async function main(argv: string[]): Promise<number> {
       return withBw(values, async () => {
         const { runMatrixTest } = await import('@dream_engine/testing');
         const browsers = (values.browsers as string) ? String(values.browsers).split(',') : ['chromium', 'firefox', 'webkit'];
-        const report = await runMatrixTest(testName, async (browser) => {
+        const report = await runMatrixTest(testName, async (_browser) => {
           // Simulated — no real test runner
           return { passed: true };
         }, { browsers });
@@ -1293,7 +1292,7 @@ async function main(argv: string[]): Promise<number> {
 
     case 'devices': {
       return withBw(values, async () => {
-        const { listDevices, buildContextOptions } = await import('@dream_engine/browser');
+        const { listDevices } = await import('@dream_engine/browser');
         if (values.json || !sub || sub === 'list') {
           const devices = listDevices();
           if (values.json) process.stdout.write(`${JSON.stringify(devices, null, 2)}\n`);
@@ -1358,7 +1357,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'tabs': {
-      return withBw(values, async (bw) => {
+      {
         const { TabOrchestrator } = await import('@dream_engine/browser');
         const orchestrator = new TabOrchestrator();
         if (!sub || sub === 'list') {
@@ -1377,7 +1376,7 @@ async function main(argv: string[]): Promise<number> {
           throw new Error('Usage: bashirweb tabs <list|switch|close> <id>');
         }
         return 0;
-      });
+      }
     }
 
     case 'ocr': {
@@ -1452,7 +1451,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'cron': {
-      return withBw(values, async (bw) => {
+      {
         const { CronScheduler } = await import('../webhooks.js');
         const scheduler = new CronScheduler();
         if (!sub || sub === 'list') {
@@ -1465,7 +1464,7 @@ async function main(argv: string[]): Promise<number> {
           throw new Error('Usage: bashirweb cron <list|schedule|delete> <...>');
         }
         return 0;
-      });
+      }
     }
 
     case 'ci': {
@@ -1482,7 +1481,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'plugins': {
-      return withBw(values, async (bw) => {
+      {
         const { createPluginRegistry } = await import('../plugin-system.js');
         const registry = createPluginRegistry();
         if (!sub || sub === 'list') {
@@ -1497,27 +1496,25 @@ async function main(argv: string[]): Promise<number> {
           throw new Error('Usage: bashirweb plugins <list|load> <path>');
         }
         return 0;
-      });
+      }
     }
 
     case 'dashboard': {
-      return withBw(values, async (bw) => {
-        const { createDashboard } = await import('../dashboard.js');
-        const dashboard = createDashboard();
-        dashboard.startSession();
-        dashboard.recordTest(true);
-        const snapshot = dashboard.snapshot();
-        dashboard.endSession();
-        if (values.json) process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
-        else {
-          process.stdout.write(`Dashboard Snapshot\n`);
-          process.stdout.write(`  Status: ${snapshot.status}\n`);
-          process.stdout.write(`  Sessions: ${snapshot.activeSessions} active\n`);
-          process.stdout.write(`  Tests: ${snapshot.totalTests} (${snapshot.passed} passed, ${snapshot.failed} failed)\n`);
-          process.stdout.write(`  Pass rate: ${snapshot.passRate}%\n`);
-        }
-        return 0;
-      });
+      const { createDashboard } = await import('../dashboard.js');
+      const dashboard = createDashboard();
+      dashboard.startSession();
+      dashboard.recordTest(true);
+      const snapshot = dashboard.snapshot();
+      dashboard.endSession();
+      if (values.json) process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
+      else {
+        process.stdout.write(`Dashboard Snapshot\n`);
+        process.stdout.write(`  Status: ${snapshot.status}\n`);
+        process.stdout.write(`  Sessions: ${snapshot.activeSessions} active\n`);
+        process.stdout.write(`  Tests: ${snapshot.totalTests} (${snapshot.passed} passed, ${snapshot.failed} failed)\n`);
+        process.stdout.write(`  Pass rate: ${snapshot.passRate}%\n`);
+      }
+      return 0;
     }
 
     default:

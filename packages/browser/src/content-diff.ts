@@ -125,8 +125,6 @@ function computeDiff(
   const hunks: DiffHunk[] = [];
 
   let i = 0, j = 0;
-  let hunkStart = 0;
-  let hunkType: DiffHunk['type'] = 'unchanged';
 
   while (i < m && j < n) {
     if (oldLines[i] === newLines[j]) {

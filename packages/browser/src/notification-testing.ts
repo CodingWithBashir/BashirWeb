@@ -50,7 +50,7 @@ export async function grantPermission(
   context: { addInitScript: (fn: (...args: never[]) => unknown) => Promise<void> },
   permission: PermissionType,
 ): Promise<void> {
-  const targetPermission = permission;
+  void permission;
   await context.addInitScript(((p: PermissionType) => {
     // Override the permissions API
     const origQuery = navigator.permissions?.query.bind(navigator.permissions);

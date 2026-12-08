@@ -228,7 +228,7 @@ export class CronScheduler {
     }
 
     const timer = setTimeout(() => {
-      for (const [id, job] of this.jobs) {
+      for (const [, job] of this.jobs) {
         if (job.nextRun <= Date.now()) {
           void job.fn().catch(() => undefined);
           job.nextRun = this.nextRunTime(job.cron);
@@ -237,8 +237,8 @@ export class CronScheduler {
       this.reschedule();
     }, delay);
 
-    for (const [id, job] of this.jobs) {
-      job.timer = id === [...this.jobs.keys()][0] ? timer : job.timer;
+    for (const [, job] of this.jobs) {
+      job.timer = timer;
     }
   }
 }

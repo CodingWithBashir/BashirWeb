@@ -1,7 +1,7 @@
 {
   "name": "@dream_engine/computer",
   "version": "0.1.2",
-  "description": "Agent 2 \u2014 local computer agent with an 11-level permission gate for BashirWeb.",
+  "description": "Agent 2 — local computer agent with an 11-level permission gate for BashirWeb.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -27,11 +27,15 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
     "@dream_engine/security": "workspace:*",
     "@dream_engine/agent": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

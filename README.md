@@ -577,12 +577,19 @@ system dependencies for headless operation.
 
 ## Development
 
+### Prerequisites
+
+- **Node.js** `>=22.16.0 <23 || >=24` (requires `node:sqlite` with FTS5)
+- **pnpm** `9.15.9` (via `corepack enable` or standalone install)
+
+### Setup
+
 ```bash
-# Install dependencies (pnpm workspace)
-pnpm install
+# Clone and install dependencies (pnpm workspace)
+pnpm install --frozen-lockfile
 
 # Build all packages
-pnpm build
+pnpm build:packages
 
 # Run tests
 pnpm test
@@ -594,17 +601,49 @@ pnpm lint
 pnpm typecheck
 ```
 
+### Release & Publishing
+
+BashirWeb is a pnpm monorepo with 12 public packages. All internal packages
+use the `@dream_engine/*` scope and are published alongside the main `bashirweb`
+package.
+
+**Publishing is done with `pnpm -r publish`** (not `npm publish`). This is
+critical because `pnpm publish` converts `workspace:*` dependency references
+to actual version numbers in the published manifests, while `npm publish`
+leaves them as-is — causing `EUNSUPPORTEDPROTOCOL` errors for npm consumers.
+
+```bash
+# 1. Verify all packages are ready
+pnpm run release:verify
+
+# 2. Pack and inspect tarballs
+pnpm run release:pack
+
+# 3. Publish all packages in dependency order (requires NPM_AUTH_TOKEN)
+pnpm run release:publish
+```
+
+Each package has a `prepublishOnly` script that runs the build automatically
+before publishing, ensuring compiled files are always included.
+
 ### Project structure
 
 ```
 packages/
-├── bashirweb/          # Main package — CLI, library, server, MCP
-├── core/               # Core modules (Agent 1 CLI wrapper, browser, search)
-├── chrome-extension/   # Chrome extension for Agent 1
-├── computer/           # Computer agent (desktop automation)
-├── dashboard/          # Web dashboard UI
-├── mcp/               # MCP server
-└── testing/           # Test utilities and runner
+├── bashirweb/          # Main npm package — CLI, library, server, MCP
+├── core/               # @dream_engine/core — shared types and utilities
+├── security/           # @dream_engine/security — policy engine, approvals
+├── storage/            # @dream_engine/storage — SQLite FTS5 index, docs
+├── extraction/         # @dream_engine/extraction — content extraction
+├── browser/            # @dream_engine/browser — browser automation engine
+├── search/             # @dream_engine/search — search and crawling
+├── workflow/           # @dream_engine/workflow — workflow engine
+├── testing/            # @dream_engine/testing — test runner and utilities
+├── agent/              # @dream_engine/agent — AI agent engine
+├── computer/           # @dream_engine/computer — desktop automation
+├── server/             # @dream_engine/server — HTTP server
+apps/
+└── dashboard/          # @bashirweb/dashboard — web dashboard (private)
 ```
 
 ## Configuration

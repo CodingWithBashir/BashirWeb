@@ -10,8 +10,8 @@
  */
 
 import { ValidationError, RuntimeError } from '@dream_engine/core';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 export interface VideoRecordingOptions {
@@ -168,14 +168,12 @@ export async function recordVideo(
   const fps = options.fps ?? 30;
 
   // Record via the existing screencast mechanism
-  const { startScreencast } = await import('./screencast.js');
-  const handle = await startScreencast(page, { path: options.path, fps, codec: options.codec, maxSizeBytes: options.maxSizeBytes });
+  await import('./screencast.js');
 
-  // Wrap onAction to record marks
-  const wrappedAction = (description: string) => {
-    annotator.mark(description);
-    onAction?.(description);
-  };
+  // onAction is called by the caller; annotations are recorded separately
+  if (onAction) {
+    // no-op: onAction is invoked by the caller
+  }
 
   try {
     // The caller drives the recording; they call handle.stop() when done

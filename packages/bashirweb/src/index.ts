@@ -103,6 +103,36 @@ export * from '@dream_engine/browser';
 export * from '@dream_engine/search';
 export * from '@dream_engine/workflow';
 export * from '@dream_engine/agent';
+// Testing — re-exported selectively to avoid name conflicts with other packages
+export { test, expect, runTests, detectFlake, detectFlakes, analyzeTestImpact, getAffectedTests, validateResponse, compareSchemas, runLoadTest, quickLoadTest, runMutationTest, MUTATION_OPERATORS, runMatrixTest, generateTestSuite, generateTestCases, generateCode } from '@dream_engine/testing';
+export type {
+  TestStatus,
+  TestStep,
+  TestInfo,
+  TestResult,
+  TestOptions,
+  FlakeReport,
+  FlakeOptions,
+  FlakeRun,
+  TestImpactResult,
+  TestImpactOptions,
+  SchemaField,
+  SchemaType,
+  ContractTestResult,
+  BreakingChange,
+  LoadTestOptions,
+  LoadTestResult,
+  MutationOperator,
+  MutationResult,
+  MutationTestReport,
+  MatrixTestResult,
+  MatrixReport,
+  MatrixTestOptions,
+  GeneratedTestCase,
+  GeneratedTestStep,
+  GeneratedTestSuite,
+  TestGenerationOptions,
+} from '@dream_engine/testing';
 export * from '@dream_engine/computer';
 export { BashirWebServer, JobQueue, RateLimiter, type ServerBackend, type JobRecord, type JobStatus } from '@dream_engine/server';
 export { openDatabase, JsonDocumentStore, KeyValueStore, ensureDataDir, type DataDirLayout } from '@dream_engine/storage';

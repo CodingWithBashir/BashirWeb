@@ -10,10 +10,10 @@
   },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "build": "tsc -b tsconfig.build.json && pnpm --filter @dream_engine/dashboard build",
-    "build:dashboard": "pnpm --filter @dream_engine/dashboard build",
+    "build": "tsc -b tsconfig.build.json",
+    "build:dashboard": "corepack pnpm --filter @bashirweb/dashboard build",
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo apps/dashboard/dist",
-    "typecheck": "tsc -b tsconfig.build.json && tsc -p tsconfig.tests.json --noEmit && pnpm --filter @dream_engine/dashboard typecheck",
+    "typecheck": "tsc -b tsconfig.build.json && tsc -p tsconfig.tests.json --noEmit && corepack pnpm --filter @bashirweb/dashboard typecheck",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
@@ -30,7 +30,11 @@
     "bashirweb": "node packages/bashirweb/dist/cli/main.js",
     "examples": "node scripts/run-examples.mjs",
     "build:packages": "tsc -b tsconfig.build.json",
-    "dashboard:dev": "pnpm --filter @dream_engine/dashboard dev"
+    "dashboard:dev": "corepack pnpm --filter @bashirweb/dashboard dev",
+    "build:full": "tsc -b tsconfig.build.json && corepack pnpm --filter @bashirweb/dashboard build",
+    "release:verify": "node scripts/verify-release.mjs",
+    "release:pack": "node scripts/pack-all.mjs",
+    "release:publish": "node scripts/publish-packages.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
