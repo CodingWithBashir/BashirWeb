@@ -18,7 +18,8 @@
     "https://chat.openai.com/*",
     "https://chat.deepseek.com/*",
     "https://gemini.google.com/*",
-    "https://claude.ai/*"
+    "https://claude.ai/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"

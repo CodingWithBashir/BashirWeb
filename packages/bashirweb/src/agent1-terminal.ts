@@ -537,8 +537,12 @@ async function runAgentTask(
         return parseAiDecision(aiResponse);
       })();
 
+      // Step timeout must cover both AI response time and action execution.
+      // Use responseTimeoutMs + stepTimeoutMs so the AI has enough time
+      // to respond before the step is killed.
+      const totalStepTimeout = responseTimeoutMs + stepTimeoutMs;
       const stepTimeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error(`Step ${step} timed out after ${stepTimeoutMs}ms`)), stepTimeoutMs);
+        setTimeout(() => reject(new Error(`Step ${step} timed out after ${totalStepTimeout}ms`)), totalStepTimeout);
       });
 
       let decision: AiDecision;
