@@ -27,6 +27,7 @@
   let responsePollInterval = null;
   let currentSubmitText = '';
   let responseSignature = '';
+  let stablePollCount = 0;
 
   // ── Provider detection ──────────────────────────────────────────────────
 
