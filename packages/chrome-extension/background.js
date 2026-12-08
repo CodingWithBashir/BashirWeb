@@ -440,13 +440,22 @@ async function getActiveAiTabId() {
 // ── Action execution ─────────────────────────────────────────────────────
 
 async function injectContentScript(tabId) {
+  // Try injecting the content script. If it's already injected, executeScript
+  // throws — that's fine. But if it fails for any other reason (missing host
+  // permissions, restricted page), we need to know.
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
       files: ['content.js'],
     });
-  } catch {
-    // Content script may already be injected
+  } catch (err) {
+    // If the error is "Cannot inject script into this page" or similar,
+    // the content script may already be present (from the manifest's
+    // content_scripts). Verify by sending a test message.
+    const testResult = await chrome.tabs.sendMessage(tabId, { type: 'check_ready' }).catch(() => null);
+    if (!testResult) {
+      throw new Error(`Could not inject content script into tab ${tabId}: ${err.message}. Make sure host permissions are granted for this site in chrome://extensions.`);
+    }
   }
 }
 
