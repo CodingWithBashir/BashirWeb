@@ -256,7 +256,9 @@ async function processRequest(req) {
     let result;
     switch (type) {
       case 'submit_prompt':
+        console.log('[Agent2 Debug] Processing submit_prompt, text length:', (data.text || '').length);
         result = await submitPrompt(data.text, data.timeout);
+        console.log('[Agent2 Debug] submit_prompt completed, response length:', (result?.text || '').length, 'complete:', result?.complete);
         break;
       case 'execute_action':
         result = await executeAction(data.action, data.args || {}, data.timeout);
@@ -271,6 +273,7 @@ async function processRequest(req) {
     // Send the response back to Agent 1
     await sendResponse(requestId, { ok: true, ...result });
   } catch (error) {
+    console.error('[Agent2 Debug] processRequest error for', type, ':', error.message);
     await sendResponse(requestId, { ok: false, error: error.message });
   }
 }
@@ -404,8 +407,11 @@ async function pollForResponse(tabId, timeout) {
       if (result && result.text) {
         if (result.text === lastText) {
           stableCount++;
-          if (result.complete && stableCount >= 2) {
-            // Response is stable and complete
+          // Return the response when it's stable for 3+ polls (2.4s) OR when
+          // the content script explicitly marks it complete. Don't require
+          // the complete flag — some providers don't render stop buttons
+          // that our selectors can detect, but the text is clearly finished.
+          if ((result.complete && stableCount >= 2) || stableCount >= 3) {
             if (result.text.trim().length === 0) {
               throw new Error('AI returned an empty response');
             }
@@ -416,8 +422,9 @@ async function pollForResponse(tabId, timeout) {
           lastText = result.text;
         }
       }
-    } catch {
-      // Content script might not be ready yet
+    } catch (err) {
+      // Content script might not be ready yet — log for debugging
+      console.warn('check_response failed:', err.message);
     }
   }
 

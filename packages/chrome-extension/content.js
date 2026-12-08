@@ -319,6 +319,7 @@
 
   async function submitPrompt(text) {
     if (!selectors) throw new Error('Not an AI chat page');
+    console.log('[Content Debug] submitPrompt called, text length:', text.length, 'provider:', provider);
 
     // Verify page is ready
     const readyCheck = checkReady();
@@ -487,14 +488,17 @@
 
     // Check for CAPTCHA first
     if (detectCaptcha()) {
+      console.log('[Content Debug] getResponse: CAPTCHA detected');
       return { complete: false, text: '', captchaDetected: true };
     }
 
     const responseEls = findAll(selectors.responseContainers);
+    console.log('[Content Debug] getResponse: found', responseEls.length, 'response containers');
     if (responseEls.length === 0) return { complete: false, text: '' };
 
     const lastResponse = responseEls[responseEls.length - 1];
     const text = getTextContent(lastResponse);
+    console.log('[Content Debug] getResponse: text length:', text.length, 'complete:', responseComplete, 'stablePollCount:', stablePollCount);
 
     // Don't return empty, the submitted text, or a stale previous response
     if (!text || text.trim().length === 0 || text === currentSubmitText) {
