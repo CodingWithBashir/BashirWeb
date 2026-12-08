@@ -183,17 +183,21 @@ function scheduleReconnect() {
 }
 
 function startPolling() {
-  // Use chrome.alarms for reliable polling — it survives service worker
-  // termination, which setInterval does not. Chrome may kill the SW after
-  // ~30s of inactivity, cancelling any plain timers.
+  // Use setInterval for fast 2-second polling. Chrome.alarms has a minimum
+  // period of 1 minute, which is too slow — the terminal would time out
+  // before the extension picks up requests.
+  // The service worker stays alive during active fetch calls, so setInterval
+  // works reliably as long as requests are being processed.
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollForRequests, POLL_INTERVAL_MS);
+
+  // Also use chrome.alarms as a safety net at 1-minute intervals.
+  // If the service worker is killed (Chrome kills SWs after inactivity),
+  // the alarm will wake it up and restart polling.
   if (chrome.alarms) {
-    chrome.alarms.clear('poll', () => {
-      chrome.alarms.create('poll', { periodInMinutes: POLL_INTERVAL_MS / 60000 });
+    chrome.alarms.clear('poll-restart', () => {
+      chrome.alarms.create('poll-restart', { periodInMinutes: 1 });
     });
-  } else {
-    // Fallback to setInterval for older Chrome versions
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(pollForRequests, POLL_INTERVAL_MS);
   }
 }
 
@@ -232,6 +236,7 @@ function stopPolling() {
   }
   if (chrome.alarms) {
     chrome.alarms.clear('poll');
+    chrome.alarms.clear('poll-restart');
   }
 }
 
@@ -610,7 +615,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // Restart polling when the service worker wakes up (alarm fired)
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'poll') {
+  if (alarm.name === 'poll' || alarm.name === 'poll-restart') {
+    // If the SW was killed, setInterval was lost. Restart it.
+    if (!pollTimer) {
+      startPolling();
+    }
     pollForRequests();
   }
 });

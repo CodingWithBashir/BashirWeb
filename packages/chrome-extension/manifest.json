@@ -43,7 +43,12 @@
     "default_popup": "popup.html",
     "default_title": "BashirWeb Agent 1"
   },
-  "icons": {},
+  "icons": {
+    "16": "icon.png",
+    "32": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
   "web_accessible_resources": [
     {
       "resources": [
