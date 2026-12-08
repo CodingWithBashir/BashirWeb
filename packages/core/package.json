@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/core",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Core primitives for BashirWeb: errors, typed events, configuration, logging, redaction, retry and cancellation.",
   "type": "module",
   "license": "MIT",
@@ -28,7 +28,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "prepublishOnly": "pnpm run build"
+    "prepublishOnly": "corepack pnpm run build"
   },
   "dependencies": {},
   "publishConfig": {

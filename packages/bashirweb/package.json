@@ -1,6 +1,6 @@
 {
   "name": "bashirweb",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "BashirWeb — universal browser automation, web search, crawling, content extraction and AI-ready web interaction for TypeScript.",
   "type": "module",
   "license": "MIT",
@@ -30,7 +30,7 @@
   "scripts": {
     "build": "tsc -b",
     "postinstall": "node scripts/postinstall.mjs",
-    "prepublishOnly": "pnpm run build"
+    "prepublishOnly": "corepack pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",

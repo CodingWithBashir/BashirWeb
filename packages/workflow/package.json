@@ -1,6 +1,6 @@
 {
   "name": "@dream_engine/workflow",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Deterministic workflow engine for BashirWeb with validation, checkpoints, resume, cancellation and history.",
   "type": "module",
   "license": "MIT",
@@ -28,7 +28,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "prepublishOnly": "pnpm run build"
+    "prepublishOnly": "corepack pnpm run build"
   },
   "dependencies": {
     "@dream_engine/core": "workspace:*",
