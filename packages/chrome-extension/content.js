@@ -545,14 +545,112 @@
         await sleep(args.ms || 1000);
         return { ok: true };
 
+      case 'solve_captcha': {
+        // Attempt to auto-solve common CAPTCHA types
+        const result = trySolveCaptcha();
+        return { ok: true, ...result };
+      }
+
       case 'evaluate': {
         const result = evaluateInPage(args.script);
         return { ok: true, result };
       }
 
+      case 'check_captcha':
+        return { ok: true, captchaDetected: detectCaptcha() };
+
       default:
         return { ok: false, error: `Unknown action: ${action}` };
     }
+  }
+
+  // ── CAPTCHA auto-solve ─────────────────────────────────────────────────
+
+  function trySolveCaptcha() {
+    const attempts = [];
+
+    // 1. Try reCAPTCHA checkbox (iframe based)
+    const recaptchaIframes = document.querySelectorAll(
+      'iframe[src*="recaptcha"], iframe[title*="recaptcha" i], iframe[title*="ReCAPTCHA"]'
+    );
+    for (const iframe of recaptchaIframes) {
+      const rect = iframe.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        // Try clicking the iframe area (reCAPTCHA checkbox)
+        iframe.click();
+        attempts.push('clicked reCAPTCHA checkbox');
+        break;
+      }
+    }
+
+    // 2. Try hCaptcha checkbox
+    const hcaptchaIframes = document.querySelectorAll(
+      'iframe[src*="hcaptcha"], iframe[title*="hcaptcha" i], iframe[title*="hCaptcha"]'
+    );
+    for (const iframe of hcaptchaIframes) {
+      const rect = iframe.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        iframe.click();
+        attempts.push('clicked hCaptcha checkbox');
+        break;
+      }
+    }
+
+    // 3. Try Cloudflare Turnstile
+    const turnstileIframes = document.querySelectorAll(
+      'iframe[src*="turnstile"], iframe[title*="turnstile" i]'
+    );
+    for (const iframe of turnstileIframes) {
+      const rect = iframe.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        iframe.click();
+        attempts.push('clicked Turnstile checkbox');
+        break;
+      }
+    }
+
+    // 4. Try clicking any CAPTCHA-like checkbox button
+    const captchaButtons = document.querySelectorAll(
+      '[class*="recaptcha"], [class*="hcaptcha"], [class*="turnstile"], ' +
+      '[id*="recaptcha"], [id*="hcaptcha"], [id*="turnstile"]'
+    );
+    for (const btn of captchaButtons) {
+      const rect = btn.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        btn.click();
+        attempts.push('clicked CAPTCHA element');
+        break;
+      }
+    }
+
+    // 5. Cloudflare "Just a moment" — just wait, it auto-resolves
+    const bodyText = (document.body.innerText || '').toLowerCase();
+    if (bodyText.includes('just a moment') || bodyText.includes('checking your browser')) {
+      attempts.push('Cloudflare challenge — waiting for auto-resolution');
+      // Wait up to 15 seconds for Cloudflare to auto-resolve
+      return {
+        captchaType: 'cloudflare',
+        action: 'wait',
+        message: 'Cloudflare challenge detected. Waiting for auto-resolution (usually 5-15 seconds).',
+        attempts,
+      };
+    }
+
+    if (attempts.length === 0) {
+      return {
+        captchaType: 'unknown',
+        action: 'failed',
+        message: 'No CAPTCHA widget found to click. Manual resolution required.',
+        attempts,
+      };
+    }
+
+    return {
+      captchaType: 'clicked',
+      action: 'attempted',
+      message: `Attempted to solve CAPTCHA by clicking. ${attempts.join(', ')}`,
+      attempts,
+    };
   }
 
   function getPageInfo() {

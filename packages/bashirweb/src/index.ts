@@ -15,6 +15,11 @@ export { BrowserConsole, type ConsoleEntry, type ConsoleSink } from './browser-c
 // Agent 1 Terminal — Chrome Extension Bridge (library API).
 export { startAgent1Terminal, type Agent1TerminalOptions, type Agent1TaskResult } from './agent1-terminal.js';
 
+// Agent 2 Terminal — Computer Agent Bridge (library API).
+// Uses the same Chrome extension + AI chat tab as Agent 1, but executes
+// local filesystem and terminal commands instead of browser actions.
+export { startAgent2Terminal, type Agent2TerminalOptions, type Agent2TaskResult } from './agent2-terminal.js';
+
 // Feature catalog — 30 features beyond Playwright.
 export { FEATURES, listFeatures, featuresByStatus, featureSummary, formatFeatureTable, TOTAL_FEATURES, type FeatureInfo, type FeatureCategory, type FeatureStatus } from './features.js';
 

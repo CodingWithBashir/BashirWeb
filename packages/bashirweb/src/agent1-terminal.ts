@@ -261,6 +261,7 @@ interface AiDecision {
   amount?: number;
   ms?: number;
   format?: string;
+  captchaType?: string;
 }
 
 function parseAiDecision(text: string): AiDecision {
@@ -301,6 +302,9 @@ function parseAiDecision(text: string): AiDecision {
     if (action === 'extract') {
       return { action: 'extract', format: (obj['format'] as string) || 'text', reasoning: (obj['reasoning'] as string) || '' };
     }
+    if (action === 'solve_captcha') {
+      return { action: 'solve_captcha', reasoning: (obj['reasoning'] as string) || 'Attempting to solve detected CAPTCHA' };
+    }
 
     return { action: 'needsHelp', reasoning: `Unknown action: ${action}` };
   } catch {
@@ -340,7 +344,7 @@ Rules:
 - Never invent actions. Only use the actions listed above.
 - Always verify your actions worked by inspecting the page afterward.
 - If a navigation or action fails, adapt your approach.
-- If you encounter a CAPTCHA or verification page, return needsHelp with a clear reason.
+- If you encounter a CAPTCHA or verification page, use the solve_captcha action to attempt automatic resolution. It can click reCAPTCHA/hCaptcha/Turnstile checkboxes and wait for Cloudflare auto-resolution. If it fails, return needsHelp with a clear reason.
 - When the task is fully complete, return done with a clear summary of what you accomplished.
 - Preserve conversation context — remember what you've already done and observed.
 
