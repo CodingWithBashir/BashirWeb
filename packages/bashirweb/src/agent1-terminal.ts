@@ -90,76 +90,96 @@ function generateShortToken(length = 10): string {
 
 /**
  * Copies text to the system clipboard. Tries multiple methods and falls
- * back gracefully if none are available.
+ * back gracefully if none are available. Always returns immediately —
+ * clipboard is a convenience only; the token is already displayed in
+ * the terminal.
  */
 async function copyToClipboard(text: string): Promise<boolean> {
-  // Try xclip (Linux)
-  try {
-    const xclip = await import('node:child_process').then(({ execFile }) =>
+  // Run all attempts in parallel with a short timeout. This prevents
+  // any single clipboard tool from blocking startup (e.g. xclip waits
+  // for stdin when invoked without a pipe, which would hang forever).
+  const attempts: Promise<boolean>[] = [
+    // xclip (Linux)
+    import('node:child_process').then(({ spawn }) =>
       new Promise<boolean>((resolve) => {
-        execFile('xclip', ['-selection', 'clipboard'], (err) => resolve(!err));
+        const proc = spawn('xclip', ['-selection', 'clipboard'], {
+          stdio: ['pipe', 'ignore', 'ignore'],
+        });
+        const timer = setTimeout(() => {
+          try { proc.kill(); } catch { /* ignore */ }
+          resolve(false);
+        }, 1000);
+        proc.on('error', () => { clearTimeout(timer); resolve(false); });
+        proc.on('exit', (code) => {
+          clearTimeout(timer);
+          resolve(code === 0);
+        });
+        proc.stdin?.write(text);
+        proc.stdin?.end();
       }),
-    );
-    if (xclip) {
-      const { spawn } = await import('node:child_process');
-      const proc = spawn('xclip', ['-selection', 'clipboard'], { stdio: ['pipe', 'ignore', 'ignore'] });
-      proc.on('error', () => {
-        fallbackCopy(text);
-      });
-      proc.stdin?.write(text);
-      proc.stdin?.end();
-      proc.on('exit', (code) => {
-        if (code === 0) return;
-        fallbackCopy(text);
-      });
-      return true;
-    }
-  } catch {
-    // xclip not available
-  }
+    ),
+    // xsel (Linux)
+    import('node:child_process').then(({ spawn }) =>
+      new Promise<boolean>((resolve) => {
+        const proc = spawn('xsel', ['--clipboard', '--input'], {
+          stdio: ['pipe', 'ignore', 'ignore'],
+        });
+        const timer = setTimeout(() => {
+          try { proc.kill(); } catch { /* ignore */ }
+          resolve(false);
+        }, 1000);
+        proc.on('error', () => { clearTimeout(timer); resolve(false); });
+        proc.on('exit', (code) => {
+          clearTimeout(timer);
+          resolve(code === 0);
+        });
+        proc.stdin?.write(text);
+        proc.stdin?.end();
+      }),
+    ),
+    // pbcopy (macOS)
+    import('node:child_process').then(({ spawn }) =>
+      new Promise<boolean>((resolve) => {
+        const proc = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
+        const timer = setTimeout(() => {
+          try { proc.kill(); } catch { /* ignore */ }
+          resolve(false);
+        }, 1000);
+        proc.on('error', () => { clearTimeout(timer); resolve(false); });
+        proc.on('exit', (code) => {
+          clearTimeout(timer);
+          resolve(code === 0);
+        });
+        proc.stdin?.write(text);
+        proc.stdin?.end();
+      }),
+    ),
+    // clip.exe (Windows)
+    import('node:child_process').then(({ spawn }) =>
+      new Promise<boolean>((resolve) => {
+        const proc = spawn('clip', [], { stdio: ['pipe', 'ignore', 'ignore'] });
+        const timer = setTimeout(() => {
+          try { proc.kill(); } catch { /* ignore */ }
+          resolve(false);
+        }, 1000);
+        proc.on('error', () => { clearTimeout(timer); resolve(false); });
+        proc.on('exit', (code) => {
+          clearTimeout(timer);
+          resolve(code === 0);
+        });
+        proc.stdin?.write(text);
+        proc.stdin?.end();
+      }),
+    ),
+  ];
 
-  // Try xsel (Linux)
-  try {
-    const { spawn } = await import('node:child_process');
-    const proc = spawn('xsel', ['--clipboard', '--input'], { stdio: ['pipe', 'ignore', 'ignore'] });
-    proc.on('error', () => {
-      // xsel not available, fall through to other methods
-      fallbackCopy(text);
-    });
-    proc.stdin?.write(text);
-    proc.stdin?.end();
-    proc.on('exit', (code) => {
-      if (code !== 0) fallbackCopy(text);
-    });
-    return true;
-  } catch {
-    // xsel not available
-  }
+  // Race all attempts against a global timeout so we never hang
+  const results = await Promise.race([
+    Promise.allSettled(attempts),
+    new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 2000)),
+  ]);
 
-  // Try pbcopy (macOS)
-  try {
-    const { spawn } = await import('node:child_process');
-    const proc = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-    proc.stdin?.write(text);
-    proc.stdin?.end();
-    return true;
-  } catch {
-    // pbcopy not available
-  }
-
-  // Try clip.exe (Windows)
-  try {
-    const { spawn } = await import('node:child_process');
-    const proc = spawn('clip', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-    proc.stdin?.write(text);
-    proc.stdin?.end();
-    return true;
-  } catch {
-    // clip not available
-  }
-
-  fallbackCopy(text);
-  return false;
+  return results.some((r) => r?.status === 'fulfilled' && r.value === true);
 }
 
 function fallbackCopy(_text: string): void {
@@ -948,7 +968,9 @@ export async function startAgent1Terminal(
   log(`   No-sandbox: ${noSandbox}\n`);
 
   // Copy token to clipboard
-  await copyToClipboard(AUTH_TOKEN);
+  // Fire-and-forget: clipboard is a convenience only.
+  // Never block startup on clipboard tools.
+  copyToClipboard(AUTH_TOKEN).catch(() => {});
 
   // Extension health check interval
   const healthInterval = setInterval(() => {
