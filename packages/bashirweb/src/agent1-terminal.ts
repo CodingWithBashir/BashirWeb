@@ -35,9 +35,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as readline from 'node:readline';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(__dirname, '../..');
+const REPO_ROOT = resolve(__dirname, '../../..');
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -102,6 +103,9 @@ async function copyToClipboard(text: string): Promise<boolean> {
     if (xclip) {
       const { spawn } = await import('node:child_process');
       const proc = spawn('xclip', ['-selection', 'clipboard'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      proc.on('error', () => {
+        fallbackCopy(text);
+      });
       proc.stdin?.write(text);
       proc.stdin?.end();
       proc.on('exit', (code) => {
@@ -118,6 +122,10 @@ async function copyToClipboard(text: string): Promise<boolean> {
   try {
     const { spawn } = await import('node:child_process');
     const proc = spawn('xsel', ['--clipboard', '--input'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    proc.on('error', () => {
+      // xsel not available, fall through to other methods
+      fallbackCopy(text);
+    });
     proc.stdin?.write(text);
     proc.stdin?.end();
     proc.on('exit', (code) => {
@@ -693,23 +701,21 @@ async function runAgentTask(
 // ── Interactive REPL ───────────────────────────────────────────────────────
 
 /**
- * Reads a line from stdin (synchronously via a Promise).
+ * Reads a line from stdin using Node's readline module.
+ * Using readline instead of raw 'data' events ensures the prompt
+ * is always displayed correctly and input works in all terminal modes.
  */
 function readLine(prompt: string): Promise<string> {
   return new Promise((resolve) => {
-    process.stdout.write(prompt);
-    const stdin = process.stdin;
-    const onData = (chunk: Buffer) => {
-      const line = chunk.toString().trim();
-      if (line) {
-        stdin.removeListener('data', onData);
-        stdin.pause();
-        resolve(line);
-      }
-    };
-    stdin.resume();
-    stdin.setEncoding('utf8');
-    stdin.on('data', onData);
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+      terminal: process.stdin.isTTY ?? false,
+    });
+    rl.question(prompt, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
   });
 }
 
