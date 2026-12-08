@@ -81,25 +81,42 @@
         'textarea[placeholder]',
         'textarea',
         'div[contenteditable="true"]',
+        'div[role="textbox"]',
+        'div[contenteditable="true"][role="textbox"]',
       ],
       sendButton: [
         'button[type="submit"]',
         'button[data-testid="send-button"]',
         'button:has(svg)',
+        'button[aria-label*="send" i]',
+        'button[class*="send" i]',
+        'div[role="button"][class*="send" i]',
       ],
       responseContainers: [
         'div.ds-markdown',
         'div.message-content',
         'div[class*="assistant"]',
+        'div[class*="response"]',
+        'div[class*="answer"]',
+        'div[class*="markdown"]',
+        'div[class*="message"]',
+        'div[class*="chat"]',
+        'div[data-message-author-role="assistant"]',
       ],
       stopButton: [
         'button[aria-label*="stop" i]',
         'button[class*="stop"]',
+        'button[class*="pause"]',
+        'div[role="button"][class*="stop" i]',
+        'div[role="button"][class*="pause" i]',
       ],
       typingIndicator: [
         '[class*="typing"]',
         '[class*="loading"]',
+        '[class*="generating"]',
         'div.animate-pulse',
+        'div[class*="pulse"]',
+        'svg[class*="loading"]',
       ],
     },
     gemini: {
@@ -317,6 +334,7 @@
     currentSubmitText = text;
     responseComplete = false;
     responseSignature = '';
+    stablePollCount = 0;
     responseCountBefore = findAll(selectors ? selectors.responseContainers : []).length;
     const prevEls = findAll(selectors ? selectors.responseContainers : []);
     previousResponseText = prevEls.length > 0 ? getTextContent(prevEls[prevEls.length - 1]) : '';
@@ -433,7 +451,6 @@
         const typing = findFirst(selectors.typingIndicator);
 
         // If no stop button and no typing indicator, generation is likely complete.
-        // No premature fallback — wait for genuine completion signals.
         if (!stopBtn || stopBtn.disabled) {
           if (!typing) {
             responseComplete = true;
@@ -443,6 +460,24 @@
     } else {
       responseSignature = signature;
       responseComplete = false; // Still generating
+      // Reset the stable counter
+      stablePollCount = 0;
+    }
+
+    // Time-based fallback: if text has been stable for 4+ polls (4 seconds),
+    // consider the response complete even if we can't find a stop button.
+    // This handles providers where the stop button selector doesn't match.
+    if (signature === responseSignature && text.trim().length > 0) {
+      stablePollCount++;
+      if (stablePollCount >= 4 && !responseComplete) {
+        // Verify there's no obvious "still generating" indicator
+        const stopBtn = findFirst(selectors.stopButton);
+        const typing = findFirst(selectors.typingIndicator);
+        const stopActive = stopBtn && !stopBtn.disabled;
+        if (!stopActive && !typing) {
+          responseComplete = true;
+        }
+      }
     }
   }
 
