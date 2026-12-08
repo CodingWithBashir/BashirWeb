@@ -5,7 +5,8 @@
  * and detected AI tabs.
  */
 
-const DEFAULT_URL = 'http://localhost:8765';
+const CANDIDATE_URLS = ['http://localhost:8765', 'http://localhost:8766'];
+const DEFAULT_URL = CANDIDATE_URLS[0];
 
 const elements = {
   statusBadge: document.getElementById('status-badge'),
@@ -28,6 +29,11 @@ async function init() {
   const data = await chrome.storage.local.get(['agentUrl', 'authToken', 'status', 'connected', 'detail']);
   elements.agentUrl.value = data.agentUrl || DEFAULT_URL;
   elements.authToken.value = data.authToken || '';
+
+  // Auto-detect which agent service is running by scanning candidate ports.
+  // This means users don't need to manually change the URL when switching
+  // between Agent 1 (port 8765) and Agent 2 (port 8766).
+  await autoDetectAgent();
   updateStatusUI(data.status || 'unknown', data.detail || '', data.connected);
 
   // Request current status from background
@@ -68,6 +74,32 @@ async function init() {
       renderTabs(msg.tabs || []);
     }
   });
+}
+
+// ── Auto-detect running agent ───────────────────────────────────────────
+
+async function autoDetectAgent() {
+  // Try each candidate URL — the first one that responds to ping wins.
+  for (const url of CANDIDATE_URLS) {
+    try {
+      const res = await fetch(`${url}/v1/extension/ping`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        // Only auto-switch if the stored URL is different from this one
+        if (elements.agentUrl.value !== url) {
+          elements.agentUrl.value = url;
+          updateStatusUI('reconnecting', `Detected agent at ${url}. Connect with token.`, false);
+        }
+        return; // Found a running service
+      }
+    } catch {
+      // Port not responding — try next candidate
+    }
+  }
+  // No service detected on any port
+  updateStatusUI('disconnected', 'No agent service detected. Start Agent 1 or Agent 2 terminal.', false);
 }
 
 // ── UI updates ────────────────────────────────────────────────────────────
@@ -163,12 +195,49 @@ function escapeHtml(text) {
 // ── Actions ──────────────────────────────────────────────────────────────
 
 async function connect() {
-  const url = elements.agentUrl.value.trim() || DEFAULT_URL;
+  let url = elements.agentUrl.value.trim() || DEFAULT_URL;
   const token = elements.authToken.value.trim();
 
   elements.connectBtn.disabled = true;
   elements.connectBtn.textContent = 'Connecting...';
   updateStatusUI('reconnecting', `Connecting to ${url}...`, false);
+
+  // If the entered URL doesn't respond, try the other candidate port
+  try {
+    const testRes = await fetch(`${url}/v1/extension/ping`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!testRes.ok) {
+      const otherUrl = CANDIDATE_URLS.find((u) => u !== url);
+      if (otherUrl) {
+        try {
+          const otherRes = await fetch(`${otherUrl}/v1/extension/ping`, {
+            signal: AbortSignal.timeout(2000),
+          });
+          if (otherRes.ok) {
+            url = otherUrl;
+            elements.agentUrl.value = otherUrl;
+            updateStatusUI('reconnecting', `Switched to ${otherUrl}`, false);
+          }
+        } catch { /* keep original url */ }
+      }
+    }
+  } catch {
+    // Original URL not reachable — try the other candidate
+    const otherUrl = CANDIDATE_URLS.find((u) => u !== url);
+    if (otherUrl) {
+      try {
+        const otherRes = await fetch(`${otherUrl}/v1/extension/ping`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        if (otherRes.ok) {
+          url = otherUrl;
+          elements.agentUrl.value = otherUrl;
+          updateStatusUI('reconnecting', `Switched to ${otherUrl}`, false);
+        }
+      } catch { /* keep original url */ }
+    }
+  }
 
   try {
     // Set the auth token first and await its confirmation before connecting.
@@ -220,7 +289,7 @@ async function testConnection() {
     if (res.ok) {
       const data = await res.json();
       if (data.authRequired && !token) {
-        updateStatusUI('disconnected', 'Agent 1 requires authentication. Enter the token in the field above.', false);
+        updateStatusUI('disconnected', 'Agent requires authentication. Enter the token in the field above.', false);
       } else {
         // Test authenticated endpoint — use /v1/status which does NOT
         // consume pending requests (poll would drain the request inbox)
@@ -229,7 +298,7 @@ async function testConnection() {
           headers: authHeader,
         });
         if (authRes.ok) {
-          updateStatusUI('connected', `Agent 1 reachable at ${url}`, true);
+          updateStatusUI('connected', `Agent reachable at ${url}`, true);
         } else if (authRes.status === 401) {
           updateStatusUI('disconnected', 'Authentication failed. Check the token.', false);
         } else {

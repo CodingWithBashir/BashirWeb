@@ -1,7 +1,8 @@
 /**
  * BashirWeb Agent 1 Chrome Extension — Background Service Worker (MV3)
  *
- * Connects to the local Agent 1 service (default http://localhost:8765),
+ * Connects to the local BashirWeb agent service (default http://localhost:8765),
+ * supporting both Agent 1 (port 8765) and Agent 2 (port 8766).
  * detects AI chat tabs (ChatGPT, DeepSeek, Gemini, Claude), submits
  * prompts through the chat website, detects completed responses, and
  * sends them back to Agent 1. Also relays browser action commands from
@@ -139,7 +140,7 @@ async function connectToAgent() {
   // Discover the agent service
   const pingData = await discoverAgent();
   if (!pingData) {
-    setStatus('disconnected', `Cannot reach Agent 1 at ${agentUrl}`);
+    setStatus('disconnected', `Cannot reach agent at ${agentUrl}`);
     return;
   }
 
@@ -165,7 +166,7 @@ async function connectToAgent() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     await saveConfig(agentUrl, authToken);
-    setStatus('connected', `Connected to Agent 1 at ${agentUrl}`);
+    setStatus('connected', `Connected to agent at ${agentUrl}`);
   } catch (error) {
     setStatus('disconnected', `Connection failed: ${error.message}`);
   }
@@ -655,7 +656,7 @@ async function init() {
     // Only restore if the tab is still a valid AI tab (detected after detectAiTabs runs)
     activeAiTabId = tabId;
   }
-  setStatus('reconnecting', `Connecting to Agent 1 at ${agentUrl}...`);
+  setStatus('reconnecting', `Connecting to agent at ${agentUrl}...`);
   await connectToAgent();
   await detectAiTabs();
   // After detecting tabs, re-validate the restored selection
