@@ -118,6 +118,7 @@ interface Agent1State {
   extensionConnected: boolean;
   extensionLastSeen: number;
   conversationHistory: string[];
+  lastCaptchaDetected: { tabId: string } | null;
 }
 
 function createState(authToken: string): Agent1State {
@@ -130,6 +131,7 @@ function createState(authToken: string): Agent1State {
     extensionConnected: false,
     extensionLastSeen: 0,
     conversationHistory: [],
+    lastCaptchaDetected: null,
   };
 }
 
@@ -575,10 +577,15 @@ async function runAgentTask(
       log(`  [Step ${step}] Executing: ${decision.action}`);
       lastObservation = await executeBrowserAction(state, decision, log);
 
-      if (lastObservation.includes('captcha') || lastObservation.includes('challenge') || lastObservation.includes('cloudflare')) {
-        log(`\n⚠️  Potential CAPTCHA/challenge detected in observation.`);
-        log('   If a verification is required, complete it manually in your Chrome tab.');
-        log('   Agent 1 will continue once the page is ready.\n');
+      // Check for explicit captcha detection from the extension.
+      // Don't scan observation text for "captcha"/"challenge" words —
+      // AI chat pages naturally contain these words in conversation.
+      const captchaEvent = state.lastCaptchaDetected;
+      if (captchaEvent) {
+        state.lastCaptchaDetected = null;
+        log(`\n⚠️  CAPTCHA/Challenge detected on tab ${captchaEvent.tabId}.`);
+        log('   Manual verification required. Complete the challenge in your Chrome tab.');
+        log('   Agent 1 will resume automatically once the page returns to normal.\n');
       }
     }
 
@@ -811,7 +818,9 @@ export async function startAgent1Terminal(
         state.extensionLastSeen = Date.now();
 
         if (body.type === 'captcha_detected') {
-          log(`\n⚠️  CAPTCHA/Challenge detected on tab ${(body.tabId as string) || 'unknown'}.`);
+          const captchaTabId = (body.tabId as string) || 'unknown';
+          state.lastCaptchaDetected = { tabId: captchaTabId };
+          log(`\n⚠️  CAPTCHA/Challenge detected on tab ${captchaTabId}.`);
           log('   Manual verification required. Complete the challenge in your Chrome tab.');
           log('   Agent 1 will resume automatically once the page returns to normal.\n');
           if (typeof body.requestId === 'string') {
@@ -820,6 +829,7 @@ export async function startAgent1Terminal(
         }
 
         if (body.type === 'captcha_resolved') {
+          state.lastCaptchaDetected = null;
           log('✓ CAPTCHA/Challenge resolved. Resuming task.\n');
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaResolved: true, tabId: body.tabId });

@@ -165,30 +165,78 @@
 
   // ── CAPTCHA detection patterns ──────────────────────────────────────────
 
-  const CAPTCHA_PATTERNS = [
-    /cloudflare/i,
-    /cf-browser-verification/i,
-    /challenge-platform/i,
-    /cf-challenge/i,
-    /just a moment/i,
-    /checking your browser/i,
-    /ddos protection by/i,
-    /attention required/i,
-    /captcha/i,
-    /g-recaptcha/i,
+  const CAPTCHA_URL_PATTERNS = [
+    /recaptcha/i,
     /hcaptcha/i,
     /turnstile/i,
-    /verify you are human/i,
-    /verifying you are human/i,
-    /please wait while we verify/i,
-    /px-captcha/i,
+    /cloudflare.*challenge/i,
+    /cf-challenge/i,
     /perimeterx/i,
+    /px-captcha/i,
+  ];
+
+  const CAPTCHA_ELEMENT_SELECTORS = [
+    'iframe[src*="recaptcha"]',
+    'iframe[src*="hcaptcha"]',
+    'iframe[src*="turnstile"]',
+    'iframe[src*="challenge-platform"]',
+    'iframe[src*="cf-challenge"]',
+    'div[class*="recaptcha"]',
+    'div[class*="hcaptcha"]',
+    'div[class*="turnstile"]',
+    'div[class*="cf-challenge"]',
+    'div[class*="cf-browser-verification"]',
+    'div[class*="px-captcha"]',
+    'input[name="g-recaptcha-response"]',
+    'input[name="h-captcha-response"]',
+  ];
+
+  const CAPTCHA_VISIBLE_TEXTS = [
+    'just a moment',
+    'checking your browser',
+    'ddos protection by',
+    'attention required',
+    'verify you are human',
+    'verifying you are human',
+    'please wait while we verify',
+    'please verify you are human',
   ];
 
   function detectCaptcha() {
     if (!document.body) return false;
-    const bodyText = (document.body.innerText || document.body.textContent || '').toLowerCase();
-    return CAPTCHA_PATTERNS.some((p) => p.test(bodyText));
+
+    // 1. Check for actual CAPTCHA iframes and elements (most reliable)
+    for (const sel of CAPTCHA_ELEMENT_SELECTORS) {
+      const el = document.querySelector(sel);
+      if (el) {
+        // Only count if the element is visible (has size)
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return true;
+      }
+    }
+
+    // 2. Check for CAPTCHA iframe URLs
+    const iframes = document.querySelectorAll('iframe');
+    for (const iframe of iframes) {
+      const src = iframe.src || '';
+      if (CAPTCHA_URL_PATTERNS.some((p) => p.test(src))) {
+        const rect = iframe.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return true;
+      }
+    }
+
+    // 3. Check for visible CAPTCHA page texts — only in headings/headline areas,
+    //    not in body content (AI chat pages often mention these words naturally)
+    const headlineSelectors = ['h1', 'h2', 'h3', 'title', '.cf-challenge-title', '.challenge-title'];
+    for (const sel of headlineSelectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        const text = (el.innerText || el.textContent || '').toLowerCase().trim();
+        if (CAPTCHA_VISIBLE_TEXTS.some((t) => text.includes(t))) return true;
+      }
+    }
+
+    return false;
   }
 
   // ── DOM helpers ─────────────────────────────────────────────────────────
