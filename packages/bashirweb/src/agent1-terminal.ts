@@ -86,107 +86,6 @@ function generateShortToken(length = 10): string {
   return token;
 }
 
-// ── Clipboard helper ──────────────────────────────────────────────────────
-
-/**
- * Copies text to the system clipboard. Tries multiple methods and falls
- * back gracefully if none are available. Always returns immediately —
- * clipboard is a convenience only; the token is already displayed in
- * the terminal.
- */
-async function copyToClipboard(text: string): Promise<boolean> {
-  // Run all attempts in parallel with a short timeout. This prevents
-  // any single clipboard tool from blocking startup (e.g. xclip waits
-  // for stdin when invoked without a pipe, which would hang forever).
-  const attempts: Promise<boolean>[] = [
-    // xclip (Linux)
-    import('node:child_process').then(({ spawn }) =>
-      new Promise<boolean>((resolve) => {
-        const proc = spawn('xclip', ['-selection', 'clipboard'], {
-          stdio: ['pipe', 'ignore', 'ignore'],
-        });
-        const timer = setTimeout(() => {
-          try { proc.kill(); } catch { /* ignore */ }
-          resolve(false);
-        }, 1000);
-        proc.on('error', () => { clearTimeout(timer); resolve(false); });
-        proc.on('exit', (code) => {
-          clearTimeout(timer);
-          resolve(code === 0);
-        });
-        proc.stdin?.write(text);
-        proc.stdin?.end();
-      }),
-    ),
-    // xsel (Linux)
-    import('node:child_process').then(({ spawn }) =>
-      new Promise<boolean>((resolve) => {
-        const proc = spawn('xsel', ['--clipboard', '--input'], {
-          stdio: ['pipe', 'ignore', 'ignore'],
-        });
-        const timer = setTimeout(() => {
-          try { proc.kill(); } catch { /* ignore */ }
-          resolve(false);
-        }, 1000);
-        proc.on('error', () => { clearTimeout(timer); resolve(false); });
-        proc.on('exit', (code) => {
-          clearTimeout(timer);
-          resolve(code === 0);
-        });
-        proc.stdin?.write(text);
-        proc.stdin?.end();
-      }),
-    ),
-    // pbcopy (macOS)
-    import('node:child_process').then(({ spawn }) =>
-      new Promise<boolean>((resolve) => {
-        const proc = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-        const timer = setTimeout(() => {
-          try { proc.kill(); } catch { /* ignore */ }
-          resolve(false);
-        }, 1000);
-        proc.on('error', () => { clearTimeout(timer); resolve(false); });
-        proc.on('exit', (code) => {
-          clearTimeout(timer);
-          resolve(code === 0);
-        });
-        proc.stdin?.write(text);
-        proc.stdin?.end();
-      }),
-    ),
-    // clip.exe (Windows)
-    import('node:child_process').then(({ spawn }) =>
-      new Promise<boolean>((resolve) => {
-        const proc = spawn('clip', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-        const timer = setTimeout(() => {
-          try { proc.kill(); } catch { /* ignore */ }
-          resolve(false);
-        }, 1000);
-        proc.on('error', () => { clearTimeout(timer); resolve(false); });
-        proc.on('exit', (code) => {
-          clearTimeout(timer);
-          resolve(code === 0);
-        });
-        proc.stdin?.write(text);
-        proc.stdin?.end();
-      }),
-    ),
-  ];
-
-  // Race all attempts against a global timeout so we never hang
-  const results = await Promise.race([
-    Promise.allSettled(attempts),
-    new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 2000)),
-  ]);
-
-  return results.some((r) => r?.status === 'fulfilled' && r.value === true);
-}
-
-function fallbackCopy(_text: string): void {
-  // Last resort: nothing we can do programmatically. The token is already
-  // displayed in the terminal for manual copying.
-}
-
 // ── Origin validation ──────────────────────────────────────────────────────
 
 /** Allowed origins: the Chrome extension (any ID) and localhost. */
@@ -765,7 +664,7 @@ async function runInteractiveRepl(
 
     if (!trimmed) continue;
     if (trimmed === 'exit' || trimmed === 'quit' || trimmed === '/exit') {
-      log('\n👋 Goodbye!');
+      log('\n👋 Goodbye! Thanks for using BashirWeb Agent 1.');
       return;
     }
     if (trimmed === 'reconnect') {
@@ -961,30 +860,38 @@ export async function startAgent1Terminal(
     });
   });
 
+  // ── Branded startup banner ─────────────────────────────────────────────
+
+  const logo = [
+    '╔══════════════════════════════════════════════════════════════════════╗',
+    '║                                                                       ║',
+    '║   🌐  BASHIRWEB  —  AGENT 1  ·  Chrome Extension Bridge               ║',
+    '║                                                                       ║',
+    '║   Browser Automation  ·  AI Agents  ·  56 Features  ·  26 New       ║',
+    '║                                                                       ║',
+    '╚══════════════════════════════════════════════════════════════════════╝',
+  ].join('\n');
+  log('\n' + logo);
+
   log(`\n🟢 Agent 1 service running at http://${host}:${port}`);
   log(`   Auth token: ${AUTH_TOKEN}`);
-  log(`   Token copied to clipboard (if available).`);
+  log(`   📋 Copy the token above and paste it into the Chrome extension popup.`);
   log(`   Full access: ${fullAccess}`);
   log(`   No-sandbox: ${noSandbox}\n`);
-
-  // Copy token to clipboard
-  // Fire-and-forget: clipboard is a convenience only.
-  // Never block startup on clipboard tools.
-  copyToClipboard(AUTH_TOKEN).catch(() => {});
 
   // Extension health check interval
   const healthInterval = setInterval(() => {
     if (state.extensionConnected && Date.now() - state.extensionLastSeen > 15_000) {
       state.extensionConnected = false;
-      log('⚠️  Extension connection lost — waiting for reconnect...');
+      log('⚠️  Extension connection lost — type "reconnect" to wait, or "exit" to quit.');
     }
   }, 5_000);
 
   // Wait for the extension to connect
-  log('Waiting for Chrome extension to connect...');
-  log(`  Load the extension from: ${join(REPO_ROOT, 'packages/chrome-extension')}`);
-  log(`  Open chrome://extensions, enable Developer mode, click "Load unpacked"`);
-  log(`  Then paste the auth token in the extension popup and click Connect.\n`);
+  log('⏳ Waiting for Chrome extension to connect...');
+  log(`   📂 Load from: ${join(REPO_ROOT, 'packages/chrome-extension')}`);
+  log('   Steps: chrome://extensions → Developer mode → Load unpacked');
+  log('   Then paste the auth token in the extension popup → Connect\n');
 
   for (let i = 0; i < 60; i++) {
     if (state.extensionConnected) break;
@@ -994,14 +901,15 @@ export async function startAgent1Terminal(
 
   if (!state.extensionConnected) {
     log('\n❌ Chrome extension did not connect within 30 seconds.');
-    log('  Make sure the extension is loaded and you have pasted the correct auth token.');
+    log('  Make sure the extension is loaded and you pasted the correct auth token.');
+    log('  Tip: Check the extension popup for connection status.');
     clearInterval(healthInterval);
     cleanupAllRequests(state, 'Service shutting down');
     await new Promise<void>((resolve) => server.close(() => resolve()));
     process.exit(1);
   }
 
-  log('✓ Chrome extension connected.\n');
+  log('✅ Chrome extension connected — you are ready to go.\n');
 
   // Graceful shutdown
   const shutdown = (signal: string) => {
