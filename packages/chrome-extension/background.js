@@ -76,6 +76,10 @@ let targetTabId = null;
 // requestId -> { type, data, resolve, reject, timer }
 const pendingRequests = new Map();
 
+// CDP (Chrome DevTools Protocol) connection for real mouse control
+// Used to send actual input events to CAPTCHA iframes and cursor actions
+let cdpConnections = new Map(); // tabId -> CDP session
+
 // ── Storage helpers ───────────────────────────────────────────────────────
 
 async function loadConfig() {
@@ -475,6 +479,116 @@ async function injectContentScript(tabId) {
   }
 }
 
+/**
+ * Connects to a tab via CDP and returns a session for sending input events.
+ * Used for real mouse clicks on cross-origin CAPTCHA iframes and cursor actions.
+ */
+async function getCdpSession(tabId) {
+  if (cdpConnections.has(tabId)) return cdpConnections.get(tabId);
+  try {
+    const session = await chrome.debugger.attach({ target: tabId });
+    cdpConnections.set(tabId, session);
+    return session;
+  } catch (err) {
+    console.error('[CDP] attach failed:', err.message);
+    return null;
+  }
+}
+
+async function sendCdpMouseEvent(tabId, x, y, type) {
+  const session = await getCdpSession(tabId);
+  if (!session) return false;
+  try {
+    await chrome.debugger.sendCommand(session, 'Input.dispatchMouseEvent', {
+      type,
+      x,
+      y,
+      button: 'left',
+      buttons: type === 'mousePressed' ? 1 : 0,
+    });
+    return true;
+  } catch (err) {
+    console.error('[CDP] mouse event failed:', err.message);
+    return false;
+  }
+}
+
+async function cdpClick(tabId, x, y) {
+  await sendCdpMouseEvent(tabId, x, y, 'mouseMoved');
+  await sendCdpMouseEvent(tabId, x, y, 'mousePressed');
+  await new Promise(r => setTimeout(r, 100));
+  await sendCdpMouseEvent(tabId, x, y, 'mouseReleased');
+}
+
+async function cdpHover(tabId, x, y) {
+  await sendCdpMouseEvent(tabId, x, y, 'mouseMoved');
+}
+
+async function cdpDrag(tabId, fromX, fromY, toX, toY) {
+  await sendCdpMouseEvent(tabId, fromX, fromY, 'mouseMoved');
+  await sendCdpMouseEvent(tabId, fromX, fromY, 'mousePressed');
+  const steps = 5;
+  for (let i = 1; i <= steps; i++) {
+    const cx = fromX + ((toX - fromX) * i) / steps;
+    const cy = fromY + ((toY - fromY) * i) / steps;
+    await sendCdpMouseEvent(tabId, cx, cy, 'mouseMoved');
+    await new Promise(r => setTimeout(r, 50));
+  }
+  await sendCdpMouseEvent(tabId, toX, toY, 'mouseReleased');
+}
+
+async function cdpScroll(tabId, x, y, deltaY) {
+  const session = await getCdpSession(tabId);
+  if (!session) return false;
+  try {
+    await chrome.debugger.sendCommand(session, 'Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x,
+      y,
+      deltaX: 0,
+      deltaY,
+    });
+    return true;
+  } catch (err) {
+    console.error('[CDP] scroll failed:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Resolves the bounding rect of a CAPTCHA iframe by evaluating JS in the page.
+ */
+async function getCaptchaIframeRect(tabId) {
+  try {
+    const session = await getCdpSession(tabId);
+    if (!session) return null;
+    const result = await chrome.debugger.sendCommand(session, 'Runtime.evaluate', {
+      expression: `
+        (function() {
+          const selectors = [
+            'iframe[src*="recaptcha"]', 'iframe[title*="recaptcha" i]',
+            'iframe[src*="hcaptcha"]', 'iframe[title*="hcaptcha" i]',
+            'iframe[src*="turnstile"]', 'iframe[title*="turnstile" i]',
+          ];
+          for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el) {
+              const r = el.getBoundingClientRect();
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2, found: true, selector: sel };
+            }
+          }
+          return { found: false };
+        })()
+      `,
+      returnByValue: true,
+    });
+    return result?.result?.value || null;
+  } catch (err) {
+    console.error('[CDP] getCaptchaIframeRect failed:', err.message);
+    return null;
+  }
+}
+
 async function executeAction(action, args, _timeout) {
   // Use the explicitly provided tabId, or fall back to the current browsing
   // tab (set by navigate). Only fall back to the AI tab for actions that
@@ -531,6 +645,35 @@ async function executeAction(action, args, _timeout) {
     return { ok: true, navigated: action, ready };
   }
 
+  // Cursor actions: use CDP for real mouse input (synthetic DOM events
+  // don't work reliably across all sites)
+  if (action === 'move_cursor' || action === 'click_cursor' || action === 'hover' || action === 'drag_cursor') {
+    const x = args.x || 0;
+    const y = args.y || 0;
+    if (action === 'move_cursor' || action === 'hover') {
+      await cdpHover(tabId, x, y);
+      return { ok: true, movedTo: { x, y } };
+    }
+    if (action === 'click_cursor') {
+      await cdpClick(tabId, x, y);
+      return { ok: true, clickedAt: { x, y } };
+    }
+    if (action === 'drag_cursor') {
+      await cdpDrag(tabId, args.fromX || 0, args.fromY || 0, args.toX || 0, args.toY || 0);
+      return { ok: true, dragged: true };
+    }
+  }
+
+  if (action === 'scroll_cursor') {
+    const x = args.x || 0;
+    const y = args.y || 0;
+    const direction = args.direction || 'down';
+    const amount = args.amount || 300;
+    const deltaY = direction === 'down' ? -amount : amount;
+    await cdpScroll(tabId, x, y, deltaY);
+    return { ok: true, scrolledAt: { x, y }, direction, amount };
+  }
+
   const result = await chrome.tabs.sendMessage(tabId, {
     type: 'execute_action',
     action,
@@ -563,65 +706,81 @@ async function waitForPageReady(tabId, timeout) {
 }
 
 async function waitForCaptchaResolved(tabId) {
-  // AUTO-SOLVE: Instead of waiting for manual resolution, attempt to
-  // solve the CAPTCHA automatically, then wait for it to resolve.
-  const deadline = Date.now() + 30_000; // 30 seconds max for auto-resolution
+  // AUTO-SOLVE: Use CDP to send real mouse clicks to CAPTCHA iframes.
+  // Cross-origin iframes cannot be clicked via synthetic DOM events —
+  // CDP input events are the only reliable way.
+  const totalDeadline = Date.now() + 90_000; // 90 seconds total
+  let attempts = 0;
 
-  // First, attempt to solve the CAPTCHA
-  console.log('[Agent2 Debug] CAPTCHA detected — attempting auto-solve');
-  try {
-    const solveResult = await chrome.tabs.sendMessage(tabId, {
-      type: 'execute_action',
-      action: 'solve_captcha',
-      args: {},
-    }).catch(() => null);
-    console.log('[Agent2 Debug] CAPTCHA solve attempt:', solveResult?.action || solveResult?.message || 'no response');
-  } catch (err) {
-    console.error('[Agent2 Debug] CAPTCHA solve failed:', err.message);
-  }
+  // Helper: try to solve via CDP
+  async function trySolveViaCdp() {
+    attempts++;
+    console.log('[Agent2 Debug] CAPTCHA solve attempt', attempts, '— using CDP');
 
-  // Wait for the CAPTCHA to resolve (auto or manual)
-  while (Date.now() < deadline) {
+    // Also try content script solve (handles Cloudflare "Just a moment")
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: 'execute_action',
+        action: 'solve_captcha',
+        args: {},
+      }).catch(() => null);
+    } catch {
+      // Ignore
+    }
+
+    // Wait a moment for the content script attempt to work
+    await new Promise(r => setTimeout(r, 2000));
+
+    // Try CDP: find CAPTCHA iframe and click it with real mouse events
+    const rect = await getCaptchaIframeRect(tabId);
+    if (rect && rect.found) {
+      console.log('[Agent2 Debug] Found CAPTCHA iframe at', rect.x, rect.y, 'via', rect.selector);
+      // Click center of iframe (checkbox area is typically at left-center)
+      const clickX = Math.max(10, rect.x - 30); // click slightly left of center for checkbox
+      await cdpClick(tabId, clickX, rect.y);
+      console.log('[Agent2 Debug] CDP click sent at', clickX, rect.y);
+      await new Promise(r => setTimeout(r, 3000)); // wait for CAPTCHA to process
+    } else {
+      console.log('[Agent2 Debug] No CAPTCHA iframe found via CDP — checking page text');
+      // Maybe it's a Cloudflare challenge — try clicking the center of the page
+      await cdpClick(tabId, 400, 300);
+      await new Promise(r => setTimeout(r, 3000));
+    }
+
+    // Check if resolved
     try {
       const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
       if (result && !result.captchaDetected) {
-        console.log('[Agent2 Debug] CAPTCHA auto-resolved');
+        console.log('[Agent2 Debug] CAPTCHA auto-resolved on attempt', attempts);
         return true;
       }
     } catch {
       // Ignore
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    return false;
   }
 
-  // If still not resolved, try one more time
-  console.log('[Agent2 Debug] CAPTCHA still present — retrying solve');
+  // First attempt
+  if (await trySolveViaCdp()) return true;
+
+  // If not resolved, wait and try again (Cloudflare can take 5-15s)
+  while (Date.now() < totalDeadline) {
+    await new Promise(r => setTimeout(r, 5000));
+    if (await trySolveViaCdp()) return true;
+  }
+
+  // Final check
   try {
-    await chrome.tabs.sendMessage(tabId, {
-      type: 'execute_action',
-      action: 'solve_captcha',
-      args: {},
-    }).catch(() => null);
+    const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
+    if (result && !result.captchaDetected) {
+      console.log('[Agent2 Debug] CAPTCHA resolved on final check');
+      return true;
+    }
   } catch {
     // Ignore
   }
 
-  // Wait a bit more
-  const extraDeadline = Date.now() + 15_000;
-  while (Date.now() < extraDeadline) {
-    try {
-      const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
-      if (result && !result.captchaDetected) {
-        console.log('[Agent2 Debug] CAPTCHA resolved after retry');
-        return true;
-      }
-    } catch {
-      // Ignore
-    }
-    await new Promise((r) => setTimeout(r, 2000));
-  }
-
-  throw new Error('CAPTCHA resolution timed out after auto-solve attempts');
+  throw new Error('CAPTCHA resolution timed out after ' + attempts + ' CDP attempts');
 }
 
 // ── Event listeners ──────────────────────────────────────────────────────
@@ -721,6 +880,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, _tab) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
+  // Detach CDP session if any
+  if (cdpConnections.has(closedTabId)) {
+    try {
+      await chrome.debugger.detach({ target: closedTabId });
+    } catch {
+      // Ignore
+    }
+    cdpConnections.delete(closedTabId);
+  }
   // Clear the target tab if the browsing tab was closed
   if (targetTabId === closedTabId) {
     targetTabId = null;
