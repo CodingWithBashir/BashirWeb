@@ -9,8 +9,7 @@
     "scripting",
     "storage",
     "notifications",
-    "alarms",
-    "debugger"
+    "alarms"
   ],
   "host_permissions": [
     "http://localhost:*/*",

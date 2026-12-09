@@ -1195,7 +1195,8 @@ export async function startAgent1Terminal(
         if (body.type === 'captcha_detected') {
           const captchaTabId = (body.tabId as string) || 'unknown';
           state.lastCaptchaDetected = { tabId: captchaTabId };
-          log(`\n⚠️  CAPTCHA/Challenge detected on tab ${captchaTabId}.`);
+          log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaTabId}.${C.reset}`);
+        log(`${C.gray}   Auto-solving via extension…${C.reset}`);
           log(`  ${C.gray}Manual verification required. Complete the challenge in your Chrome tab.${C.reset}`);
           log(`  ${C.gray}Agent 1 will resume automatically once the page returns to normal.${C.reset}\n`);
           if (typeof body.requestId === 'string') {

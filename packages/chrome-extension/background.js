@@ -536,12 +536,29 @@ async function waitForPageReady(tabId, timeout) {
 }
 
 async function waitForCaptchaResolved(tabId) {
-  const deadline = Date.now() + 120_000; // 2 minutes max for manual CAPTCHA
-  console.warn('Waiting for manual CAPTCHA resolution...');
+  // AUTO-SOLVE: Instead of waiting for manual resolution, attempt to
+  // solve the CAPTCHA automatically, then wait for it to resolve.
+  const deadline = Date.now() + 30_000; // 30 seconds max for auto-resolution
+
+  // First, attempt to solve the CAPTCHA
+  console.log('[Agent2 Debug] CAPTCHA detected — attempting auto-solve');
+  try {
+    const solveResult = await chrome.tabs.sendMessage(tabId, {
+      type: 'execute_action',
+      action: 'solve_captcha',
+      args: {},
+    }).catch(() => null);
+    console.log('[Agent2 Debug] CAPTCHA solve attempt:', solveResult?.action || solveResult?.message || 'no response');
+  } catch (err) {
+    console.error('[Agent2 Debug] CAPTCHA solve failed:', err.message);
+  }
+
+  // Wait for the CAPTCHA to resolve (auto or manual)
   while (Date.now() < deadline) {
     try {
       const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
       if (result && !result.captchaDetected) {
+        console.log('[Agent2 Debug] CAPTCHA auto-resolved');
         return true;
       }
     } catch {
@@ -549,7 +566,35 @@ async function waitForCaptchaResolved(tabId) {
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new Error('CAPTCHA resolution timed out after 2 minutes');
+
+  // If still not resolved, try one more time
+  console.log('[Agent2 Debug] CAPTCHA still present — retrying solve');
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'execute_action',
+      action: 'solve_captcha',
+      args: {},
+    }).catch(() => null);
+  } catch {
+    // Ignore
+  }
+
+  // Wait a bit more
+  const extraDeadline = Date.now() + 15_000;
+  while (Date.now() < extraDeadline) {
+    try {
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
+      if (result && !result.captchaDetected) {
+        console.log('[Agent2 Debug] CAPTCHA resolved after retry');
+        return true;
+      }
+    } catch {
+      // Ignore
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+
+  throw new Error('CAPTCHA resolution timed out after auto-solve attempts');
 }
 
 // ── Event listeners ──────────────────────────────────────────────────────
