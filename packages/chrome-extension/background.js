@@ -80,6 +80,28 @@ const pendingRequests = new Map();
 // Used to send actual input events to CAPTCHA iframes and cursor actions
 let cdpConnections = new Map(); // tabId -> CDP session
 
+// Keepalive alarm to prevent MV3 service worker from being killed during
+// long-running CAPTCHA solving (service workers have a ~30s lifetime).
+const CAPTCHA_KEEPALIVE_ALARM = 'captcha-keepalive';
+
+function startCaptchaKeepalive() {
+  try {
+    chrome.alarms.create(CAPTCHA_KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+    console.log('[CDP] Captcha keepalive alarm started');
+  } catch (err) {
+    console.error('[CDP] Could not start keepalive alarm:', err.message);
+  }
+}
+
+function stopCaptchaKeepalive() {
+  try {
+    chrome.alarms.clear(CAPTCHA_KEEPALIVE_ALARM);
+    console.log('[CDP] Captcha keepalive alarm stopped');
+  } catch {
+    // Ignore
+  }
+}
+
 // ── Storage helpers ───────────────────────────────────────────────────────
 
 async function loadConfig() {
@@ -722,24 +744,41 @@ async function waitForCaptchaResolved(tabId) {
   const totalDeadline = Date.now() + 90_000; // 90 seconds total
   let attempts = 0;
 
+  // MV3 service workers have a ~30s lifetime. Start a keepalive alarm so
+  // the service worker survives the full CAPTCHA solving duration.
+  startCaptchaKeepalive();
+
   // Helper: try to solve via CDP
   async function trySolveViaCdp() {
     attempts++;
     console.log('[Agent2 Debug] CAPTCHA solve attempt', attempts, '— using CDP');
 
-    // Also try content script solve (handles Cloudflare "Just a moment")
+    // Also try content script solve (handles Cloudflare "Just a moment" and
+    // same-origin CAPTCHA widgets)
     try {
-      await chrome.tabs.sendMessage(tabId, {
+      const solveResult = await chrome.tabs.sendMessage(tabId, {
         type: 'execute_action',
         action: 'solve_captcha',
         args: {},
       }).catch(() => null);
+      console.log('[Agent2 Debug] Content script solve:', solveResult?.action || solveResult?.message || 'no response');
     } catch {
       // Ignore
     }
 
     // Wait a moment for the content script attempt to work
     await new Promise(r => setTimeout(r, 2000));
+
+    // Check if the content script already solved it (token present)
+    try {
+      const checkResult = await chrome.tabs.sendMessage(tabId, { type: 'check_captcha' }).catch(() => null);
+      if (checkResult && !checkResult.captchaDetected) {
+        console.log('[Agent2 Debug] CAPTCHA solved by content script on attempt', attempts);
+        return true;
+      }
+    } catch {
+      // Ignore
+    }
 
     // Try CDP: find CAPTCHA iframe and click it with real mouse events
     // Try getCaptchaIframeRect via CDP (works on cross-origin iframes)
@@ -797,6 +836,11 @@ async function waitForCaptchaResolved(tabId) {
         console.log('[Agent2 Debug] CAPTCHA auto-resolved on attempt', attempts);
         return true;
       }
+      // Also check if the widget is still visible but token is present
+      if (result && result.widgetDetected && result.hasToken) {
+        console.log('[Agent2 Debug] CAPTCHA token present — treating as solved on attempt', attempts);
+        return true;
+      }
     } catch {
       // Ignore
     }
@@ -804,12 +848,18 @@ async function waitForCaptchaResolved(tabId) {
   }
 
   // First attempt
-  if (await trySolveViaCdp()) return true;
+  if (await trySolveViaCdp()) {
+    stopCaptchaKeepalive();
+    return true;
+  }
 
   // If not resolved, wait and try again (Cloudflare can take 5-15s)
   while (Date.now() < totalDeadline) {
     await new Promise(r => setTimeout(r, 5000));
-    if (await trySolveViaCdp()) return true;
+    if (await trySolveViaCdp()) {
+      stopCaptchaKeepalive();
+      return true;
+    }
   }
 
   // Final check
@@ -823,6 +873,7 @@ async function waitForCaptchaResolved(tabId) {
     // Ignore
   }
 
+  stopCaptchaKeepalive();
   throw new Error('CAPTCHA resolution timed out after ' + attempts + ' CDP attempts');
 }
 
@@ -907,6 +958,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       startPolling();
     }
     pollForRequests();
+  } else if (alarm.name === CAPTCHA_KEEPALIVE_ALARM) {
+    // Keepalive ping — the alarm itself keeps the service worker alive.
+    // No action needed, the alarm event is sufficient.
+    console.log('[CDP] Keepalive ping (SW alive)');
   }
 });
 
