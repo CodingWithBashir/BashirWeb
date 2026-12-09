@@ -581,6 +581,69 @@
         return { ok: true };
       }
 
+      case 'move_cursor': {
+        // Move the mouse cursor to specific coordinates (uses CDP in background)
+        const x = args.x || 0;
+        const y = args.y || 0;
+        // In content script context, we dispatch a synthetic mousemove event
+        const el = document.elementFromPoint(x, y);
+        if (el) {
+          el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+          return { ok: true, movedTo: { x, y }, target: el.tagName };
+        }
+        return { ok: true, movedTo: { x, y }, target: null };
+      }
+
+      case 'click_cursor': {
+        // Click at specific coordinates using synthetic mouse events
+        const x = args.x || 0;
+        const y = args.y || 0;
+        const el = document.elementFromPoint(x, y);
+        if (!el) return { ok: false, error: 'No element at coordinates (' + x + ',' + y + ')' };
+        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x, clientY: y }));
+        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y }));
+        el.click();
+        return { ok: true, clickedAt: { x, y }, target: el.tagName, text: (el.textContent || '').slice(0, 50) };
+      }
+
+      case 'drag_cursor': {
+        // Drag from one point to another
+        const fromX = args.fromX || 0;
+        const fromY = args.fromY || 0;
+        const toX = args.toX || 0;
+        const toY = args.toY || 0;
+        const steps = args.steps || 5;
+        const startEl = document.elementFromPoint(fromX, fromY);
+        if (!startEl) return { ok: false, error: 'No element at start coordinates' };
+        startEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: fromX, clientY: fromY }));
+        for (let i = 1; i <= steps; i++) {
+          const cx = fromX + ((toX - fromX) * i) / steps;
+          const cy = fromY + ((toY - fromY) * i) / steps;
+          const el = document.elementFromPoint(cx, cy);
+          if (el) el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: cx, clientY: cy }));
+        }
+        const endEl = document.elementFromPoint(toX, toY);
+        if (endEl) {
+          endEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: toX, clientY: toY }));
+        }
+        return { ok: true, dragged: true, from: { x: fromX, y: fromY }, to: { x: toX, y: toY } };
+      }
+
+      case 'scroll_cursor': {
+        // Scroll using mouse wheel at specific coordinates
+        const x = args.x || 0;
+        const y = args.y || 0;
+        const direction = args.direction || 'down';
+        const amount = args.amount || 300;
+        const el = document.elementFromPoint(x, y) || document.body;
+        const delta = direction === 'down' ? -amount : amount;
+        el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: delta, clientX: x, clientY: y }));
+        // Also scroll the page as fallback
+        if (direction === 'down') window.scrollBy(0, amount);
+        else window.scrollBy(0, -amount);
+        return { ok: true, scrolledAt: { x, y }, direction, amount };
+      }
+
       case 'wait':
         await sleep(args.ms || 1000);
         return { ok: true };

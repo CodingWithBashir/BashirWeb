@@ -90,7 +90,7 @@ function createSpinner(label: string, log: (line: string) => void): Spinner {
 }
 
 /** Format a decision for beautiful display — no raw JSON. */
-function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
+function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string; x?: number; y?: number; fromX?: number; fromY?: number; toX?: number; toY?: number }, step: number, confidence: 'json' | 'text' = 'json'): string {
   const lines: string[] = [];
 
   lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset} ${confidence === 'json' ? `${C.green}· JSON parsed${C.reset}` : `${C.yellow}· text inferred${C.reset}`}`);
@@ -99,6 +99,7 @@ function formatDecision(decision: { action: string; url?: string; selector?: str
   if (decision.action === 'done') actionColor = C.green;
   else if (decision.action === 'needsHelp') actionColor = C.yellow;
   else if (decision.action === 'solve_captcha') actionColor = C.magenta;
+  else if (decision.action === 'move_cursor' || decision.action === 'click_cursor' || decision.action === 'drag_cursor' || decision.action === 'scroll_cursor') actionColor = C.magenta;
   else if (decision.action === 'navigate') actionColor = C.blue;
 
   lines.push(`${C.gray}  action:${C.reset}  ${actionColor}${C.bold}${decision.action}${C.reset}`);
@@ -122,6 +123,15 @@ function formatDecision(decision: { action: string; url?: string; selector?: str
   }
   if (decision.format) {
     lines.push(`${C.gray}  format:${C.reset}   ${C.yellow}${decision.format}${C.reset}`);
+  }
+  if (decision.x != null || decision.y != null) {
+    lines.push(`${C.gray}  position:${C.reset} ${C.yellow}(${decision.x}, ${decision.y})${C.reset}`);
+  }
+  if (decision.fromX != null || decision.fromY != null) {
+    lines.push(`${C.gray}  from:${C.reset}      ${C.yellow}(${decision.fromX}, ${decision.fromY})${C.reset}`);
+  }
+  if (decision.toX != null || decision.toY != null) {
+    lines.push(`${C.gray}  to:${C.reset}        ${C.yellow}(${decision.toX}, ${decision.toY})${C.reset}`);
   }
   if (decision.summary) {
     lines.push(`${C.gray}  summary:${C.reset} ${C.green}${decision.summary.slice(0, 120)}${decision.summary.length > 120 ? '…' : ''}${C.reset}`);
@@ -384,6 +394,12 @@ interface AiDecision {
   ms?: number;
   format?: string;
   captchaType?: string;
+  x?: number;
+  y?: number;
+  fromX?: number;
+  fromY?: number;
+  toX?: number;
+  toY?: number;
   _confidence?: 'json' | 'text';
 }
 
@@ -497,6 +513,35 @@ function inferActionFromText(text: string, agentLabel: string): AiDecision {
     return { action: 'solve_captcha', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
   }
 
+  // ── Cursor actions: extract coordinates from text ──
+  const coordMatch = text.match(/(?:at\s+)?(\d{1,4})\s*[,x]\s*(\d{1,4})/i);
+  if (coordMatch) {
+    const x = parseInt(coordMatch[1] ?? '0', 10);
+    const y = parseInt(coordMatch[2] ?? '0', 10);
+
+    // Click at coordinates
+    if (/(click|tap|press|select)/i.test(lower)) {
+      return { action: 'click_cursor', x, y, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+    }
+
+    // Move cursor to coordinates
+    if (/(move|hover|position|put|go to)/i.test(lower)) {
+      return { action: 'move_cursor', x, y, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+    }
+
+    // Scroll at coordinates
+    if (/(scroll|wheel)/i.test(lower)) {
+      const direction = /up/i.test(lower) ? 'up' : 'down';
+      return { action: 'scroll_cursor', x, y, direction, amount: 300, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+    }
+  }
+
+  // ── Drag cursor ──
+  const dragMatch = text.match(/(?:drag|swipe|slide)\s+(?:from\s+)?(\d{1,4})\s*[,x]\s*(\d{1,4})\s*(?:to|→|->)\s*(\d{1,4})\s*[,x]\s*(\d{1,4})/i);
+  if (dragMatch) {
+    return { action: 'drag_cursor', fromX: parseInt(dragMatch[1] ?? '0', 10), fromY: parseInt(dragMatch[2] ?? '0', 10), toX: parseInt(dragMatch[3] ?? '0', 10), toY: parseInt(dragMatch[4] ?? '0', 10), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
   // ── If nothing matched, return the text as reasoning for inspect ──
   // This way the agent still makes progress — it will inspect the page
   // and the AI will see the observation and give a better response next turn.
@@ -547,6 +592,18 @@ function parseAiDecision(text: string): AiDecision {
     if (action === 'solve_captcha') {
       return { action: 'solve_captcha', reasoning: (obj['reasoning'] as string) || 'Attempting to solve detected CAPTCHA' };
     }
+    if (action === 'move_cursor') {
+      return { action: 'move_cursor', x: (obj['x'] as number) || 0, y: (obj['y'] as number) || 0, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'click_cursor') {
+      return { action: 'click_cursor', x: (obj['x'] as number) || 0, y: (obj['y'] as number) || 0, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'drag_cursor') {
+      return { action: 'drag_cursor', fromX: (obj['fromX'] as number) || 0, fromY: (obj['fromY'] as number) || 0, toX: (obj['toX'] as number) || 0, toY: (obj['toY'] as number) || 0, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'scroll_cursor') {
+      return { action: 'scroll_cursor', x: (obj['x'] as number) || 0, y: (obj['y'] as number) || 0, direction: (obj['direction'] as string) || 'down', amount: (obj['amount'] as number) || 300, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
 
     return { action: 'needsHelp', reasoning: `Unknown action: ${action}` };
   } catch {
@@ -594,6 +651,8 @@ Rules:
 - When the task is fully complete, return done with a clear summary of what you accomplished.
 - Preserve conversation context — remember what you've already done and observed.
 - JSON is preferred for precision, but plain text is fully supported.
+- You have full mouse cursor control. Use move_cursor, click_cursor, drag_cursor, and scroll_cursor to interact with the page at specific coordinates. This is more powerful than scroll for precise interactions.
+- When you need to interact with elements that don't have clear selectors, use cursor actions at the element's coordinates.
 
 Step ${step} of ${maxSteps} maximum.`;
 }
@@ -865,7 +924,33 @@ async function runAgentTask(
         state.lastCaptchaDetected = null;
         log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaEvent.tabId}.${C.reset}`);
         log(`${C.gray}   Attempting automatic resolution via extension…${C.reset}`);
-        log(`${C.gray}   Agent 1 will resume automatically once the page returns to normal.${C.reset}\n`);
+
+        // AUTO-SOLVE: Immediately trigger solve_captcha action
+        // instead of waiting for the AI to decide to do it.
+        const captchaDecision = { action: 'solve_captcha' as const, reasoning: 'Auto-triggered: CAPTCHA detected by extension' };
+        const captchaResult = await executeBrowserAction(state, captchaDecision, log);
+        log(`${captchaResult ? C.green + '✓ CAPTCHA solve attempt completed.' + C.reset : C.red + '✗ CAPTCHA solve attempt failed.' + C.reset}`);
+
+        // Wait for the CAPTCHA to resolve (up to 15 seconds for auto-resolution)
+        log(`${C.gray}   Waiting for CAPTCHA to resolve…${C.reset}`);
+        await new Promise((r) => setTimeout(r, 3000));
+
+        // Check if CAPTCHA is still present
+        const checkResult = (await sendToExtension(state, 'execute_action', {
+          action: 'check_captcha',
+          args: {},
+        })) as { captchaDetected?: boolean } | null;
+
+        if (checkResult?.captchaDetected) {
+          log(`${C.yellow}   CAPTCHA still present after auto-solve attempt.${C.reset}`);
+          log(`${C.gray}   Retrying solve in 3 seconds…${C.reset}`);
+          await new Promise((r) => setTimeout(r, 3000));
+          const retryResult = await executeBrowserAction(state, captchaDecision, log);
+          log(`${retryResult ? C.green + '✓ CAPTCHA retry completed.' + C.reset : C.red + '✗ CAPTCHA retry failed.' + C.reset}`);
+          await new Promise((r) => setTimeout(r, 3000));
+        } else {
+          log(`${C.green}✓ CAPTCHA auto-resolved.${C.reset}\n`);
+        }
       }
     }
 
@@ -1120,7 +1205,7 @@ export async function startAgent1Terminal(
 
         if (body.type === 'captcha_resolved') {
           state.lastCaptchaDetected = null;
-          log(`${C.green}✓ CAPTCHA/Challenge resolved. Resuming task.${C.reset}\n`);
+          log(`${C.green}${C.bold}✓ CAPTCHA/Challenge auto-resolved. Resuming task.${C.reset}\n`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaResolved: true, tabId: body.tabId });
           }
