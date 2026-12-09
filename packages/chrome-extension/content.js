@@ -788,8 +788,28 @@
         return { ok: true, result };
       }
 
-      case 'check_captcha':
-        return { ok: true, captchaDetected: detectCaptcha() };
+      case 'check_captcha': {
+        // Check both widget presence AND response field population.
+        // A solved CAPTCHA may still show the widget visually, but the
+        // response field will be filled with a token.
+        const widgetDetected = detectCaptcha();
+        // Check for g-recaptcha-response / h-captcha-response fields
+        const recaptchaResponse = document.querySelector('[name="g-recaptcha-response"]');
+        const hcaptchaResponse = document.querySelector('[name="h-captcha-response"]');
+        const recaptchaToken = recaptchaResponse?.value || '';
+        const hcaptchaToken = hcaptchaResponse?.value || '';
+        const hasToken = recaptchaToken.length > 0 || hcaptchaToken.length > 0;
+        // If widget is present but token exists, it's solved
+        const captchaDetected = widgetDetected && !hasToken;
+        return {
+          ok: true,
+          captchaDetected,
+          widgetDetected,
+          hasToken,
+          recaptchaTokenLen: recaptchaToken.length,
+          hcaptchaTokenLen: hcaptchaToken.length,
+        };
+      }
 
       default:
         return { ok: false, error: `Unknown action: ${action}` };

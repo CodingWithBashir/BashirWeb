@@ -486,11 +486,15 @@ async function injectContentScript(tabId) {
 async function getCdpSession(tabId) {
   if (cdpConnections.has(tabId)) return cdpConnections.get(tabId);
   try {
-    const session = await chrome.debugger.attach({ target: tabId });
+    const session = await chrome.debugger.attach({ tabId });
     cdpConnections.set(tabId, session);
     return session;
   } catch (err) {
-    console.error('[CDP] attach failed:', err.message);
+    console.error('[CDP] attach failed for tab', tabId, ':', err.message);
+    // Check if the debugger permission is granted
+    if (err.message && err.message.includes('permission')) {
+      console.error('[CDP] Check that the debugger permission is granted in chrome://extensions');
+    }
     return null;
   }
 }
@@ -562,6 +566,12 @@ async function getCaptchaIframeRect(tabId) {
   try {
     const session = await getCdpSession(tabId);
     if (!session) return null;
+    // Enable Runtime domain so Runtime.evaluate works reliably
+    try {
+      await chrome.debugger.sendCommand(session, 'Runtime.enable');
+    } catch {
+      // Already enabled or not needed — ignore
+    }
     const result = await chrome.debugger.sendCommand(session, 'Runtime.evaluate', {
       expression: `
         (function() {
@@ -574,7 +584,7 @@ async function getCaptchaIframeRect(tabId) {
             const el = document.querySelector(sel);
             if (el) {
               const r = el.getBoundingClientRect();
-              return { x: r.left + r.width / 2, y: r.top + r.height / 2, found: true, selector: sel };
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2, found: true, selector: sel, iframeWidth: r.width };
             }
           }
           return { found: false };
@@ -732,19 +742,52 @@ async function waitForCaptchaResolved(tabId) {
     await new Promise(r => setTimeout(r, 2000));
 
     // Try CDP: find CAPTCHA iframe and click it with real mouse events
+    // Try getCaptchaIframeRect via CDP (works on cross-origin iframes)
     const rect = await getCaptchaIframeRect(tabId);
     if (rect && rect.found) {
       console.log('[Agent2 Debug] Found CAPTCHA iframe at', rect.x, rect.y, 'via', rect.selector);
-      // Click center of iframe (checkbox area is typically at left-center)
-      const clickX = Math.max(10, rect.x - 30); // click slightly left of center for checkbox
-      await cdpClick(tabId, clickX, rect.y);
-      console.log('[Agent2 Debug] CDP click sent at', clickX, rect.y);
-      await new Promise(r => setTimeout(r, 3000)); // wait for CAPTCHA to process
+      // reCAPTCHA/hCaptcha checkboxes are on the LEFT side of the iframe.
+      // The iframe is ~300px wide, so checkbox is at approximately left + 30, center-y.
+      // getCaptchaIframeRect returns center x/y, so we need the left edge:
+      const iframeWidth = rect.iframeWidth || 300;
+      const checkboxX = Math.max(10, rect.x - iframeWidth / 2 + 30);
+      await cdpClick(tabId, checkboxX, rect.y);
+      console.log('[Agent2 Debug] CDP click sent at checkbox position:', checkboxX, rect.y);
+      await new Promise(r => setTimeout(r, 4000)); // wait for CAPTCHA to process
     } else {
-      console.log('[Agent2 Debug] No CAPTCHA iframe found via CDP — checking page text');
-      // Maybe it's a Cloudflare challenge — try clicking the center of the page
-      await cdpClick(tabId, 400, 300);
-      await new Promise(r => setTimeout(r, 3000));
+      // CDP rect not found — try chrome.scripting.executeScript to find iframe
+      console.log('[Agent2 Debug] CDP rect not found, trying scripting.executeScript');
+      const scriptResult = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const selectors = [
+            'iframe[src*="recaptcha"]', 'iframe[title*="recaptcha" i]',
+            'iframe[src*="hcaptcha"]', 'iframe[title*="hcaptcha" i]',
+            'iframe[src*="turnstile"]', 'iframe[title*="turnstile" i]',
+          ];
+          for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el) {
+              const r = el.getBoundingClientRect();
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2, found: true, selector: sel, iframeWidth: r.width };
+            }
+          }
+          return { found: false };
+        },
+      }).catch(() => null);
+      const scriptRect = scriptResult?.[0]?.result;
+      if (scriptRect && scriptRect.found) {
+        console.log('[Agent2 Debug] Found CAPTCHA iframe via executeScript:', scriptRect.x, scriptRect.y);
+        const checkboxX = Math.max(10, scriptRect.x - (scriptRect.iframeWidth || 300) / 2 + 30);
+        await cdpClick(tabId, checkboxX, scriptRect.y);
+        console.log('[Agent2 Debug] CDP click sent at checkbox:', checkboxX, scriptRect.y);
+        await new Promise(r => setTimeout(r, 4000));
+      } else {
+        console.log('[Agent2 Debug] No CAPTCHA iframe found via scripting — Cloudflare challenge?');
+        // Cloudflare "Just a moment" is a full-page challenge, not an iframe.
+        // Clicking won't help — just wait for auto-resolution.
+        await new Promise(r => setTimeout(r, 5000));
+      }
     }
 
     // Check if resolved
@@ -883,7 +926,7 @@ chrome.tabs.onRemoved.addListener(async (closedTabId) => {
   // Detach CDP session if any
   if (cdpConnections.has(closedTabId)) {
     try {
-      await chrome.debugger.detach({ target: closedTabId });
+      await chrome.debugger.detach({ tabId: closedTabId });
     } catch {
       // Ignore
     }
