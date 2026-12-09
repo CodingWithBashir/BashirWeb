@@ -61,10 +61,14 @@ interface Spinner {
   stop: () => void;
 }
 
-function createSpinner(label: string, log: (line: string) => void): Spinner {
+function createSpinner(label: string, log: (line: string) => void, state?: { spinnerActive: boolean; spinnerLabel: string }): Spinner {
   let frameIdx = 0;
   let currentLine: string | null = null;
   let stopped = false;
+  if (state) {
+    state.spinnerActive = true;
+    state.spinnerLabel = label;
+  }
 
   const render = () => {
     if (stopped) return;
@@ -85,12 +89,16 @@ function createSpinner(label: string, log: (line: string) => void): Spinner {
       if (currentLine) {
         process.stdout.write(`\r${' '.repeat(currentLine.length)}\r`);
       }
+      if (state) {
+        state.spinnerActive = false;
+        state.spinnerLabel = '';
+      }
     },
   };
 }
 
 /** Format a decision for beautiful display — no raw JSON. */
-function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string; x?: number; y?: number; fromX?: number; fromY?: number; toX?: number; toY?: number }, step: number, confidence: 'json' | 'text' = 'json'): string {
+function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string; x?: number; y?: number; fromX?: number; fromY?: number; toX?: number; toY?: number; query?: string; engine?: string; key?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
   const lines: string[] = [];
 
   lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset} ${confidence === 'json' ? `${C.green}· JSON parsed${C.reset}` : `${C.yellow}· text inferred${C.reset}`}`);
@@ -99,7 +107,11 @@ function formatDecision(decision: { action: string; url?: string; selector?: str
   if (decision.action === 'done') actionColor = C.green;
   else if (decision.action === 'needsHelp') actionColor = C.yellow;
   else if (decision.action === 'solve_captcha') actionColor = C.magenta;
-  else if (decision.action === 'move_cursor' || decision.action === 'click_cursor' || decision.action === 'drag_cursor' || decision.action === 'scroll_cursor') actionColor = C.magenta;
+  else if (decision.action === 'move_cursor' || decision.action === 'click_cursor' || decision.action === 'drag_cursor' || decision.action === 'scroll_cursor' || decision.action === 'hover') actionColor = C.magenta;
+  else if (decision.action === 'search') actionColor = C.green;
+  else if (decision.action === 'press_key') actionColor = C.blue;
+  else if (decision.action === 'get_links') actionColor = C.green;
+  else if (decision.action === 'back' || decision.action === 'forward') actionColor = C.yellow;
   else if (decision.action === 'navigate') actionColor = C.blue;
 
   lines.push(`${C.gray}  action:${C.reset}  ${actionColor}${C.bold}${decision.action}${C.reset}`);
@@ -132,6 +144,12 @@ function formatDecision(decision: { action: string; url?: string; selector?: str
   }
   if (decision.toX != null || decision.toY != null) {
     lines.push(`${C.gray}  to:${C.reset}        ${C.yellow}(${decision.toX}, ${decision.toY})${C.reset}`);
+  }
+  if (decision.query) {
+    lines.push(`${C.gray}  query:${C.reset}      ${C.yellow}${decision.query}${C.reset} ${decision.engine ? C.gray + '(' + C.reset + C.yellow + decision.engine + C.reset + C.gray + ')' + C.reset : ''}`);
+  }
+  if (decision.key) {
+    lines.push(`${C.gray}  key:${C.reset}        ${C.yellow}${decision.key}${C.reset}`);
   }
   if (decision.summary) {
     lines.push(`${C.gray}  summary:${C.reset} ${C.green}${decision.summary.slice(0, 120)}${decision.summary.length > 120 ? '…' : ''}${C.reset}`);
@@ -249,6 +267,9 @@ interface Agent1State {
   lastCaptchaDetected: { tabId: string } | null;
   taskStartTime: number;
   actionHistory: Array<{ step: number; action: string; reasoning: string }>;
+  showThinking: boolean;
+  spinnerActive: boolean;
+  spinnerLabel: string;
 }
 
 function createState(authToken: string): Agent1State {
@@ -264,6 +285,9 @@ function createState(authToken: string): Agent1State {
     lastCaptchaDetected: null,
     taskStartTime: 0,
     actionHistory: [],
+    showThinking: true,
+    spinnerActive: false,
+    spinnerLabel: '',
   };
 }
 
@@ -401,6 +425,10 @@ interface AiDecision {
   toX?: number;
   toY?: number;
   _confidence?: 'json' | 'text';
+  query?: string;
+  engine?: string;
+  key?: string;
+  links?: Array<{ text: string; href: string }>;
 }
 
 /**
@@ -542,6 +570,41 @@ function inferActionFromText(text: string, agentLabel: string): AiDecision {
     return { action: 'drag_cursor', fromX: parseInt(dragMatch[1] ?? '0', 10), fromY: parseInt(dragMatch[2] ?? '0', 10), toX: parseInt(dragMatch[3] ?? '0', 10), toY: parseInt(dragMatch[4] ?? '0', 10), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
   }
 
+  // ── Search: extract search query ──
+  const searchMatch = text.match(/(?:search|google|bing|duckduckgo)\s+(?:for|on|using)?\s*[`"']?([^`"']{3,100})[`"']?/i);
+  if (searchMatch && searchMatch[1]) {
+    const engineMatch = text.match(/(?:on|using|with)\s+(google|bing|duckduckgo)/i);
+    const engine = engineMatch?.[1]?.toLowerCase() || 'google';
+    return { action: 'search', query: searchMatch[1].trim(), engine, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Press key ──
+  const keyMatch = text.match(/(?:press|type|hit)\s+(?:the\s+)?(?:key\s+)?[`"']?(enter|escape|tab|space|backspace|arrowup|arrowdown|arrowleft|arrowright)[`"']?/i);
+  if (keyMatch && keyMatch[1]) {
+    return { action: 'press_key', key: keyMatch[1].toLowerCase(), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Hover ──
+  const hoverMatch = text.match(/(?:hover|move\s+to|point\s+to)\s+(?:at\s+)?(\d{1,4})\s*[,x]\s*(\d{1,4})/i);
+  if (hoverMatch) {
+    return { action: 'hover', x: parseInt(hoverMatch[1] ?? '0', 10), y: parseInt(hoverMatch[2] ?? '0', 10), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Get links ──
+  if (/(list links|get links|show links|all links|available links)/i.test(lower)) {
+    return { action: 'get_links', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Back ──
+  if (/^(go back|back|navigate back|previous page)/i.test(lower)) {
+    return { action: 'back', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Forward ──
+  if (/^(go forward|forward|navigate forward|next page)/i.test(lower)) {
+    return { action: 'forward', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
   // ── If nothing matched, return the text as reasoning for inspect ──
   // This way the agent still makes progress — it will inspect the page
   // and the AI will see the observation and give a better response next turn.
@@ -604,6 +667,24 @@ function parseAiDecision(text: string): AiDecision {
     if (action === 'scroll_cursor') {
       return { action: 'scroll_cursor', x: (obj['x'] as number) || 0, y: (obj['y'] as number) || 0, direction: (obj['direction'] as string) || 'down', amount: (obj['amount'] as number) || 300, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
     }
+    if (action === 'search') {
+      return { action: 'search', query: (obj['query'] as string) || '', engine: (obj['engine'] as string) || 'google', reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'hover') {
+      return { action: 'hover', x: (obj['x'] as number) || 0, y: (obj['y'] as number) || 0, reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'press_key') {
+      return { action: 'press_key', key: (obj['key'] as string) || 'Enter', reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'get_links') {
+      return { action: 'get_links', reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'back') {
+      return { action: 'back', reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
+    if (action === 'forward') {
+      return { action: 'forward', reasoning: sanitizeReasoning((obj['reasoning'] as string) || '') };
+    }
 
     return { action: 'needsHelp', reasoning: `Unknown action: ${action}` };
   } catch {
@@ -651,7 +732,9 @@ Rules:
 - When the task is fully complete, return done with a clear summary of what you accomplished.
 - Preserve conversation context — remember what you've already done and observed.
 - JSON is preferred for precision, but plain text is fully supported.
-- You have full mouse cursor control. Use move_cursor, click_cursor, drag_cursor, and scroll_cursor to interact with the page at specific coordinates. This is more powerful than scroll for precise interactions.
+- You have full mouse cursor control. Use move_cursor, click_cursor, drag_cursor, hover, and scroll_cursor to interact with the page at specific coordinates.
+- You can search the web using the search action. Search for terms, then click on results to navigate to pages. This lets you find and interact with any website, not just direct URLs.
+- You can press keyboard keys using press_key (Enter, Escape, Tab, Space, etc.).
 - When you need to interact with elements that don't have clear selectors, use cursor actions at the element's coordinates.
 
 Step ${step} of ${maxSteps} maximum.`;
@@ -670,7 +753,7 @@ async function askAi(
 
   const prompt = `${message}${conversationContext}`;
 
-  const spinner = createSpinner(`AI is thinking…  (step ${stepNumber})`, log);
+  const spinner = createSpinner(`AI is thinking…  (step ${stepNumber})`, log, state);
 
   try {
     const result = (await sendToExtension(state, 'submit_prompt', {
@@ -1226,6 +1309,29 @@ export async function startAgent1Terminal(
           log(`${C.green}${C.bold}✓ CAPTCHA/Challenge auto-resolved. Resuming task.${C.reset}\n`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaResolved: true, tabId: body.tabId });
+          }
+        }
+
+        if (body.type === 'ai_thinking') {
+          // Show live AI thinking text in the terminal
+          const thinkingText = (body.text as string) || '';
+          if (thinkingText && state.showThinking) {
+            // Clear the spinner line and show the thinking text
+            if (state.spinnerActive) {
+              state.spinnerActive = false;
+              process.stdout.write('\r' + ' '.repeat(60) + '\r');
+            }
+            // Show last 2 lines of thinking, indented
+            const lines = thinkingText.split('\n');
+            const lastLines = lines.slice(-2);
+            for (const line of lastLines) {
+              const truncated = line.length > 80 ? line.slice(0, 80) + '…' : line;
+              log(`${C.magenta}  💭 ${truncated}${C.reset}`);
+            }
+            if (state.spinnerActive) {
+              // Re-show spinner
+              process.stdout.write('\r' + state.spinnerLabel + '   ');
+            }
           }
         }
 

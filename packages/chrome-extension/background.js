@@ -404,6 +404,9 @@ async function pollForResponse(tabId, timeout) {
     // Ask content script to check for response
     try {
       const result = await chrome.tabs.sendMessage(tabId, { type: 'check_response' });
+      if (result) {
+        console.log('[Agent2 Debug] pollForResponse: text length:', (result.text || '').length, 'complete:', result.complete, 'captcha:', result.captchaDetected);
+      }
       if (result && result.text) {
         if (result.text === lastText) {
           stableCount++;
@@ -499,9 +502,33 @@ async function executeAction(action, args, _timeout) {
     return { ok: true, url: args.url, tabId: String(newTab.id), navigated: true, ready };
   }
 
+  // Search: build a search URL and open it in a new tab (like navigate)
+  if (action === 'search') {
+    const query = args.query || '';
+    const engine = args.engine || 'google';
+    const searchUrls = {
+      google: 'https://www.google.com/search?q=',
+      bing: 'https://www.bing.com/search?q=',
+      duckduckgo: 'https://duckduckgo.com/?q=',
+    };
+    const baseUrl = searchUrls[engine] || searchUrls.google;
+    const searchUrl = baseUrl + encodeURIComponent(query);
+    const newTab = await chrome.tabs.create({ url: searchUrl, active: false });
+    const ready = await waitForPageReady(newTab.id, args.timeout || 15000);
+    targetTabId = newTab.id; // Track this as the current browsing tab
+    return { ok: true, url: searchUrl, tabId: String(newTab.id), searched: true, query, engine, ready };
+  }
+
   if (action === 'wait_for_ready') {
     const ready = await waitForPageReady(tabId, args.timeout || 15000);
     return { ok: true, ready };
+  }
+
+  // Back/forward navigation
+  if (action === 'back' || action === 'forward') {
+    await chrome.tabs.sendMessage(tabId, { type: 'execute_action', action, args: {} });
+    const ready = await waitForPageReady(tabId, args.timeout || 10000);
+    return { ok: true, navigated: action, ready };
   }
 
   const result = await chrome.tabs.sendMessage(tabId, {
@@ -662,6 +689,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       });
     });
     return true;
+  }
+  if (msg.type === 'thinking_update') {
+    // Forward AI thinking text to the terminal as a live event
+    sendEvent({ type: 'ai_thinking', text: msg.text });
+    return false; // No async response needed
   }
 });
 

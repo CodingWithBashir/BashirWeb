@@ -441,28 +441,34 @@
     const responseEls = findAll(selectors.responseContainers);
     if (responseEls.length === 0) return;
 
-    // Get the last (most recent) response
-    const lastResponse = responseEls[responseEls.length - 1];
-    const text = getTextContent(lastResponse);
+    // Find the LAST response with meaningful content (same filtering as getResponse)
+    const MIN_RESPONSE_LENGTH = 20;
+    let lastResponse = null;
+    let lastText = '';
+    for (let i = responseEls.length - 1; i >= 0; i--) {
+      const el = responseEls[i];
+      const text = getTextContent(el);
+      const trimmed = text.trim();
+      if (!trimmed || trimmed.length < MIN_RESPONSE_LENGTH) continue;
+      if (/^(gemini|chatgpt|deepseek|claude|assistant|model)\s+said\s*:?/i.test(trimmed)) continue;
+      if (trimmed === currentSubmitText.trim()) continue;
+      lastResponse = el;
+      lastText = text;
+      break;
+    }
 
-    if (!text || text.trim().length === 0) return;
-
-    // Don't return the old message or what we just submitted
-    if (text === currentSubmitText) return;
+    if (!lastResponse || !lastText || lastText.trim().length === 0) return;
 
     // Don't treat a stale previous response as a new one
-    if (responseEls.length <= responseCountBefore && text === previousResponseText) return;
+    if (responseEls.length <= responseCountBefore && lastText.trim() === previousResponseText.trim()) return;
 
     // Calculate a signature to detect when text stabilizes
-    const signature = text.length + ':' + text.slice(0, 100);
+    const signature = lastText.length + ':' + lastText.slice(0, 100);
     if (signature === responseSignature) {
       // Text has stabilized — check if generation is complete
       if (!responseComplete) {
-        // Check for stop button (indicates generation in progress)
         const stopBtn = findFirst(selectors.stopButton);
         const typing = findFirst(selectors.typingIndicator);
-
-        // If no stop button and no typing indicator, generation is likely complete.
         if (!stopBtn || stopBtn.disabled) {
           if (!typing) {
             responseComplete = true;
@@ -472,17 +478,15 @@
     } else {
       responseSignature = signature;
       responseComplete = false; // Still generating
-      // Reset the stable counter
       stablePollCount = 0;
+      // Send live thinking update to terminal
+      sendThinkingUpdate(lastText);
     }
 
-    // Time-based fallback: if text has been stable for 4+ polls (4 seconds),
-    // consider the response complete even if we can't find a stop button.
-    // This handles providers where the stop button selector doesn't match.
-    if (signature === responseSignature && text.trim().length > 0) {
+    // Time-based fallback
+    if (signature === responseSignature && lastText.trim().length > 0) {
       stablePollCount++;
       if (stablePollCount >= 4 && !responseComplete) {
-        // Verify there's no obvious "still generating" indicator
         const stopBtn = findFirst(selectors.stopButton);
         const typing = findFirst(selectors.typingIndicator);
         const stopActive = stopBtn && !stopBtn.disabled;
@@ -490,6 +494,15 @@
           responseComplete = true;
         }
       }
+    }
+  }
+
+  // Send live AI thinking text to the terminal via background event
+  function sendThinkingUpdate(text) {
+    try {
+      chrome.runtime.sendMessage({ type: 'thinking_update', text: text.slice(0, 500) }).catch(() => {});
+    } catch {
+      // Ignore — SW might be asleep
     }
   }
 
@@ -546,6 +559,19 @@
       complete: responseComplete,
       text: lastText,
     };
+  }
+
+  function getLastThinkingText() {
+    if (!selectors) return '';
+    const responseEls = findAll(selectors.responseContainers);
+    if (responseEls.length === 0) return '';
+    for (let i = responseEls.length - 1; i >= 0; i--) {
+      const text = getTextContent(responseEls[i]).trim();
+      if (text.length >= 20 && !/^(gemini|chatgpt|deepseek|claude|assistant|model)\s+said\s*:?/i.test(text)) {
+        return text;
+      }
+    }
+    return '';
   }
 
   // ── Browser actions ─────────────────────────────────────────────────────
@@ -663,7 +689,6 @@
       }
 
       case 'scroll_cursor': {
-        // Scroll using mouse wheel at specific coordinates
         const x = args.x || 0;
         const y = args.y || 0;
         const direction = args.direction || 'down';
@@ -671,10 +696,81 @@
         const el = document.elementFromPoint(x, y) || document.body;
         const delta = direction === 'down' ? -amount : amount;
         el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: delta, clientX: x, clientY: y }));
-        // Also scroll the page as fallback
         if (direction === 'down') window.scrollBy(0, amount);
         else window.scrollBy(0, -amount);
         return { ok: true, scrolledAt: { x, y }, direction, amount };
+      }
+
+      case 'search': {
+        // Navigate to a search engine and search for a query
+        const query = args.query || '';
+        const engine = args.engine || 'google';
+        const searchUrls = {
+          google: 'https://www.google.com/search?q=',
+          bing: 'https://www.bing.com/search?q=',
+          duckduckgo: 'https://duckduckgo.com/?q=',
+        };
+        const baseUrl = searchUrls[engine] || searchUrls.google;
+        const url = baseUrl + encodeURIComponent(query);
+        window.location.href = url;
+        return { ok: true, url, query, engine };
+      }
+
+      case 'hover': {
+        // Hover over an element at coordinates
+        const x = args.x || 0;
+        const y = args.y || 0;
+        const el = document.elementFromPoint(x, y);
+        if (!el) return { ok: false, error: 'No element at coordinates (' + x + ',' + y + ')' };
+        el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: x, clientY: y }));
+        el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true, clientX: x, clientY: y }));
+        el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+        return { ok: true, hoveredAt: { x, y }, target: el.tagName };
+      }
+
+      case 'press_key': {
+        const key = args.key || 'Enter';
+        const el = document.activeElement || document.body;
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) {
+          el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+        }
+        return { ok: true, pressed: key };
+      }
+
+      case 'get_links': {
+        // Get all links on the page with their text and URLs
+        const limit = args.limit || 30;
+        const links = [];
+        const anchors = document.querySelectorAll('a[href]');
+        for (const a of anchors) {
+          const href = a.href;
+          if (!href || href.startsWith('javascript:')) continue;
+          const text = (a.textContent || '').trim().slice(0, 100);
+          links.push({ text: text || href, href });
+          if (links.length >= limit) break;
+        }
+        return { ok: true, count: links.length, links };
+      }
+
+      case 'back': {
+        window.history.back();
+        return { ok: true, navigated: 'back' };
+      }
+
+      case 'forward': {
+        window.history.forward();
+        return { ok: true, navigated: 'forward' };
+      }
+
+      case 'screenshot': {
+        // Take a screenshot using the MediaDevices API (limited but works)
+        return { ok: false, error: 'Screenshots require CDP. Use get_page_info or extract instead.' };
+      }
+
+      case 'record_video': {
+        // Recording video requires CDP or MediaRecorder — not available in content script
+        return { ok: false, error: 'Video recording requires background CDP support. Use the navigate + extract workflow instead.' };
       }
 
       case 'wait':
@@ -846,6 +942,9 @@
 
       case 'check_response':
         sendResponse(getResponse());
+
+      case 'get_thinking':
+        sendResponse({ text: responseSignature ? getLastThinkingText() : '' });
         return false;
 
       case 'check_captcha':
