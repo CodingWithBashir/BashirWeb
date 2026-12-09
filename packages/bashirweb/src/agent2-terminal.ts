@@ -101,10 +101,10 @@ function createSpinner(label: string, log: (line: string) => void): Spinner {
 }
 
 /** Format a decision for beautiful display — no raw JSON. */
-function formatDecision2(decision: { action: string; path?: string; command?: string; value?: string; reasoning?: string; summary?: string; reason?: string }, step: number): string {
+function formatDecision2(decision: { action: string; path?: string; command?: string; value?: string; reasoning?: string; summary?: string; reason?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
   const lines: string[] = [];
 
-  lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset}`);
+  lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset} ${confidence === 'json' ? `${C.green}· JSON parsed${C.reset}` : `${C.yellow}· text inferred${C.reset}`}`);
 
   let actionColor = C.cyan;
   if (decision.action === 'done') actionColor = C.green;
@@ -240,6 +240,7 @@ interface Agent2State {
   conversationHistory: string[];
   lastCaptchaDetected: { tabId: string } | null;
   taskStartTime: number;
+  actionHistory: Array<{ step: number; action: string; reasoning: string }>;
 }
 
 function createState(authToken: string): Agent2State {
@@ -254,6 +255,7 @@ function createState(authToken: string): Agent2State {
     conversationHistory: [],
     lastCaptchaDetected: null,
     taskStartTime: 0,
+    actionHistory: [],
   };
 }
 
@@ -381,6 +383,7 @@ interface AiDecision {
   reasoning?: string;
   summary?: string;
   verified?: boolean;
+  _confidence?: 'json' | 'text';
 }
 
 /**
@@ -413,7 +416,82 @@ function sanitizeReasoning2(raw: string): string {
   return text.trim();
 }
 
+/**
+ * Infers an action from plain-text AI responses when JSON parsing fails.
+ * Understands natural language: "read the file foo.txt", "list files in src",
+ * "run npm install", "I'm done", etc.
+ */
+function inferActionFromText2(text: string, agentLabel: string): AiDecision {
+  const lower = text.toLowerCase();
+
+  // ── Done: AI says task is complete ──
+  if (/(task is complete|task complete|all done|finished|completed|final answer|here is (the|my) (answer|summary|result))/i.test(lower)) {
+    const summaryMatch = text.match(/(?:summary|answer|result)[:\s]*(.{10,500})/i);
+    const summary = summaryMatch?.[1]?.trim() || text.slice(0, 200).trim();
+    return { action: 'done', summary, verified: true, _confidence: 'text' };
+  }
+
+  // ── Needs help: AI says it cannot continue ──
+  if (/(cannot|can't|unable to|need help|stuck|don't know|do not know|no idea)/i.test(lower)) {
+    return { action: 'needsHelp', reasoning: text.slice(0, 200).trim(), _confidence: 'text' };
+  }
+
+  // ── Read file: extract path ──
+  const readMatch = text.match(/(?:read|open|cat|view|show)\s+(?:the\s+)?(?:file\s+)?[`"']?([\w.\/\\-]+\.\w{1,5})[`"']?/i);
+  if (readMatch && readMatch[1]) {
+    return { action: 'read_file', path: sanitizePath(readMatch[1]), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Write file: extract path and content ──
+  const writeMatch = text.match(/(?:write|create|save|make)\s+(?:a\s+)?(?:file\s+)?[`"']?([\w.\/\\-]+\.\w{1,5})[`"']?\s*(?:with|containing|content:|:)\s*[`"']([^`"']{1,500})[`"']?/i);
+  if (writeMatch && writeMatch[1] && writeMatch[2]) {
+    return { action: 'write_file', path: sanitizePath(writeMatch[1]), content: writeMatch[2], reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── List files ──
+  const listMatch = text.match(/(?:list|ls|show|display)\s+(?:files|contents|directories)?\s*(?:in|from)?\s*[`"']?([\w.\/\\-]*)?[`"']?/i);
+  if (listMatch && /(list|ls|show files|list files|show contents|list contents)/i.test(lower)) {
+    const path = listMatch[1] || '.';
+    return { action: 'list_files', path: sanitizePath(path), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Run command ──
+  const runMatch = text.match(/(?:run|execute|exec)\s+(?:the\s+)?(?:command\s+)?[`"']([^`"']{1,300})[`"']/i);
+  if (runMatch && runMatch[1]) {
+    return { action: 'run_command', command: sanitizePath(runMatch[1]), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Create directory ──
+  const mkdirMatch = text.match(/(?:create|make|mkdir)\s+(?:a\s+)?(?:directory|dir)\s+[`"']?([\w.\/\\-]+)[`"']?/i);
+  if (mkdirMatch && mkdirMatch[1]) {
+    return { action: 'create_directory', path: sanitizePath(mkdirMatch[1]), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Delete file ──
+  const delMatch = text.match(/(?:delete|remove|rm|erase)\s+(?:the\s+)?(?:file\s+)?[`"']?([\w.\/\\-]+)[`"']?/i);
+  if (delMatch && delMatch[1]) {
+    return { action: 'delete_file', path: sanitizePath(delMatch[1]), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Wait ──
+  const waitMatch = text.match(/(?:wait|wait for)\s+(?:about\s+|for\s+)?(\d+)\s*(ms|seconds|secs|s)?/i);
+  if (waitMatch) {
+    let ms = parseInt(waitMatch[1] ?? '1000', 10);
+    if (waitMatch[2] && /s/i.test(waitMatch[2])) ms *= 1000;
+    return { action: 'wait', reasoning: `Waiting ${ms}ms — ${text.slice(0, 100).trim()}` };
+  }
+
+  // ── Inspect: default fallback — inspect the workspace
+  if (/(inspect|check|examine|analyze|look at|what (is|are)|show me)/i.test(lower)) {
+    return { action: 'inspect', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Final fallback: inspect the workspace so the AI gets more context
+  return { action: 'inspect', reasoning: `AI returned non-JSON text. Inferring inspect action from response: "${text.slice(0, 150).trim()}"` };
+}
+
 function parseAiDecision(text: string): AiDecision {
+  // Step 1: Try to extract and parse JSON (handles code blocks, raw JSON, etc.)
   const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i) || text.match(/(\{[\s\S]*\})/);
   const raw = jsonMatch?.[1] ? jsonMatch[1].trim() : text.trim();
 
@@ -460,10 +538,8 @@ function parseAiDecision(text: string): AiDecision {
 
     return { action: 'needsHelp', reasoning: `Unknown action: ${action}` };
   } catch {
-    return {
-      action: 'needsHelp',
-      reasoning: `AI returned non-JSON response (not a valid action). Retry with a valid JSON decision. Raw response (first 200 chars): ${text.slice(0, 200)}`,
-    };
+    // Step 2: JSON parsing failed — infer action from plain text
+    return inferActionFromText2(text, 'Agent 2');
   }
 }
 
@@ -495,8 +571,14 @@ ${permissionInfo}
 
 You control a local computer through a permission-gated terminal. You must decide the next single action each turn.
 
-You MUST return ONLY a clean JSON object (no markdown formatting, no extra text, no brackets in paths/commands). The JSON must be one of:
+Return your decision as clean JSON (preferred) OR as plain text describing what you want to do. The system understands both formats. JSON format:
 ${tools.join('\n')}
+
+You may also respond in natural language, for example:
+- "Read the file src/app.ts"
+- "Run npm install"
+- "List files in the src directory"
+- "The task is complete. Summary: I created the file."
 
 Rules:
 - Never invent actions. Only use the actions listed above.
@@ -505,6 +587,7 @@ Rules:
 - If a command or file operation fails, adapt your approach.
 - Preserve conversation context — remember what you've already done and observed.
 - When the task is fully complete, return done with a clear summary of what you accomplished.
+- JSON is preferred for precision, but plain text is fully supported.
 
 Step ${step} of ${maxSteps} maximum.`;
 }
@@ -522,28 +605,36 @@ async function askAi(
 
   const prompt = `${message}${conversationContext}`;
 
-  log(`\n→ [Step ${stepNumber}] Sending to AI (${prompt.length} chars, ${state.conversationHistory.length} prior turns)...`);
+  const spinner = createSpinner(`AI is thinking…  (step ${stepNumber})`, log);
 
-  // Send to the AI chat tab via the extension (same as Agent 1)
-  const result = (await sendToExtension(state, 'submit_prompt', {
-    text: prompt,
-    timeout: responseTimeoutMs,
-  }, responseTimeoutMs)) as { text?: string } | null;
+  try {
+    // Send to the AI chat tab via the extension (same as Agent 1)
+    const result = (await sendToExtension(state, 'submit_prompt', {
+      text: prompt,
+      timeout: responseTimeoutMs,
+    }, responseTimeoutMs)) as { text?: string } | null;
 
-  const responseText = result?.text || '';
-  if (!responseText || responseText.trim().length === 0) {
-    throw new Error('AI returned an empty response');
+    spinner.stop();
+
+    const responseText = result?.text || '';
+    if (!responseText || responseText.trim().length === 0) {
+      throw new Error('AI returned an empty response');
+    }
+
+    log(`${C.green}✓ AI responded${C.reset} ${C.gray}(${responseText.length} chars, ${state.conversationHistory.length} prior turns)${C.reset}`);
+
+    // Record in conversation history
+    state.conversationHistory.push(responseText.slice(0, 2000));
+    if (state.conversationHistory.length > 20) {
+      state.conversationHistory = state.conversationHistory.slice(-20);
+    }
+
+    return responseText;
+  } catch (err) {
+    spinner.stop();
+    log(`${C.red}✗ AI request failed: ${(err as Error).message}${C.reset}`);
+    throw err;
   }
-
-  log(`← AI response received (${responseText.length} chars)`);
-
-  // Record in conversation history
-  state.conversationHistory.push(responseText.slice(0, 2000));
-  if (state.conversationHistory.length > 20) {
-    state.conversationHistory = state.conversationHistory.slice(-20);
-  }
-
-  return responseText;
 }
 
 // ── Permission gating ─────────────────────────────────────────────────────
@@ -774,8 +865,19 @@ async function runAgent2Task(
         : `Continue working on the task. Here is the observation from the last action:\n\n${lastObservation}\n\nWhat is your next action? Return the JSON decision. If the task is complete, return {"action":"done","summary":"<final answer>","verified":true}.`;
 
       const stepPromise = (async () => {
-        const aiResponse = await askAi(state, `${systemPrompt}\n\n${userMessage}`, step, responseTimeoutMs, log);
-        return parseAiDecision(aiResponse);
+        let aiResponse = await askAi(state, `${systemPrompt}\n\n${userMessage}`, step, responseTimeoutMs, log);
+        let decision = parseAiDecision(aiResponse);
+
+        // Auto-retry: if the AI returned non-JSON text that was inferred,
+        // retry once with a gentle correction to get a clean JSON response.
+        if (decision._confidence === 'text' && step < maxSteps) {
+          log(`${C.gray}  AI returned text (not JSON). Retrying with correction prompt…${C.reset}`);
+          const correctionPrompt = `Your previous response was plain text, not JSON. The system can understand plain text, but JSON is more precise. Please respond with ONLY a clean JSON object (no markdown, no extra text) for your next action.\n\n${userMessage}`;
+          aiResponse = await askAi(state, `${systemPrompt}\n\n${correctionPrompt}`, step, responseTimeoutMs, log);
+          decision = parseAiDecision(aiResponse);
+        }
+
+        return decision;
       })();
 
       const totalStepTimeout = responseTimeoutMs + stepTimeoutMs;
@@ -792,7 +894,10 @@ async function runAgent2Task(
         break;
       }
 
-      log(`\n${formatDecision2(decision, step)}`);
+      const confidence = decision._confidence ?? 'json';
+      delete (decision as unknown as Record<string, unknown>)['_confidence'];
+      state.actionHistory.push({ step, action: decision.action, reasoning: decision.reasoning || '' });
+      log(`\n${formatDecision2(decision, step, confidence)}`);
 
       if (decision.action === 'done') {
         if (decision.verified !== true) {

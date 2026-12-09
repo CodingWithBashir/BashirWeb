@@ -90,10 +90,10 @@ function createSpinner(label: string, log: (line: string) => void): Spinner {
 }
 
 /** Format a decision for beautiful display — no raw JSON. */
-function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string }, step: number): string {
+function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
   const lines: string[] = [];
 
-  lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset}`);
+  lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset} ${confidence === 'json' ? `${C.green}· JSON parsed${C.reset}` : `${C.yellow}· text inferred${C.reset}`}`);
 
   let actionColor = C.cyan;
   if (decision.action === 'done') actionColor = C.green;
@@ -238,6 +238,7 @@ interface Agent1State {
   conversationHistory: string[];
   lastCaptchaDetected: { tabId: string } | null;
   taskStartTime: number;
+  actionHistory: Array<{ step: number; action: string; reasoning: string }>;
 }
 
 function createState(authToken: string): Agent1State {
@@ -251,7 +252,8 @@ function createState(authToken: string): Agent1State {
     extensionLastSeen: 0,
     conversationHistory: [],
     lastCaptchaDetected: null,
-  taskStartTime: 0,
+    taskStartTime: 0,
+    actionHistory: [],
   };
 }
 
@@ -382,6 +384,7 @@ interface AiDecision {
   ms?: number;
   format?: string;
   captchaType?: string;
+  _confidence?: 'json' | 'text';
 }
 
 /**
@@ -422,7 +425,86 @@ function sanitizeReasoning(raw: string): string {
   return text.trim();
 }
 
+/**
+ * Infers an action from plain-text AI responses when JSON parsing fails.
+ * Understands natural language: "navigate to https://...", "click the button",
+ * "I'm done, the task is complete", etc.
+ */
+function inferActionFromText(text: string, agentLabel: string): AiDecision {
+  const lower = text.toLowerCase();
+
+  // ── Done: AI says task is complete ──
+  if (/(task is complete|task complete|all done|finished|completed|final answer|here is (the|my) (answer|summary|result))/i.test(lower)) {
+    // Extract summary from the text
+    const summaryMatch = text.match(/(?:summary|answer|result)[:\s]*(.{10,500})/i);
+    const summary = summaryMatch?.[1]?.trim() || text.slice(0, 200).trim();
+    return { action: 'done', summary, verified: true, _confidence: 'text' };
+  }
+
+  // ── Needs help: AI says it cannot continue ──
+  if (/(cannot|can't|unable to|need help|stuck|don't know|do not know|no idea)/i.test(lower)) {
+    return { action: 'needsHelp', reasoning: text.slice(0, 200).trim(), _confidence: 'text' };
+  }
+
+  // ── Navigate: extract URL from text ──
+  const urlMatch = text.match(/https?:\/\/[^\s"'<>\]\)]+/i);
+  if (urlMatch && (/(navigate|go to|goto|open|visit|load|browse)/i.test(lower) || urlMatch)) {
+    const cleanUrl = sanitizeUrl(urlMatch[0]);
+    if (cleanUrl) {
+      return { action: 'navigate', url: cleanUrl, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+    }
+  }
+
+  // ── Fill: extract selector and value from text ──
+  const fillMatch = text.match(/(?:fill|type|enter)\s+(?:the\s+)?(?:input|field|box|text\s+box)?\s*[`"']?([\w#.\[\]-]+)[`"']?\s*(?:with|=|:)\s*[`"']([^`"']{1,200})[`"']?/i);
+  if (fillMatch && fillMatch[1] && fillMatch[2]) {
+    return { action: 'fill', selector: sanitizeReasoning(fillMatch[1]), value: fillMatch[2], reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Click: extract selector/text from text ──
+  const clickMatch = text.match(/(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?(?:button|link|element|checkbox|input)?\s*[`"']?([\w#.\[\]-]+)[`"']?/i);
+  if (clickMatch && clickMatch[1]) {
+    return { action: 'click', selector: sanitizeReasoning(clickMatch[1]), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Scroll ──
+  if (/(scroll|scroll down|scroll up)/i.test(lower)) {
+    const direction = /scroll up/i.test(lower) ? 'up' : 'down';
+    return { action: 'scroll', direction, amount: 500, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Wait ──
+  const waitMatch = text.match(/(?:wait|wait for)\s+(?:about\s+|for\s+)?(\d+)\s*(ms|seconds|secs|s)?/i);
+  if (waitMatch) {
+    let ms = parseInt(waitMatch[1] ?? '1000', 10);
+    if (waitMatch[2] && /s/i.test(waitMatch[2])) ms *= 1000;
+    return { action: 'wait', ms: Math.min(Math.max(ms, 100), 30000), reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Extract ──
+  if (/(extract|get the content|read the page|scrape)/i.test(lower)) {
+    const format = /markdown/i.test(lower) ? 'markdown' : 'text';
+    return { action: 'extract', format, reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Inspect ──
+  if (/(inspect|check the page|look at|examine|analyze the page|get page info)/i.test(lower)) {
+    return { action: 'inspect', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── Solve CAPTCHA ──
+  if (/(captcha|challenge|verification)/i.test(lower)) {
+    return { action: 'solve_captcha', reasoning: text.slice(0, 150).trim(), _confidence: 'text' };
+  }
+
+  // ── If nothing matched, return the text as reasoning for inspect ──
+  // This way the agent still makes progress — it will inspect the page
+  // and the AI will see the observation and give a better response next turn.
+  return { action: 'inspect', reasoning: `AI returned non-JSON text. Inferring inspect action from response: "${text.slice(0, 150).trim()}"` };
+}
+
 function parseAiDecision(text: string): AiDecision {
+  // Step 1: Try to extract and parse JSON (handles code blocks, raw JSON, etc.)
   const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i) || text.match(/(\{[\s\S]*\})/);
   const raw = jsonMatch?.[1] ? jsonMatch[1].trim() : text.trim();
 
@@ -468,10 +550,8 @@ function parseAiDecision(text: string): AiDecision {
 
     return { action: 'needsHelp', reasoning: `Unknown action: ${action}` };
   } catch {
-    return {
-      action: 'needsHelp',
-      reasoning: `AI returned non-JSON response (not a valid action). Retry with a valid JSON decision. Raw response (first 200 chars): ${text.slice(0, 200)}`,
-    };
+    // Step 2: JSON parsing failed — infer action from plain text
+    return inferActionFromText(text, 'Agent 1');
   }
 }
 
@@ -497,8 +577,14 @@ ${fullAccessInstruction}
 
 You control a real browser through a Chrome extension. You must decide the next single action each turn.
 
-You MUST return ONLY a clean JSON object (no markdown formatting, no extra text, no brackets in URLs). The JSON must be one of:
+Return your decision as clean JSON (preferred) OR as plain text describing what you want to do. The system understands both formats. JSON format:
 ${tools.join('\n')}
+
+You may also respond in natural language, for example:
+- "Navigate to https://example.com"
+- "Click the login button"
+- "Fill the email field with test@example.com"
+- "The task is complete. Summary: I found the information."
 
 Rules:
 - Never invent actions. Only use the actions listed above.
@@ -507,6 +593,7 @@ Rules:
 - If you encounter a CAPTCHA or verification page, use the solve_captcha action to attempt automatic resolution. It can click reCAPTCHA/hCaptcha/Turnstile checkboxes and wait for Cloudflare auto-resolution. If it fails, return needsHelp with a clear reason.
 - When the task is fully complete, return done with a clear summary of what you accomplished.
 - Preserve conversation context — remember what you've already done and observed.
+- JSON is preferred for precision, but plain text is fully supported.
 
 Step ${step} of ${maxSteps} maximum.`;
 }
@@ -707,8 +794,19 @@ async function runAgentTask(
         : `Continue working on the task. Here is the observation from the last action:\n\n${lastObservation}\n\nWhat is your next action? Return the JSON decision. If the task is complete, return {"action":"done","summary":"<final answer>","verified":true}.`;
 
       const stepPromise = (async () => {
-        const aiResponse = await askAi(state, `${systemPrompt}\n\n${userMessage}`, step, responseTimeoutMs, log);
-        return parseAiDecision(aiResponse);
+        let aiResponse = await askAi(state, `${systemPrompt}\n\n${userMessage}`, step, responseTimeoutMs, log);
+        let decision = parseAiDecision(aiResponse);
+
+        // Auto-retry: if the AI returned non-JSON text that was inferred,
+        // retry once with a gentle correction to get a clean JSON response.
+        if (decision._confidence === 'text' && step < maxSteps) {
+          log(`${C.gray}  AI returned text (not JSON). Retrying with correction prompt…${C.reset}`);
+          const correctionPrompt = `Your previous response was plain text, not JSON. The system can understand plain text, but JSON is more precise. Please respond with ONLY a clean JSON object (no markdown, no extra text) for your next action.\n\n${userMessage}`;
+          aiResponse = await askAi(state, `${systemPrompt}\n\n${correctionPrompt}`, step, responseTimeoutMs, log);
+          decision = parseAiDecision(aiResponse);
+        }
+
+        return decision;
       })();
 
       // Step timeout must cover both AI response time and action execution.
@@ -728,7 +826,10 @@ async function runAgentTask(
         break;
       }
 
-      log(`\n${formatDecision(decision, step)}`);
+      const confidence = decision._confidence ?? 'json';
+      delete (decision as unknown as Record<string, unknown>)['_confidence'];
+      state.actionHistory.push({ step, action: decision.action, reasoning: decision.reasoning || '' });
+      log(`\n${formatDecision(decision, step, confidence)}`);
 
       if (decision.action === 'done') {
         if (decision.verified !== true) {
@@ -791,6 +892,14 @@ async function runAgentTask(
     } else {
       log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.gray}Agent 1 finished${C.reset} ${C.gray}(${step} steps)${C.reset}                               ${C.bgGreen}║${C.reset}`);
     }
+    // Show action history if any
+    if (state.actionHistory.length > 0) {
+      log(`\n${C.gray}── Action History (${state.actionHistory.length} steps) ──${C.reset}`);
+      for (const entry of state.actionHistory.slice(-10)) {
+        log(`${C.gray}  ${entry.step}.${C.reset} ${C.cyan}${entry.action.padEnd(15)}${C.reset} ${C.gray}${entry.reasoning.slice(0, 50)}${C.reset}`);
+      }
+    }
+
     log(`${C.bold}${C.bgGreen}╚═══════════════════════════════════════════════════════════════╝${C.reset}`);
 
     return {
