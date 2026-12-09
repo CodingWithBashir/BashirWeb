@@ -890,6 +890,25 @@ async function runAgentTask(
       state.actionHistory.push({ step, action: decision.action, reasoning: decision.reasoning || '' });
       log(`\n${formatDecision(decision, step, confidence)}`);
 
+      // Loop detection: if the AI repeats the same action 3+ times with
+      // the same reasoning, it's stuck. Break the loop and try a different
+      // approach by asking the AI to reconsider.
+      if (step >= 3) {
+        const recentActions = state.actionHistory.slice(-3).map((a) => a.action);
+        const allSame = recentActions.every((a) => a === recentActions[0]);
+        if (allSame && decision.action === 'inspect') {
+          log(`${C.yellow}${C.bold}⚠ Loop detected: AI has repeated '${decision.action}' 3+ times.${C.reset}`);
+          log(`${C.gray}   Breaking loop and asking AI to take a different action.${C.reset}`);
+          lastObservation = 'You have inspected the page multiple times with the same result. Take a DIFFERENT action — navigate somewhere, click something, scroll, or try a different approach. Do NOT inspect again. If you truly cannot find what you need, return needsHelp with a specific reason.';
+          if (step >= maxSteps) {
+            log(`\n${C.red}✗ Maximum steps reached in a loop.${C.reset}`);
+            finalSummary = 'Task stuck in a loop — AI repeated the same action without progress.';
+            break;
+          }
+          continue;
+        }
+      }
+
       if (decision.action === 'done') {
         if (decision.verified !== true) {
           log(`\n⚠️  AI marked task as done but response was not verified. Requesting re-confirmation...`);
@@ -1196,9 +1215,7 @@ export async function startAgent1Terminal(
           const captchaTabId = (body.tabId as string) || 'unknown';
           state.lastCaptchaDetected = { tabId: captchaTabId };
           log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaTabId}.${C.reset}`);
-        log(`${C.gray}   Auto-solving via extension…${C.reset}`);
-          log(`  ${C.gray}Manual verification required. Complete the challenge in your Chrome tab.${C.reset}`);
-          log(`  ${C.gray}Agent 1 will resume automatically once the page returns to normal.${C.reset}\n`);
+          log(`${C.gray}   Auto-solving via extension…${C.reset}`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaDetected: true, tabId: body.tabId });
           }

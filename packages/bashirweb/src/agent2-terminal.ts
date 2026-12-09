@@ -899,6 +899,23 @@ async function runAgent2Task(
       state.actionHistory.push({ step, action: decision.action, reasoning: decision.reasoning || '' });
       log(`\n${formatDecision2(decision, step, confidence)}`);
 
+      // Loop detection
+      if (step >= 3) {
+        const recentActions = state.actionHistory.slice(-3).map((a) => a.action);
+        const allSame = recentActions.every((a) => a === recentActions[0]);
+        if (allSame && (decision.action === 'inspect' || decision.action === 'list_files')) {
+          log(`${C.yellow}${C.bold}⚠ Loop detected: AI has repeated '${decision.action}' 3+ times.${C.reset}`);
+          log(`${C.gray}   Breaking loop and asking AI to take a different action.${C.reset}`);
+          lastObservation = 'You have repeated the same action multiple times with the same result. Take a DIFFERENT action — read a specific file, run a command, write a file, or try a different approach. Do NOT inspect or list files again. If you truly cannot find what you need, return needsHelp with a specific reason.';
+          if (step >= maxSteps) {
+            log(`\n${C.red}✗ Maximum steps reached in a loop.${C.reset}`);
+            finalSummary = 'Task stuck in a loop — AI repeated the same action without progress.';
+            break;
+          }
+          continue;
+        }
+      }
+
       if (decision.action === 'done') {
         if (decision.verified !== true) {
           log(`\n⚠️  AI marked task as done but response was not verified. Requesting re-confirmation...`);
@@ -1145,9 +1162,8 @@ export async function startAgent2Terminal(
         if (body.type === 'captcha_detected') {
           const captchaTabId = (body.tabId as string) || 'unknown';
           state.lastCaptchaDetected = { tabId: captchaTabId };
-          log(`\n⚠️  CAPTCHA/Challenge detected on tab ${captchaTabId}.`);
-          log(`  ${C.gray}Manual verification required. Complete the challenge in your Chrome tab.${C.reset}`);
-          log(`  ${C.gray}Agent 2 will resume automatically once the page returns to normal.${C.reset}\n`);
+          log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaTabId}.${C.reset}`);
+          log(`${C.gray}   Auto-solving via extension…${C.reset}`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaDetected: true, tabId: body.tabId });
           }
@@ -1155,7 +1171,7 @@ export async function startAgent2Terminal(
 
         if (body.type === 'captcha_resolved') {
           state.lastCaptchaDetected = null;
-          log(`${C.green}✓ CAPTCHA/Challenge resolved. Resuming task.${C.reset}\n`);
+          log(`${C.green}${C.bold}✓ CAPTCHA/Challenge auto-resolved. Resuming task.${C.reset}\n`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaResolved: true, tabId: body.tabId });
           }

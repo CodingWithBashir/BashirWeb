@@ -321,13 +321,23 @@
     if (!selectors) throw new Error('Not an AI chat page');
     console.log('[Content Debug] submitPrompt called, text length:', text.length, 'provider:', provider);
 
-    // Verify page is ready
+    // Verify page is ready. If CAPTCHA is detected, the background.js
+    // has already attempted to solve it — don't throw here, just wait
+    // a moment and re-check. If it's still there after background's
+    // auto-solve, the error will be caught upstream.
     const readyCheck = checkReady();
     if (!readyCheck.ready) {
       if (readyCheck.captcha) {
-        throw new Error('CAPTCHA/challenge detected on the page. Complete it manually.');
+        // CAPTCHA detected — wait briefly for auto-resolution, then re-check
+        console.log('[Content Debug] submitPrompt: CAPTCHA detected, waiting for auto-resolve');
+        await new Promise((r) => setTimeout(r, 2000));
+        const recheck = checkReady();
+        if (recheck.captcha) {
+          throw new Error('CAPTCHA still present after auto-solve attempt');
+        }
+      } else {
+        throw new Error(`Page not ready: ${readyCheck.reason}`);
       }
-      throw new Error(`Page not ready: ${readyCheck.reason}`);
     }
 
     const inputEl = findFirst(selectors.input);
@@ -496,22 +506,45 @@
     console.log('[Content Debug] getResponse: found', responseEls.length, 'response containers');
     if (responseEls.length === 0) return { complete: false, text: '' };
 
-    const lastResponse = responseEls[responseEls.length - 1];
-    const text = getTextContent(lastResponse);
-    console.log('[Content Debug] getResponse: text length:', text.length, 'complete:', responseComplete, 'stablePollCount:', stablePollCount);
+    // Find the LAST response that has meaningful content.
+    // Skip containers that only contain UI labels like "Gemini said",
+    // "ChatGPT said", etc. — these are headers, not actual responses.
+    const MIN_RESPONSE_LENGTH = 20;
+    let lastResponse = null;
+    let lastText = '';
 
-    // Don't return empty, the submitted text, or a stale previous response
-    if (!text || text.trim().length === 0 || text === currentSubmitText) {
+    for (let i = responseEls.length - 1; i >= 0; i--) {
+      const el = responseEls[i];
+      const text = getTextContent(el);
+      const trimmed = text.trim();
+
+      // Skip empty, too-short, or UI-label-only responses
+      if (!trimmed || trimmed.length < MIN_RESPONSE_LENGTH) continue;
+      // Skip if it's just a label like "Gemini said" or "ChatGPT said"
+      if (/^(gemini|chatgpt|deepseek|claude|assistant|model)\s+said\s*:?/i.test(trimmed)) continue;
+      // Skip if it matches the submitted text
+      if (trimmed === currentSubmitText.trim()) continue;
+
+      lastResponse = el;
+      lastText = text;
+      break;
+    }
+
+    if (!lastResponse) {
+      console.log('[Content Debug] getResponse: no meaningful response found, all too short or UI labels');
       return { complete: false, text: '' };
     }
+
+    console.log('[Content Debug] getResponse: text length:', lastText.length, 'complete:', responseComplete, 'stablePollCount:', stablePollCount);
+
     // Don't return stale text if no new response has appeared
-    if (responseEls.length <= responseCountBefore && text === previousResponseText) {
+    if (responseEls.length <= responseCountBefore && lastText.trim() === previousResponseText.trim()) {
       return { complete: false, text: '' };
     }
 
     return {
       complete: responseComplete,
-      text,
+      text: lastText,
     };
   }
 
