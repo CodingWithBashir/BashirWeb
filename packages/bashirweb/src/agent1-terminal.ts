@@ -99,84 +99,38 @@ function createSpinner(label: string, log: (line: string) => void, state?: { spi
 
 /** Format a decision for beautiful display — no raw JSON. */
 function formatDecision(decision: { action: string; url?: string; selector?: string; value?: unknown; reasoning?: string; direction?: string; amount?: number; ms?: number; format?: string; summary?: string; x?: number; y?: number; fromX?: number; fromY?: number; toX?: number; toY?: number; query?: string; engine?: string; key?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
-  const W = 62; // box width
   const lines: string[] = [];
 
-  // Action color
-  let actionColor = C.cyan;
-  if (decision.action === 'done') actionColor = C.green;
-  else if (decision.action === 'needsHelp') actionColor = C.yellow;
-  else if (decision.action === 'solve_captcha') actionColor = C.magenta;
-  else if (decision.action === 'navigate') actionColor = C.blue;
-  else if (decision.action === 'move_cursor' || decision.action === 'click_cursor' || decision.action === 'drag_cursor' || decision.action === 'scroll_cursor' || decision.action === 'hover') actionColor = C.magenta;
-  else if (decision.action === 'search') actionColor = C.green;
-  else if (decision.action === 'press_key') actionColor = C.blue;
-  else if (decision.action === 'get_links') actionColor = C.green;
-  else if (decision.action === 'back' || decision.action === 'forward') actionColor = C.yellow;
+  // Action with minimal color
+  let actionText = decision.action;
+  if (decision.action === 'done') actionText = `${C.green}${decision.action}${C.reset}`;
+  else if (decision.action === 'needsHelp') actionText = `${C.yellow}${decision.action}${C.reset}`;
+  else actionText = `${C.cyan}${decision.action}${C.reset}`;
 
-  // Helper: pad a line to the box width with a right border
-  const pad = (text: string) => {
-    const visibleLen = text.replace(/\u001b\[[0-9;]*m/g, '').length;
-    const fill = Math.max(0, W - 1 - visibleLen); // -1 for the right border
-    return text + ' '.repeat(fill) + '│';
-  };
+  lines.push(`  ${actionText} ${C.gray}(step ${step})${C.reset}`);
 
-  // Top border
-  lines.push(`${C.gray}┌${'─'.repeat(W - 2)}┐${C.reset}`);
-
-  // Header row: "AI DECISION · STEP N"
-  const header = `${C.bold}${C.cyan} AI Decision ${C.reset}${C.gray}·${C.reset}${C.cyan}${C.bold} Step ${step}${C.reset}`;
-  lines.push(`${C.gray}│${C.reset} ${pad(header)}`);
-
-  // Confidence row
-  const confidenceLabel = confidence === 'json'
-    ? `${C.green}✓${C.reset} ${C.gray}JSON parsed${C.reset}`
-    : `${C.yellow}~${C.reset} ${C.gray}text inferred${C.reset}`;
-  lines.push(`${C.gray}│${C.reset} ${pad(confidenceLabel)}`);
-
-  // Empty separator
-  lines.push(`${C.gray}│${C.reset}${' '.repeat(W - 2)}${C.gray}│${C.reset}`);
-
-  // Action row
-  const actionText = `${actionColor}${C.bold} ${decision.action} ${C.reset}`;
-  lines.push(`${C.gray}│${C.reset} ${pad(actionText)}`);
-
-  // Detail rows based on action
-  const detailParts: string[] = [];
-  if (decision.url) detailParts.push(`${C.gray}url: ${C.reset}${C.white}${decision.url}${C.reset}`);
-  if (decision.selector) detailParts.push(`${C.gray}selector: ${C.reset}${C.white}${decision.selector}${C.reset}`);
-  if (decision.value !== undefined) detailParts.push(`${C.gray}value: ${C.reset}${C.white}${String(decision.value)}${C.reset}`);
-  if (decision.query) detailParts.push(`${C.gray}query: ${C.reset}${C.white}${decision.query}${C.reset}`);
-  if (decision.engine) detailParts.push(`${C.gray}engine: ${C.reset}${C.white}${decision.engine}${C.reset}`);
-  if (decision.key) detailParts.push(`${C.gray}key: ${C.reset}${C.white}${decision.key}${C.reset}`);
-  if (decision.direction) detailParts.push(`${C.gray}direction: ${C.reset}${C.white}${decision.direction}${C.reset}`);
-  if (decision.amount !== undefined) detailParts.push(`${C.gray}amount: ${C.reset}${C.white}${decision.amount}${C.reset}`);
-  if (decision.x !== undefined && decision.y !== undefined) {
-    detailParts.push(`${C.gray}position: ${C.reset}${C.white}(${decision.x}, ${decision.y})${C.reset}`);
-  }
+  // Details on one line if present
+  const details: string[] = [];
+  if (decision.url) details.push(`${C.gray}url:${C.reset} ${decision.url}`);
+  if (decision.selector) details.push(`${C.gray}selector:${C.reset} ${decision.selector}`);
+  if (decision.value !== undefined) details.push(`${C.gray}value:${C.reset} ${String(decision.value)}`);
+  if (decision.query) details.push(`${C.gray}query:${C.reset} ${decision.query}`);
+  if (decision.engine) details.push(`${C.gray}engine:${C.reset} ${decision.engine}`);
+  if (decision.key) details.push(`${C.gray}key:${C.reset} ${decision.key}`);
+  if (decision.direction) details.push(`${C.gray}direction:${C.reset} ${decision.direction}`);
+  if (decision.amount !== undefined) details.push(`${C.gray}amount:${C.reset} ${decision.amount}`);
+  if (decision.x !== undefined && decision.y !== undefined) details.push(`${C.gray}pos:${C.reset} (${decision.x}, ${decision.y})`);
   if (decision.fromX !== undefined && decision.fromY !== undefined && decision.toX !== undefined && decision.toY !== undefined) {
-    detailParts.push(`${C.gray}drag: ${C.reset}${C.white}(${decision.fromX},${decision.fromY}) → (${decision.toX},${decision.toY})${C.reset}`);
+    details.push(`${C.gray}drag:${C.reset} (${decision.fromX},${decision.fromY})→(${decision.toX},${decision.toY})`);
+  }
+  if (details.length > 0) {
+    lines.push(`  ${details.join('  ')}`);
   }
 
-  for (const part of detailParts) {
-    lines.push(`${C.gray}│${C.reset} ${pad(part)}`);
-  }
-
-  // Reasoning row
+  // Reasoning
   if (decision.reasoning) {
-    const reasoning = `${C.gray}${decision.reasoning}${C.reset}`;
-    // If reasoning is too long, truncate to fit the box
-    const visibleLen = reasoning.replace(/\u001b\[[0-9;]*m/g, '').length;
-    if (visibleLen > W - 6) {
-      const truncated = reasoning.replace(/\u001b\[[0-9;]*m/g, '').slice(0, W - 9) + '…';
-      lines.push(`${C.gray}│${C.reset} ${pad(`${C.gray}${truncated}${C.reset}`)}`);
-    } else {
-      lines.push(`${C.gray}│${C.reset} ${pad(reasoning)}`);
-    }
+    lines.push(`  ${C.gray}${decision.reasoning}${C.reset}`);
   }
-
-  // Bottom border
-  lines.push(`${C.gray}└${'─'.repeat(W - 2)}┘${C.reset}`);
 
   return lines.join('\n');
 }
@@ -917,24 +871,19 @@ async function runAgentTask(
   const { maxSteps, stepTimeoutMs, responseTimeoutMs, fullAccess } = options;
   state.taskStartTime = Date.now();
 
-  const WH = 62;
-  log(`\n${C.gray}┌${'─'.repeat(WH)}┐${C.reset}`);
-  log(`${C.gray}│${C.reset} ${C.cyan}${C.bold}◆ Task${C.reset}  ${goal.slice(0, 48)}${' '.repeat(Math.max(0, WH - 2 - 7 - goal.slice(0, 48).length))} ${C.gray}│${C.reset}`);
-  log(`${C.gray}│${C.reset} ${C.gray}Max steps:${C.reset} ${C.white}${maxSteps}${C.reset}    ${C.gray}Full Access:${C.reset} ${C.green}${fullAccess ? 'YES' : 'NO'}${C.reset}${' '.repeat(Math.max(0, WH - 2 - 48))} ${C.gray}│${C.reset}`);
-  log(`${C.gray}│${C.reset} ${progressBar(0, maxSteps)}${' '.repeat(Math.max(0, WH - 2 - 23))} ${C.gray}│${C.reset}`);
-  log(`${C.gray}└${'─'.repeat(WH)}┘${C.reset}\n`);
+  log(`\n${C.bold}Task${C.reset} ${C.gray}—${C.reset} ${goal}`);
+  log(`${C.gray}max steps ${maxSteps}  full access ${fullAccess ? 'yes' : 'no'}  ${progressBar(0, maxSteps)}${C.reset}\n`);
 
   // Verify an AI chat tab is available
-  log(`${C.gray}${C.gray}▸${C.reset} ${C.gray}Checking for AI chat tabs…${C.reset}`);
+  log(`${C.gray}Checking for AI chat tabs…${C.reset}`);
   const tabsResult = (await sendToExtension(state, 'get_tabs', {}, 10_000)) as { tabs?: Array<{ provider: string }> } | null;
   const tabs = tabsResult?.tabs || [];
   if (tabs.length === 0) {
-    log(`\n${C.red}✗${C.reset} ${C.red}No AI chat tabs detected.${C.reset}`);
-    log(`  ${C.gray}▸ ${C.gray}Open ChatGPT, DeepSeek, Gemini, or Claude in your Chrome browser.${C.reset}`);
-    log(`  ${C.gray}  ${C.gray}Then try again.${C.reset}`);
+    log(`\n${C.red}✗ No AI chat tabs detected.${C.reset}`);
+    log(`  ${C.gray}Open ChatGPT, DeepSeek, Gemini, or Claude in your Chrome browser.${C.reset}`);
     return { status: 'failed' as const, summary: null, needsHelp: 'No AI chat tabs detected', steps: 0 };
   }
-  log(`${C.green}✓${C.reset} ${C.green}Found ${tabs.length} AI chat tab(s):${C.reset} ${C.cyan}${tabs.map((t) => t.provider).join(', ')}${C.reset}\n`);
+  log(`${C.green}Found ${tabs.length} AI chat tab(s):${C.reset} ${C.cyan}${tabs.map((t) => t.provider).join(', ')}${C.reset}\n`);
 
   let step = 0;
   let finalSummary: string | null = null;
@@ -946,7 +895,7 @@ async function runAgentTask(
       step++;
 
       if (!state.extensionConnected) {
-        log(`\n${C.red}✗${C.reset} ${C.red}Extension disconnected at step ${step}.${C.reset}`);
+        log(`\n${C.red}✗ Extension disconnected at step ${step}.${C.reset}`);
         needsHelp = 'Extension disconnected during task execution.';
         break;
       }
@@ -963,7 +912,7 @@ async function runAgentTask(
         // Auto-retry: if the AI returned non-JSON text that was inferred,
         // retry once with a gentle correction to get a clean JSON response.
         if (decision._confidence === 'text' && step < maxSteps) {
-          log(`${C.gray}  ↺ AI returned text — retrying with correction prompt…${C.reset}`);
+          log(`${C.gray}  AI returned text — retrying with correction prompt…${C.reset}`);
           const correctionPrompt = `Your previous response was plain text, not JSON. The system can understand plain text, but JSON is more precise. Please respond with ONLY a clean JSON object (no markdown, no extra text) for your next action.\n\n${userMessage}`;
           aiResponse = await askAi(state, `${systemPrompt}\n\n${correctionPrompt}`, step, responseTimeoutMs, log);
           decision = parseAiDecision(aiResponse);
@@ -984,7 +933,7 @@ async function runAgentTask(
       try {
         decision = await Promise.race([stepPromise, stepTimeoutPromise]);
       } catch (stepErr) {
-        log(`\n${C.red}✗${C.reset} ${C.red}${(stepErr as Error).message}${C.reset}`);
+        log(`\n${C.red}✗ ${(stepErr as Error).message}${C.reset}`);
         needsHelp = (stepErr as Error).message;
         break;
       }
@@ -1001,8 +950,8 @@ async function runAgentTask(
         const recentActions = state.actionHistory.slice(-3).map((a) => a.action);
         const allSame = recentActions.every((a) => a === recentActions[0]);
         if (allSame && decision.action === 'inspect') {
-          log(`${C.yellow}⚠${C.reset} ${C.yellow}Loop detected:${C.reset} ${C.yellow}AI repeated '${decision.action}' 3+ times.${C.reset}`);
-          log(`${C.gray}   ↺ Breaking loop — asking AI to take a different action.${C.reset}`);
+          log(`${C.yellow}⚠ Loop detected — AI repeated '${decision.action}' 3+ times.${C.reset}`);
+          log(`${C.gray}   Asking AI to take a different action.${C.reset}`);
           lastObservation = 'You have inspected the page multiple times with the same result. Take a DIFFERENT action — navigate somewhere, click something, scroll, or try a different approach. Do NOT inspect again. If you truly cannot find what you need, return needsHelp with a specific reason.';
           if (step >= maxSteps) {
             log(`\n${C.red}✗ Maximum steps reached in a loop.${C.reset}`);
@@ -1025,18 +974,17 @@ async function runAgentTask(
           continue;
         }
         finalSummary = decision.summary || '';
-        log(`\n${C.green}✓${C.reset} ${C.green}AI marked task as done${C.reset} ${C.gray}(step ${step}).${C.reset}`);
+        log(`\n${C.green}✓ Task complete${C.reset} ${C.gray}(step ${step}).${C.reset}`);
         break;
       }
 
       if (decision.action === 'needsHelp') {
         needsHelp = decision.reasoning || 'AI requested help';
-        log(`\n${C.yellow}⚠${C.reset} ${C.yellow}AI requested help:${C.reset} ${C.yellow}${needsHelp}${C.reset}`);
+        log(`\n${C.yellow}⚠ Needs help:${C.reset} ${needsHelp}`);
         break;
       }
 
-      log(`${C.gray}  → ${C.blue}Executing${C.reset} ${C.white}${C.bold}${decision.action}${C.reset}`);
-      log(`${C.gray}  ${progressBar(step, maxSteps)}${' '.repeat(Math.max(0, 62 - 2 - 23))}`);
+      log(`${C.gray}  → executing ${C.cyan}${decision.action}${C.reset} ${C.gray}${progressBar(step, maxSteps)}${C.reset}`);
       lastObservation = await executeBrowserAction(state, decision, log);
 
       // Check for explicit captcha detection from the extension.
@@ -1045,75 +993,61 @@ async function runAgentTask(
       const captchaEvent = state.lastCaptchaDetected;
       if (captchaEvent) {
         state.lastCaptchaDetected = null;
-        log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaEvent.tabId}.${C.reset}`);
-        log(`${C.gray}   ▸${C.reset} ${C.gray}Auto-solving via extension…${C.reset}`);
+        log(`\n${C.yellow}⚠ CAPTCHA detected on tab ${captchaEvent.tabId}. Auto-solving…${C.reset}`);
 
-        // AUTO-SOLVE: Immediately trigger solve_captcha action
-        // instead of waiting for the AI to decide to do it.
         const captchaDecision = { action: 'solve_captcha' as const, reasoning: 'Auto-triggered: CAPTCHA detected by extension' };
         const captchaResult = await executeBrowserAction(state, captchaDecision, log);
-        log(`${captchaResult ? `${C.green}✓${C.reset} ${C.green}CAPTCHA solve attempt completed.${C.reset}` : `${C.red}✗${C.reset} ${C.red}CAPTCHA solve attempt failed.${C.reset}`}`);
+        log(captchaResult ? `${C.green}✓ CAPTCHA solve attempt completed.${C.reset}` : `${C.red}✗ CAPTCHA solve attempt failed.${C.reset}`);
 
-        // Wait for the CAPTCHA to resolve (up to 15 seconds for auto-resolution)
-        log(`${C.gray}   ▸${C.reset} ${C.gray}Waiting for CAPTCHA to resolve…${C.reset}`);
         await new Promise((r) => setTimeout(r, 3000));
 
-        // Check if CAPTCHA is still present
         const checkResult = (await sendToExtension(state, 'execute_action', {
           action: 'check_captcha',
           args: {},
         })) as { captchaDetected?: boolean } | null;
 
         if (checkResult?.captchaDetected) {
-          log(`${C.yellow}⚠${C.reset} ${C.yellow}CAPTCHA still present after auto-solve.${C.reset}`);
-          log(`${C.gray}   ↺ Retrying solve in 3s…${C.reset}`);
+          log(`${C.yellow}⚠ CAPTCHA still present. Retrying…${C.reset}`);
           await new Promise((r) => setTimeout(r, 3000));
           const retryResult = await executeBrowserAction(state, captchaDecision, log);
-          log(`${retryResult ? `${C.green}✓${C.reset} ${C.green}CAPTCHA retry completed.${C.reset}` : `${C.red}✗${C.reset} ${C.red}CAPTCHA retry failed.${C.reset}`}`);
+          log(retryResult ? `${C.green}✓ CAPTCHA retry completed.${C.reset}` : `${C.red}✗ CAPTCHA retry failed.${C.reset}`);
           await new Promise((r) => setTimeout(r, 3000));
         } else {
-          log(`${C.green}✓${C.reset} ${C.green}CAPTCHA auto-resolved.${C.reset}\n`);
+          log(`${C.green}✓ CAPTCHA resolved.${C.reset}\n`);
         }
       }
     }
 
     if (step >= maxSteps) {
-      log(`\n${C.yellow}⚠${C.reset} ${C.yellow}Maximum steps (${maxSteps}) reached.${C.reset} ${C.gray}Task may not be complete.${C.reset}`);
+      log(`\n${C.yellow}⚠ Maximum steps (${maxSteps}) reached.${C.reset} ${C.gray}Task may not be complete.${C.reset}`);
       if (!finalSummary) {
         finalSummary = `Task did not complete within ${maxSteps} steps. Review the conversation and try again.`;
       }
     }
 
     const elapsedSec = Math.round((Date.now() - state.taskStartTime) / 1000);
-    log(`\n${C.bold}${C.bgGreen}╔═══════════════════════════════════════════════════════════════╗${C.reset}`);
-    log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.gray}Elapsed:${C.reset} ${C.yellow}${elapsedSec}s${C.reset}                                                 ${C.bgGreen}║${C.reset}`);
+
     if (finalSummary) {
-      log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.green}${C.bold}✓ Agent 1 COMPLETED${C.reset} ${C.gray}(${step} steps)${C.reset}                      ${C.bgGreen}║${C.reset}`);
-      log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.gray}Final response:${C.reset}                                       ${C.bgGreen}║${C.reset}`);
+      log(`\n${C.green}✓ Agent 1 completed${C.reset} ${C.gray}(${step} steps, ${elapsedSec}s)${C.reset}`);
+      log(`${C.gray}Final response:${C.reset}`);
       const lines = finalSummary.split('\n');
       for (const line of lines.slice(0, 8)) {
-        log(`${C.bold}${C.bgGreen}║${C.reset}  ${line.slice(0, 56).padEnd(56)}${C.bgGreen}║${C.reset}`);
+        log(`  ${line}`);
       }
     } else if (needsHelp) {
-      log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.yellow}${C.bold}⚠ Agent 1 NEEDS HELP${C.reset} ${C.gray}(${step} steps)${C.reset}                     ${C.bgGreen}║${C.reset}`);
-      log(`${C.bold}${C.bgGreen}║${C.reset}  ${needsHelp.slice(0, 56).padEnd(56)}${C.bgGreen}║${C.reset}`);
+      log(`\n${C.yellow}⚠ Agent 1 needs help${C.reset} ${C.gray}(${step} steps, ${elapsedSec}s)${C.reset}`);
+      log(`  ${needsHelp}`);
     } else {
-      log(`${C.bold}${C.bgGreen}║${C.reset}  ${C.gray}Agent 1 finished${C.reset} ${C.gray}(${step} steps)${C.reset}                               ${C.bgGreen}║${C.reset}`);
+      log(`\n${C.gray}Agent 1 finished${C.reset} ${C.gray}(${step} steps, ${elapsedSec}s)${C.reset}`);
     }
     // Show action history if any
     if (state.actionHistory.length > 0) {
-      log(`\n${C.gray}┌${'─'.repeat(WH)}┐${C.reset}`);
-      log(`${C.gray}│${C.reset} ${C.gray}Action History${C.reset} ${C.gray}(${state.actionHistory.length})${' '.repeat(Math.max(0, WH - 2 - 20))} ${C.gray}│${C.reset}`);
-      log(`${C.gray}├${'─'.repeat(WH)}┤${C.reset}`);
+      log(`\n${C.gray}Action history${C.reset} ${C.gray}(${state.actionHistory.length})${C.reset}`);
       for (const entry of state.actionHistory.slice(-8)) {
-        const reasoning = entry.reasoning.length > 45 ? entry.reasoning.slice(0, 45) + '…' : entry.reasoning;
-        const line = `  ${entry.step}. ${entry.action}  ${reasoning}`;
-        log(`${C.gray}│${C.reset} ${C.cyan}${entry.action.padEnd(12)}${C.reset} ${C.gray}${reasoning}${' '.repeat(Math.max(0, WH - 2 - line.length))} ${C.gray}│${C.reset}`);
+        const reasoning = entry.reasoning.length > 60 ? entry.reasoning.slice(0, 60) + '…' : entry.reasoning;
+        log(`  ${C.gray}${entry.step}.${C.reset} ${C.cyan}${entry.action}${C.reset} ${C.gray}${reasoning}${C.reset}`);
       }
-      log(`${C.gray}└${'─'.repeat(WH)}┘${C.reset}`);
     }
-
-    log(`${C.bold}${C.bgGreen}╚═══════════════════════════════════════════════════════════════╝${C.reset}`);
 
     return {
       status: finalSummary ? 'completed' as const : needsHelp ? 'needs_help' as const : 'failed' as const,
@@ -1122,7 +1056,7 @@ async function runAgentTask(
       steps: step,
     };
   } catch (error) {
-    log(`\n${C.red}✗${C.reset} ${C.red}Agent 1 failed at step ${step}:${C.reset} ${C.red}${(error as Error).message}${C.reset}`);
+    log(`\n${C.red}✗ Agent 1 failed at step ${step}:${C.reset} ${(error as Error).message}`);
     return { status: 'failed' as const, summary: null, needsHelp: (error as Error).message, steps: step };
   }
 }
@@ -1158,15 +1092,13 @@ async function runInteractiveRepl(
   options: Required<Pick<Agent1TerminalOptions, 'maxSteps' | 'stepTimeoutMs' | 'responseTimeoutMs' | 'fullAccess'>>,
   log: (line: string) => void,
 ): Promise<void> {
-  log(`\n${C.bold}${C.bgBlue}╔═══════════════════════════════════════════════════════════════╗${C.reset}`);
-  log(`║  BashirWeb Agent 1 — Interactive Mode                          ║`);
-  log(`║  Type your task below. Type "exit" or press Ctrl+C to quit.   ║`);
-  log(`╚═══════════════════════════════════════════════════════════════╝\n`);
+  log(`\n${C.bold}BashirWeb Agent 1${C.reset} ${C.gray}— interactive mode${C.reset}`);
+  log(`${C.gray}Type your task below. Type "exit" or press Ctrl+C to quit.${C.reset}\n`);
 
   while (true) {
     // Check if the extension is still connected
     if (!state.extensionConnected) {
-      log(`${C.yellow}⚠ Extension is not connected.${C.reset} ${C.gray}Type "reconnect" to wait, or "exit" to quit.${C.reset}`);
+      log(`${C.yellow}⚠ Extension is not connected.${C.reset} ${C.gray}Type "reconnect" or "exit".${C.reset}`);
     }
 
     const input = await readLine(`\n${C.cyan}${C.bold}❯${C.reset} `);
@@ -1174,21 +1106,20 @@ async function runInteractiveRepl(
 
     if (!trimmed) continue;
     if (trimmed === 'exit' || trimmed === 'quit' || trimmed === '/exit') {
-      log(`\n${C.green}👋${C.reset} ${C.green}Goodbye! Thanks for using BashirWeb Agent 1.${C.reset}`);
+      log(`\n${C.green}Goodbye! Thanks for using BashirWeb Agent 1.${C.reset}`);
       return;
     }
     if (trimmed === 'reconnect') {
-      log(`${C.gray}▸${C.reset} ${C.gray}Waiting for extension to reconnect…${C.reset}`);
+      log(`${C.gray}Waiting for extension to reconnect…${C.reset}`);
       for (let i = 0; i < 360; i++) {
         if (state.extensionConnected) {
-          log(`${C.green}✓${C.reset} ${C.green}Extension reconnected.${C.reset}`);
+          log(`${C.green}✓ Extension reconnected.${C.reset}`);
           break;
         }
         await new Promise((r) => setTimeout(r, 500));
-        if (i % 20 === 19) log(`${C.gray}  Waiting... (${Math.round((i + 1) * 0.5)}s / 180s)${C.reset}`);
       }
       if (!state.extensionConnected) {
-        log(`${C.red}✗${C.reset} ${C.red}Extension did not reconnect within 3 minutes.${C.reset} ${C.gray}Type "reconnect" or "exit".${C.reset}`);
+        log(`${C.red}✗ Extension did not reconnect within 3 minutes.${C.reset} ${C.gray}Type "reconnect" or "exit".${C.reset}`);
       }
       continue;
     }
@@ -1323,8 +1254,7 @@ export async function startAgent1Terminal(
         if (body.type === 'captcha_detected') {
           const captchaTabId = (body.tabId as string) || 'unknown';
           state.lastCaptchaDetected = { tabId: captchaTabId };
-          log(`\n${C.magenta}${C.bold}🔐 CAPTCHA/Challenge detected on tab ${captchaTabId}.${C.reset}`);
-          log(`${C.gray}   Auto-solving via extension…${C.reset}`);
+          log(`\n${C.yellow}⚠ CAPTCHA detected on tab ${captchaTabId}. Auto-solving…${C.reset}`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaDetected: true, tabId: body.tabId });
           }
@@ -1332,14 +1262,14 @@ export async function startAgent1Terminal(
 
         if (body.type === 'captcha_resolved') {
           state.lastCaptchaDetected = null;
-          log(`${C.green}${C.bold}✓ CAPTCHA/Challenge auto-resolved. Resuming task.${C.reset}\n`);
+          log(`${C.green}✓ CAPTCHA resolved. Resuming task.${C.reset}\n`);
           if (typeof body.requestId === 'string') {
             resolveRequest(state, body.requestId, { captchaResolved: true, tabId: body.tabId });
           }
         }
 
         if (body.type === 'ai_thinking') {
-          // Show live AI thinking text in the terminal
+          // Show live AI thinking text in the terminal (non-JSON only)
           const thinkingText = (body.text as string) || '';
           if (thinkingText && state.showThinking) {
             // Clear the spinner line and show the thinking text
@@ -1347,16 +1277,19 @@ export async function startAgent1Terminal(
               state.spinnerActive = false;
               process.stdout.write('\r' + ' '.repeat(60) + '\r');
             }
-            // Show AI thinking in opencode-style: indented, with left border
-            const lines = thinkingText.split('\n');
-            const lastLines = lines.slice(-2);
-            for (const line of lastLines) {
-              const truncated = line.length > 76 ? line.slice(0, 76) + '…' : line;
-              log(`${C.magenta}│${' '.repeat(2)}${truncated}${C.reset} ${C.gray}│${C.reset}`);
-            }
-            if (state.spinnerActive) {
-              // Re-show spinner
-              process.stdout.write('\r' + state.spinnerLabel + '   ');
+            // Filter out raw JSON fragments — show only natural language thinking
+            const cleaned = thinkingText
+              .replace(/\{[^}]*\}/g, '')
+              .replace(/\[.*?\]/g, '')
+              .replace(/"[^"]*"/g, '')
+              .trim();
+            if (cleaned) {
+              const lines = cleaned.split('\n').filter(l => l.trim().length > 0);
+              const lastLines = lines.slice(-2);
+              for (const line of lastLines) {
+                const truncated = line.length > 100 ? line.slice(0, 100) + '…' : line;
+                log(`  ${C.gray}${truncated}${C.reset}`);
+              }
             }
           }
         }
@@ -1397,12 +1330,8 @@ export async function startAgent1Terminal(
 
   // ── Branded startup banner ─────────────────────────────────────────────
 
-  const BW = 62;
-  log(`\n${C.gray}┌${'─'.repeat(BW)}┐${C.reset}`);
-  log(`${C.gray}│${C.reset} ${C.cyan}${C.bold}◆ BASHIRWEB${C.reset} ${C.gray}—${C.reset} ${C.white}AGENT 1${C.reset} ${C.gray}·${C.reset} ${C.dim}Chrome Extension Bridge${C.reset}${' '.repeat(Math.max(0, BW - 2 - 50))} ${C.gray}│${C.reset}`);
-  log(`${C.gray}│${C.reset} ${C.gray}Browser Automation${C.reset} ${C.gray}·${C.reset} ${C.gray}AI Agents${C.reset} ${C.gray}·${C.reset} ${C.gray}56 Features${C.reset}${' '.repeat(Math.max(0, BW - 2 - 45))} ${C.gray}│${C.reset}`);
-  log(`${C.gray}└${'─'.repeat(BW)}┘${C.reset}`);
-  log(`\n${C.green}${C.bold}●${C.reset} ${C.gray}Agent 1 service running${C.reset} ${C.gray}→${C.reset} ${C.cyan}http://${host}:${port}${C.reset}`);
+  log(`\n${C.bold}${C.cyan}BashirWeb${C.reset} ${C.gray}— Agent 1${C.reset} ${C.gray}· Chrome Extension Bridge${C.reset}`);
+  log(`${C.green}●${C.reset} ${C.gray}Service running${C.reset} ${C.gray}→${C.reset} ${C.cyan}http://${host}:${port}${C.reset}`);
   log(`${C.gray}  ${C.gray}Auth token:${C.reset} ${C.yellow}${AUTH_TOKEN}${C.reset}`);
   log(`${C.gray}  ${C.gray}Copy the token and paste it into the Chrome extension popup.${C.reset}`);
   log(`${C.gray}  ${C.gray}Full access:${C.reset} ${fullAccess ? C.green + 'YES' + C.reset : C.yellow + 'NO' + C.reset}    ${C.gray}No-sandbox:${C.reset} ${noSandbox ? C.green + 'YES' + C.reset : C.yellow + 'NO' + C.reset}\n`);
@@ -1411,33 +1340,31 @@ export async function startAgent1Terminal(
   const healthInterval = setInterval(() => {
     if (state.extensionConnected && Date.now() - state.extensionLastSeen > 15_000) {
       state.extensionConnected = false;
-      log(`${C.yellow}⚠${C.reset} ${C.yellow}Extension connection lost${C.reset} ${C.gray}— type "reconnect" or "exit".${C.reset}`);
+      log(`${C.yellow}⚠ Extension connection lost${C.reset} ${C.gray}— type "reconnect" or "exit".${C.reset}`);
     }
   }, 5_000);
 
   // Wait for the extension to connect
-  log(`${C.gray}⏳${C.reset} ${C.gray}Waiting for Chrome extension to connect…${C.reset}`);
-  log(`   ${C.gray}📂 Load from:${C.reset} ${C.yellow}${join(REPO_ROOT, 'packages/chrome-extension')}${C.reset}`);
-  log(`   ${C.gray}▸ ${C.gray}chrome://extensions → Developer mode → Load unpacked${C.reset}`);
-  log(`   ${C.gray}▸ ${C.gray}Paste the auth token in the popup → Connect${C.reset}\n`);
+  log(`${C.gray}Waiting for Chrome extension to connect…${C.reset}`);
+  log(`   ${C.gray}Load from:${C.reset} ${join(REPO_ROOT, 'packages/chrome-extension')}`);
+  log(`   ${C.gray}chrome://extensions → Developer mode → Load unpacked${C.reset}`);
+  log(`   ${C.gray}Paste the auth token in the popup → Connect${C.reset}\n`);
 
   for (let i = 0; i < 360; i++) {
     if (state.extensionConnected) break;
     await new Promise((r) => setTimeout(r, 500));
-    if (i % 20 === 19) log(`  ${C.gray}Waiting... (${Math.round((i + 1) * 0.5)}s / 180s)${C.reset}`);
   }
 
   if (!state.extensionConnected) {
-    log(`\n${C.red}${C.bold}✗ Chrome extension did not connect within 3 minutes.${C.reset}`);
-    log(`  ${C.gray}▸ ${C.gray}Check that the extension is loaded and the token is correct.${C.reset}`);
-    log(`  ${C.gray}  ${C.gray}Tip: Check the extension popup for status.${C.reset}`);
+    log(`\n${C.red}✗ Extension did not connect within 3 minutes.${C.reset}`);
+    log(`  ${C.gray}Check that the extension is loaded and the token is correct.${C.reset}`);
     clearInterval(healthInterval);
     cleanupAllRequests(state, 'Service shutting down');
     await new Promise<void>((resolve) => server.close(() => resolve()));
     process.exit(1);
   }
 
-  log(`${C.green}${C.bold}✓${C.reset} ${C.green}Chrome extension connected${C.reset} ${C.gray}— ready to go.${C.reset}\n`);
+  log(`${C.green}✓ Extension connected${C.reset} ${C.gray}— ready to go.${C.reset}\n`);
 
   // Graceful shutdown
   const shutdown = (signal: string) => {

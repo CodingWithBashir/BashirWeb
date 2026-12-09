@@ -104,38 +104,25 @@ function createSpinner(label: string, log: (line: string) => void): Spinner {
 function formatDecision2(decision: { action: string; path?: string; command?: string; value?: string; reasoning?: string; summary?: string; reason?: string }, step: number, confidence: 'json' | 'text' = 'json'): string {
   const lines: string[] = [];
 
-  lines.push(`${C.bold}${C.bgBlue} 🤖 AI Decision ${C.reset}${C.reset} ${C.gray}[Step ${step}]${C.reset} ${confidence === 'json' ? `${C.green}· JSON parsed${C.reset}` : `${C.yellow}· text inferred${C.reset}`}`);
+  let actionText = decision.action;
+  if (decision.action === 'done') actionText = `${C.green}${decision.action}${C.reset}`;
+  else if (decision.action === 'needsHelp') actionText = `${C.yellow}${decision.action}${C.reset}`;
+  else actionText = `${C.cyan}${decision.action}${C.reset}`;
 
-  let actionColor = C.cyan;
-  if (decision.action === 'done') actionColor = C.green;
-  else if (decision.action === 'needsHelp') actionColor = C.yellow;
+  lines.push(`  ${actionText} ${C.gray}(step ${step})${C.reset} ${confidence === 'json' ? C.gray + 'json' + C.reset : C.yellow + 'text inferred' + C.reset}`);
 
-  lines.push(`${C.gray}  action:${C.reset}  ${actionColor}${C.bold}${decision.action}${C.reset}`);
-
-  if (decision.path) {
-    lines.push(`${C.gray}  path:${C.reset}      ${C.yellow}${decision.path}${C.reset}`);
-  }
-  if (decision.command) {
-    lines.push(`${C.gray}  command:${C.reset} ${C.yellow}${decision.command.slice(0, 80)}${C.reset}`);
-  }
+  if (decision.path) lines.push(`  ${C.gray}path:${C.reset} ${decision.path}`);
+  if (decision.command) lines.push(`  ${C.gray}command:${C.reset} ${decision.command.slice(0, 100)}`);
   if (decision.value != null) {
     const val = String(decision.value);
-    const truncated = val.length > 80 ? val.slice(0, 80) + '…' : val;
-    lines.push(`${C.gray}  value:${C.reset}     ${C.yellow}${truncated}${C.reset}`);
+    lines.push(`  ${C.gray}value:${C.reset} ${val.length > 100 ? val.slice(0, 100) + '…' : val}`);
   }
-  if (decision.summary) {
-    lines.push(`${C.gray}  summary:${C.reset} ${C.green}${decision.summary.slice(0, 120)}${decision.summary.length > 120 ? '…' : ''}${C.reset}`);
-  }
-  if (decision.reasoning) {
-    lines.push(`${C.gray}  reasoning:${C.reset} ${C.green}${decision.reasoning.slice(0, 120)}${decision.reasoning.length > 120 ? '…' : ''}${C.reset}`);
-  }
-  if (decision.reason) {
-    lines.push(`${C.gray}  reason:${C.reset}   ${C.yellow}${decision.reason.slice(0, 120)}${C.reset}`);
-  }
+  if (decision.summary) lines.push(`  ${C.gray}summary:${C.reset} ${decision.summary.length > 120 ? decision.summary.slice(0, 120) + '…' : decision.summary}`);
+  if (decision.reasoning) lines.push(`  ${C.gray}reasoning:${C.reset} ${decision.reasoning.length > 120 ? decision.reasoning.slice(0, 120) + '…' : decision.reasoning}`);
+  if (decision.reason) lines.push(`  ${C.gray}reason:${C.reset} ${decision.reason.length > 120 ? decision.reason.slice(0, 120) + '…' : decision.reason}`);
 
   return lines.join('\n');
 }
-
 
 /** Render a progress bar: [████████████░░░░░░░░] 4/30 */
 function progressBar2(current: number, max: number, width = 20): string {
@@ -839,10 +826,8 @@ async function runAgent2Task(
   const { maxSteps, stepTimeoutMs, responseTimeoutMs, permission, cwd, roots } = options;
   const cfg: PermissionConfig = { permission, cwd, roots, onAudit: options.onAudit };
 
-  log(`\n╔═══════════════════════════════════════════════════════════════╗`);
-  log(`║  Agent 2 Task: ${goal.slice(0, 50).padEnd(50)}║`);
-  log(`║  Permission: ${permission.padEnd(14)} Max steps: ${maxSteps}  ║`);
-  log(`╚═══════════════════════════════════════════════════════════════╝\n`);
+  log(`\n${C.bold}Agent 2 task${C.reset} ${C.gray}—${C.reset} ${goal}`);
+  log(`${C.gray}permission ${permission}  max steps ${maxSteps}${C.reset}\n`);
 
   let step = 0;
   let finalSummary: string | null = null;
@@ -949,21 +934,19 @@ async function runAgent2Task(
       }
     }
 
-    log(`\n╔═══════════════════════════════════════════════════════════════╗`);
     if (finalSummary) {
-      log(`║  Agent 2 COMPLETED (${step} steps)                            ║`);
-      log(`║  Final response:                                               ║`);
+      log(`\n${C.green}✓ Agent 2 completed${C.reset} ${C.gray}(${step} steps)${C.reset}`);
+      log(`${C.gray}Final response:${C.reset}`);
       const lines = finalSummary.split('\n');
       for (const line of lines.slice(0, 10)) {
-        log(`║  ${line.slice(0, 56).padEnd(56)}║`);
+        log(`  ${line}`);
       }
     } else if (needsHelp) {
-      log(`║  Agent 2 NEEDS HELP (${step} steps)                            ║`);
-      log(`║  ${needsHelp.slice(0, 56).padEnd(56)}║`);
+      log(`\n${C.yellow}⚠ Agent 2 needs help${C.reset} ${C.gray}(${step} steps)${C.reset}`);
+      log(`  ${needsHelp}`);
     } else {
-      log(`║  Agent 2 finished (${step} steps)                               ║`);
+      log(`\n${C.gray}Agent 2 finished${C.reset} ${C.gray}(${step} steps)${C.reset}`);
     }
-    log(`╚═══════════════════════════════════════════════════════════════╝`);
 
     return {
       status: finalSummary ? 'completed' as const : needsHelp ? 'needs_help' as const : 'failed' as const,
@@ -998,10 +981,8 @@ async function runInteractiveRepl(
   options: Required<Pick<Agent2TerminalOptions, 'maxSteps' | 'stepTimeoutMs' | 'responseTimeoutMs' | 'permission' | 'cwd'>> & { roots: string[]; onAudit?: (entry: { at: string; action: string; allowed: boolean; reason?: string }) => void },
   log: (line: string) => void,
 ): Promise<void> {
-  log(`\n${C.bold}${C.bgBlue}╔═══════════════════════════════════════════════════════════════╗${C.reset}`);
-  log(`║  🖥️  BASHIRWEB AGENT 2 — INTERACTIVE MODE                     ║`);
-  log(`║  Type your task below. Type "exit" or Ctrl+C to quit.       ║`);
-  log(`╚═══════════════════════════════════════════════════════════════╝\n`);
+  log(`\n${C.bold}BashirWeb Agent 2${C.reset} ${C.gray}— interactive mode${C.reset}`);
+  log(`${C.gray}Type your task below. Type "exit" or press Ctrl+C to quit.${C.reset}\n`);
 
   while (true) {
     if (!state.extensionConnected) {
@@ -1212,13 +1193,8 @@ export async function startAgent2Terminal(
   // ── Branded startup banner ─────────────────────────────────────────────
 
   const logo = [
-    '╔══════════════════════════════════════════════════════════════════════╗',
-    '║                                                                       ║',
-    '║   🖥️  BASHIRWEB  —  AGENT 2  ·  Computer Agent Bridge              ║',
-    '║                                                                       ║',
-    '║   Filesystem  ·  Terminal  ·  Permission-Gated  ·  No Ollama       ║',
-    '║                                                                       ║',
-    '╚══════════════════════════════════════════════════════════════════════╝',
+    `${C.bold}${C.cyan}BashirWeb${C.reset} ${C.gray}— Agent 2${C.reset} ${C.gray}· Computer Agent Bridge${C.reset}`,
+    `${C.gray}Filesystem · Terminal · Permission-Gated · No Ollama${C.reset}`,
   ].join('\n');
   log('\n' + logo);
 
