@@ -508,7 +508,7 @@ async function injectContentScript(tabId) {
 async function getCdpSession(tabId) {
   if (cdpConnections.has(tabId)) return cdpConnections.get(tabId);
   try {
-    const session = await chrome.debugger.attach({ tabId });
+    const session = await chrome.debugger.attach({ tabId }, '1.3');
     cdpConnections.set(tabId, session);
     return session;
   } catch (err) {
