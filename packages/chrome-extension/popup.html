@@ -17,8 +17,9 @@
       <span id="status-badge" class="status-badge status-disconnected">Disconnected</span>
     </header>
 
+    <!-- Agent connection -->
     <section class="section">
-      <label for="agent-url">Agent 1 Service URL</label>
+      <label for="agent-url">Agent Service URL</label>
       <div class="input-row">
         <input type="text" id="agent-url" placeholder="http://localhost:8765" />
         <button id="connect-btn" class="btn btn-primary">Connect</button>
@@ -26,10 +27,46 @@
     </section>
 
     <section class="section">
-      <label for="auth-token">Auth Token (from Agent 1 terminal)</label>
+      <label for="auth-token">Auth Token (from Agent terminal)</label>
       <input type="password" id="auth-token" placeholder="Paste token from terminal" />
     </section>
 
+    <!-- API Connect area -->
+    <section class="section">
+      <div class="section-header">
+        <label>API Connection</label>
+        <button id="api-toggle" class="btn btn-small btn-secondary">Configure</button>
+      </div>
+      <div id="api-config" class="api-config" style="display:none;">
+        <label for="api-provider">Provider</label>
+        <select id="api-provider" class="api-select">
+          <option value="">— Select provider —</option>
+          <option value="openai">OpenAI</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="google">Google (Gemini)</option>
+          <option value="ollama">Ollama (local)</option>
+          <option value="custom">Custom</option>
+        </select>
+
+        <label for="api-base-url">API Base URL</label>
+        <input type="text" id="api-base-url" placeholder="https://api.openai.com/v1" />
+
+        <label for="api-key">API Key</label>
+        <input type="password" id="api-key" placeholder="sk-..." />
+
+        <label for="api-model">Model (optional)</label>
+        <input type="text" id="api-model" placeholder="gpt-4, deepseek-chat, etc." />
+
+        <div class="api-actions">
+          <button id="api-save" class="btn btn-small btn-primary">Save API</button>
+          <button id="api-clear" class="btn btn-small btn-secondary">Clear</button>
+        </div>
+        <div id="api-status" class="api-status"></div>
+      </div>
+    </section>
+
+    <!-- Status info -->
     <section class="section">
       <div class="status-info">
         <div class="info-row">
@@ -47,6 +84,7 @@
       </div>
     </section>
 
+    <!-- AI tabs -->
     <section class="section">
       <label>AI Chat Tabs — click "Use" to select the reasoning tab</label>
       <div class="tabs-list" id="tabs-list">
@@ -64,7 +102,7 @@
     </section>
 
     <footer class="footer">
-      <span>v1.0.0</span>
+      <span>v2.0.0</span>
     </footer>
   </div>
 

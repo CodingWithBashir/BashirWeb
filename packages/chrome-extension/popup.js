@@ -21,6 +21,16 @@ const elements = {
   testBtn: document.getElementById('test-btn'),
   selectedTabInfo: document.getElementById('selected-tab-info'),
   selectedTabName: document.getElementById('selected-tab-name'),
+  // API connect area
+  apiToggle: document.getElementById('api-toggle'),
+  apiConfig: document.getElementById('api-config'),
+  apiProvider: document.getElementById('api-provider'),
+  apiBaseUrl: document.getElementById('api-base-url'),
+  apiKey: document.getElementById('api-key'),
+  apiModel: document.getElementById('api-model'),
+  apiSave: document.getElementById('api-save'),
+  apiClear: document.getElementById('api-clear'),
+  apiStatus: document.getElementById('api-status'),
 };
 
 // ── Initialize ───────────────────────────────────────────────────────────
@@ -47,6 +57,16 @@ async function init() {
   elements.connectBtn.addEventListener('click', connect);
   elements.rescanBtn.addEventListener('click', rescanTabs);
   elements.testBtn.addEventListener('click', testConnection);
+
+  // API connect area
+  elements.apiToggle.addEventListener('click', () => {
+    const open = elements.apiConfig.style.display !== 'none';
+    elements.apiConfig.style.display = open ? 'none' : 'block';
+    elements.apiToggle.textContent = open ? 'Configure' : 'Hide';
+    if (!open) loadApiConfig();
+  });
+  elements.apiSave.addEventListener('click', saveApiConfig);
+  elements.apiClear.addEventListener('click', clearApiConfig);
 
   // Restore the selected tab indicator
   chrome.storage.local.get(['selectedAiTabId']).then((data) => {
@@ -331,5 +351,89 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 });
+
+// ── API Connect ──────────────────────────────────────────────────────────
+
+const API_PROVIDER_DEFAULTS = {
+  openai:    { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4' },
+  deepseek:  { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-20241022' },
+  google:    { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.0-flash' },
+  ollama:    { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1' },
+  custom:    { baseUrl: '', model: '' },
+};
+
+async function loadApiConfig() {
+  const data = await chrome.storage.local.get(['apiConfig']);
+  const cfg = data.apiConfig || {};
+  elements.apiProvider.value = cfg.provider || '';
+  elements.apiBaseUrl.value = cfg.baseUrl || '';
+  elements.apiKey.value = cfg.apiKey || '';
+  elements.apiModel.value = cfg.model || '';
+
+  // Auto-fill defaults when provider changes
+  elements.apiProvider.addEventListener('change', () => {
+    const prov = elements.apiProvider.value;
+    if (API_PROVIDER_DEFAULTS[prov]) {
+      const defaults = API_PROVIDER_DEFAULTS[prov];
+      if (!elements.apiBaseUrl.value || elements.apiBaseUrl.value === '') {
+        elements.apiBaseUrl.value = defaults.baseUrl;
+      }
+      if (!elements.apiModel.value) {
+        elements.apiModel.value = defaults.model;
+      }
+    }
+  }, { once: false });
+
+  if (cfg.provider && elements.apiStatus) {
+    elements.apiStatus.textContent = `Loaded: ${cfg.provider}`;
+    elements.apiStatus.className = 'api-status api-status-ok';
+  }
+}
+
+async function saveApiConfig() {
+  const provider = elements.apiProvider.value;
+  const baseUrl = elements.apiBaseUrl.value.trim();
+  const apiKey = elements.apiKey.value.trim();
+  const model = elements.apiModel.value.trim();
+
+  if (!provider) {
+    elements.apiStatus.textContent = 'Please select a provider.';
+    elements.apiStatus.className = 'api-status api-status-error';
+    return;
+  }
+  if (!baseUrl) {
+    elements.apiStatus.textContent = 'API base URL is required.';
+    elements.apiStatus.className = 'api-status api-status-error';
+    return;
+  }
+
+  const cfg = { provider, baseUrl, apiKey, model, savedAt: Date.now() };
+  await chrome.storage.local.set({ apiConfig: cfg });
+
+  // Notify background that API config changed
+  chrome.runtime.sendMessage({ type: 'api_config_updated', config: cfg }, () => {});
+
+  elements.apiStatus.textContent = `Saved ${provider} API config.`;
+  elements.apiStatus.className = 'api-status api-status-ok';
+
+  // Auto-fill defaults for next time
+  if (API_PROVIDER_DEFAULTS[provider]) {
+    elements.apiBaseUrl.value = baseUrl || API_PROVIDER_DEFAULTS[provider].baseUrl;
+    elements.apiModel.value = model || API_PROVIDER_DEFAULTS[provider].model;
+  }
+}
+
+async function clearApiConfig() {
+  await chrome.storage.local.remove(['apiConfig']);
+  elements.apiProvider.value = '';
+  elements.apiBaseUrl.value = '';
+  elements.apiKey.value = '';
+  elements.apiModel.value = '';
+  elements.apiStatus.textContent = 'API config cleared.';
+  elements.apiStatus.className = 'api-status api-status-info';
+
+  chrome.runtime.sendMessage({ type: 'api_config_updated', config: null }, () => {});
+}
 
 init();

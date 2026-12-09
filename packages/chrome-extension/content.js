@@ -61,8 +61,9 @@
         'button[aria-label*="send" i]',
       ],
       responseContainers: [
-        'div[data-message-author-role="assistant"]',
         'div[data-message-author-role="assistant"] [class*="markdown"]',
+        'div[data-message-author-role="assistant"] .prose',
+        'div[data-message-author-role="assistant"]',
         'div.markdown',
         'main .prose',
       ],
@@ -96,12 +97,6 @@
       responseContainers: [
         'div.ds-markdown',
         'div.message-content',
-        'div[class*="assistant"]',
-        'div[class*="response"]',
-        'div[class*="answer"]',
-        'div[class*="markdown"]',
-        'div[class*="message"]',
-        'div[class*="chat"]',
         'div[data-message-author-role="assistant"]',
       ],
       stopButton: [
@@ -452,6 +447,8 @@
       if (!trimmed || trimmed.length < MIN_RESPONSE_LENGTH) continue;
       if (/^(gemini|chatgpt|deepseek|claude|assistant|model)\s+said\s*:?/i.test(trimmed)) continue;
       if (trimmed === currentSubmitText.trim()) continue;
+      if (/^\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago/i.test(trimmed)) continue;
+      if (trimmed.length < 30 && /\b(ago|just now|now|today|yesterday)\b/.test(trimmed) && !/[a-zA-Z]{20,}/.test(trimmed)) continue;
       lastResponse = el;
       lastText = text;
       break;
@@ -537,6 +534,12 @@
       if (/^(gemini|chatgpt|deepseek|claude|assistant|model)\s+said\s*:?/i.test(trimmed)) continue;
       // Skip if it matches the submitted text
       if (trimmed === currentSubmitText.trim()) continue;
+      // Skip timestamp-only or relative-time text like "1 minute ago", "2 hours ago"
+      if (/^\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago/i.test(trimmed)) continue;
+      // Skip if the text is mostly just a timestamp with no real content
+      if (/^\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago\s*\d*\s*$/i.test(trimmed)) continue;
+      // Skip if the text looks like just UI chrome (timestamps, navigation, etc.)
+      if (trimmed.length < 30 && /\b(ago|just now|now|today|yesterday)\b/.test(trimmed) && !/[a-zA-Z]{20,}/.test(trimmed)) continue;
 
       lastResponse = el;
       lastText = text;
@@ -955,13 +958,21 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     switch (msg.type) {
       case 'submit_prompt':
+        console.log('[Content Debug] submit_prompt received, text:', msg.text?.slice(0, 50), 'provider:', provider);
         submitPrompt(msg.text)
-          .then((result) => sendResponse(result))
-          .catch((error) => sendResponse({ ok: false, error: error.message }));
+          .then((result) => {
+            console.log('[Content Debug] submit_prompt result:', result);
+            sendResponse(result);
+          })
+          .catch((error) => {
+            console.error('[Content Debug] submit_prompt error:', error.message);
+            sendResponse({ ok: false, error: error.message });
+          });
         return true;
 
       case 'check_response':
         sendResponse(getResponse());
+        return false;
 
       case 'get_thinking':
         sendResponse({ text: responseSignature ? getLastThinkingText() : '' });

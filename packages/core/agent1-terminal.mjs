@@ -102,22 +102,50 @@ prompts/responses between Agent 1 and the chat website.`);
 
 // ── Dynamically import the built library ───────────────────────────────────
 
+// Node.js 22.6+ can strip TypeScript types natively with --experimental-strip-types.
+// We try multiple import strategies so the script works regardless of whether
+// the project has been built or not.
+
+async function tryImport(paths) {
+  for (const p of paths) {
+    try {
+      return await import(p);
+    } catch {
+      // Try next path
+    }
+  }
+  throw new Error('All import paths failed');
+}
+
 async function main() {
-  // Try the built dist first, then fall back to the source via tsx/ts-node.
   let startAgent1Terminal;
+
+  // Strategy 1: Try the built dist output (if pnpm build has been run)
   try {
-    const mod = await import(join(REPO_ROOT, 'packages/bashirweb/dist/agent1-terminal.js'));
+    const mod = await tryImport([
+      join(REPO_ROOT, 'packages/bashirweb/dist/agent1-terminal.js'),
+      join(REPO_ROOT, 'packages/bashirweb/dist/index.js'),
+    ]);
     startAgent1Terminal = mod.startAgent1Terminal;
   } catch {
-    // If the dist isn't built, try the source via a dynamic import of the
-    // TypeScript file. This works when running with tsx or a TS-capable loader.
+    // Strategy 2: Try importing the TypeScript source directly.
+    // Node 22.6+ supports --experimental-strip-types for this.
+    // If the user's Node version doesn't support it, they'll get a clear error.
     try {
-      const mod = await import(join(REPO_ROOT, 'packages/bashirweb/src/agent1-terminal.ts'));
+      console.log('   No dist build found — importing TypeScript source directly.');
+      console.log('   (If this fails, run: corepack pnpm install && corepack pnpm run build:packages)');
+      const mod = await tryImport([
+        join(REPO_ROOT, 'packages/bashirweb/src/agent1-terminal.ts'),
+      ]);
       startAgent1Terminal = mod.startAgent1Terminal;
     } catch (error) {
-      console.error('❌ Could not load the Agent 1 Terminal module.');
-      console.error('   Build the package first: pnpm build');
+      console.error('\n❌ Could not load the Agent 1 Terminal module.');
+      console.error('   Build the package first:');
+      console.error('     corepack pnpm install');
+      console.error('     corepack pnpm run build:packages');
       console.error(`   Error: ${error.message}`);
+      console.error('\n   Alternatively, run with Node 22.6+ which supports TypeScript natively:');
+      console.error('     node --experimental-strip-types packages/core/agent1-terminal.mjs');
       process.exit(1);
     }
   }

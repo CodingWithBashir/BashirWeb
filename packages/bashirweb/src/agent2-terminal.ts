@@ -48,22 +48,29 @@ import { execFile, type ChildProcess } from 'node:child_process';
 import { readFile, writeFile, readdir, stat, mkdir, unlink, access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 
-// ── ANSI color / style helpers ────────────────────────────────────────────
+// ── ANSI color / style helpers (OpenCode-inspired palette) ──────────────
 const C = {
   reset:   String.fromCharCode(27) + '[0m',
   bold:    String.fromCharCode(27) + '[1m',
   dim:     String.fromCharCode(27) + '[2m',
-  red:     String.fromCharCode(27) + '[31m',
-  green:   String.fromCharCode(27) + '[32m',
-  yellow:  String.fromCharCode(27) + '[33m',
-  blue:    String.fromCharCode(27) + '[34m',
-  magenta: String.fromCharCode(27) + '[35m',
-  cyan:    String.fromCharCode(27) + '[36m',
-  gray:    String.fromCharCode(27) + '[90m',
-  white:   String.fromCharCode(27) + '[97m',
-  bgBlue:  String.fromCharCode(27) + '[44m',
-  bgGreen: String.fromCharCode(27) + '[42m',
+  purple:  String.fromCharCode(27) + '[38;2;167;139;250m',
+  cyan:    String.fromCharCode(27) + '[38;2;56;189;248m',
+  green:   String.fromCharCode(27) + '[38;2;34;197;94m',
+  amber:   String.fromCharCode(27) + '[38;2;245;158;11m',
+  red:     String.fromCharCode(27) + '[38;2;248;113;113m',
+  primary: String.fromCharCode(27) + '[38;2;244;244;245m',
+  secondary:String.fromCharCode(27) + '[38;2;161;161;170m',
+  muted:   String.fromCharCode(27) + '[38;2;113;113;122m',
+  border:  String.fromCharCode(27) + '[38;2;41;41;48m',
+  blue:    String.fromCharCode(27) + '[38;2;56;189;248m',
+  magenta: String.fromCharCode(27) + '[38;2;167;139;250m',
+  gray:    String.fromCharCode(27) + '[38;2;113;113;122m',
+  yellow:  String.fromCharCode(27) + '[38;2;245;158;11m',
+  white:   String.fromCharCode(27) + '[38;2;244;244;245m',
 };
+
+const BG_PANEL = String.fromCharCode(27) + '[48;2;21;21;25m';
+const BG_RESET = String.fromCharCode(27) + '[49m';
 
 // ── Spinner animation (bobbing dots) ──────────────────────────────────────
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -106,20 +113,20 @@ function formatDecision2(decision: { action: string; path?: string; command?: st
 
   let actionText = decision.action;
   if (decision.action === 'done') actionText = `${C.green}${decision.action}${C.reset}`;
-  else if (decision.action === 'needsHelp') actionText = `${C.yellow}${decision.action}${C.reset}`;
+  else if (decision.action === 'needsHelp') actionText = `${C.amber}${decision.action}${C.reset}`;
   else actionText = `${C.cyan}${decision.action}${C.reset}`;
 
-  lines.push(`  ${actionText} ${C.gray}(step ${step})${C.reset} ${confidence === 'json' ? C.gray + 'json' + C.reset : C.yellow + 'text inferred' + C.reset}`);
+  lines.push(`${C.secondary}${step}${C.reset} ${C.muted}›${C.reset} ${actionText}`);
 
-  if (decision.path) lines.push(`  ${C.gray}path:${C.reset} ${decision.path}`);
-  if (decision.command) lines.push(`  ${C.gray}command:${C.reset} ${decision.command.slice(0, 100)}`);
+  if (decision.path) lines.push(`  ${C.muted}path:${C.reset} ${C.secondary}${decision.path}${C.reset}`);
+  if (decision.command) lines.push(`  ${C.muted}command:${C.reset} ${C.secondary}${decision.command.slice(0, 100)}${C.reset}`);
   if (decision.value != null) {
     const val = String(decision.value);
-    lines.push(`  ${C.gray}value:${C.reset} ${val.length > 100 ? val.slice(0, 100) + '…' : val}`);
+    lines.push(`  ${C.muted}value:${C.reset} ${C.secondary}${val.length > 100 ? val.slice(0, 100) + '…' : val}${C.reset}`);
   }
-  if (decision.summary) lines.push(`  ${C.gray}summary:${C.reset} ${decision.summary.length > 120 ? decision.summary.slice(0, 120) + '…' : decision.summary}`);
-  if (decision.reasoning) lines.push(`  ${C.gray}reasoning:${C.reset} ${decision.reasoning.length > 120 ? decision.reasoning.slice(0, 120) + '…' : decision.reasoning}`);
-  if (decision.reason) lines.push(`  ${C.gray}reason:${C.reset} ${decision.reason.length > 120 ? decision.reason.slice(0, 120) + '…' : decision.reason}`);
+  if (decision.summary) lines.push(`  ${C.muted}summary:${C.reset} ${C.secondary}${decision.summary.length > 120 ? decision.summary.slice(0, 120) + '…' : decision.summary}${C.reset}`);
+  if (decision.reasoning) lines.push(`  ${C.muted}reasoning:${C.reset} ${C.secondary}${decision.reasoning.length > 120 ? decision.reasoning.slice(0, 120) + '…' : decision.reasoning}${C.reset}`);
+  if (decision.reason) lines.push(`  ${C.muted}reason:${C.reset} ${C.secondary}${decision.reason.length > 120 ? decision.reason.slice(0, 120) + '…' : decision.reason}${C.reset}`);
 
   return lines.join('\n');
 }
@@ -826,8 +833,9 @@ async function runAgent2Task(
   const { maxSteps, stepTimeoutMs, responseTimeoutMs, permission, cwd, roots } = options;
   const cfg: PermissionConfig = { permission, cwd, roots, onAudit: options.onAudit };
 
-  log(`\n${C.bold}Agent 2 task${C.reset} ${C.gray}—${C.reset} ${goal}`);
-  log(`${C.gray}permission ${permission}  max steps ${maxSteps}${C.reset}\n`);
+  log(`\n${BG_PANEL}${C.reset} ${C.primary}${C.bold}${goal}${C.reset} ${BG_RESET}`);
+  log(`${C.muted}permission ${permission}${C.reset} ${C.muted}·${C.reset} ${C.muted}steps ${maxSteps}${C.reset}`);
+  log('');
 
   let step = 0;
   let finalSummary: string | null = null;
@@ -981,15 +989,18 @@ async function runInteractiveRepl(
   options: Required<Pick<Agent2TerminalOptions, 'maxSteps' | 'stepTimeoutMs' | 'responseTimeoutMs' | 'permission' | 'cwd'>> & { roots: string[]; onAudit?: (entry: { at: string; action: string; allowed: boolean; reason?: string }) => void },
   log: (line: string) => void,
 ): Promise<void> {
-  log(`\n${C.bold}BashirWeb Agent 2${C.reset} ${C.gray}— interactive mode${C.reset}`);
-  log(`${C.gray}Type your task below. Type "exit" or press Ctrl+C to quit.${C.reset}\n`);
+  log(`\n${C.purple}${C.bold}◆ BashirWeb Agent 2${C.reset} ${C.muted}— interactive mode${C.reset}`);
+  log(`${C.muted}Type your task below. "exit" or Ctrl+C to quit.${C.reset}`);
+  log(`${C.muted}${'─'.repeat(50)}${C.reset}`);
+  log(`${C.muted}shortcuts:${C.reset} ${C.secondary}exit${C.reset} ${C.muted}quit${C.reset}`);
+  log('');
 
   while (true) {
     if (!state.extensionConnected) {
       log(`\n${C.yellow}⚠ Extension is not connected.${C.reset} ${C.gray}Type "reconnect" to wait, or "exit" to quit.${C.reset}`);
     }
 
-    const input = await readLine('\nBashirweb> ');
+    const input = await readLine(`\n${'\x1b'}[38;2;167;139;250m\x1b[1m❯\x1b[0m `);
     const trimmed = input.trim();
 
     if (!trimmed) continue;
@@ -1193,8 +1204,8 @@ export async function startAgent2Terminal(
   // ── Branded startup banner ─────────────────────────────────────────────
 
   const logo = [
-    `${C.bold}${C.cyan}BashirWeb${C.reset} ${C.gray}— Agent 2${C.reset} ${C.gray}· Computer Agent Bridge${C.reset}`,
-    `${C.gray}Filesystem · Terminal · Permission-Gated · No Ollama${C.reset}`,
+    `${C.purple}${C.bold}◆ BashirWeb${C.reset} ${C.muted}·${C.reset} ${C.cyan}Agent 2${C.reset} ${C.muted}·${C.reset} ${C.secondary}Computer Agent Bridge${C.reset}`,
+    `${C.muted}Filesystem · Terminal · Permission-Gated · No Ollama${C.reset}`,
   ].join('\n');
   log('\n' + logo);
 

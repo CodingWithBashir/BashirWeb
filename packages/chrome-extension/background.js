@@ -948,6 +948,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendEvent({ type: 'ai_thinking', text: msg.text });
     return false; // No async response needed
   }
+  if (msg.type === 'api_config_updated') {
+    // Store API config for use by content script / future direct API calls
+    const cfg = msg.config;
+    if (cfg) {
+      chrome.storage.local.set({ apiConfig: cfg });
+      console.log('[API Config] Updated:', cfg.provider, cfg.baseUrl ? '(baseUrl set)' : '');
+    } else {
+      chrome.storage.local.remove('apiConfig');
+      console.log('[API Config] Cleared');
+    }
+    return false;
+  }
 });
 
 // Restart polling when the service worker wakes up (alarm fired)
@@ -1008,6 +1020,11 @@ async function init() {
   const config = await loadConfig();
   agentUrl = config.agentUrl;
   authToken = config.authToken;
+  // Load API config if present
+  const apiData = await chrome.storage.local.get(['apiConfig']);
+  if (apiData.apiConfig) {
+    console.log('[API Config] Loaded:', apiData.apiConfig.provider);
+  }
   // Restore the persisted AI tab selection (survives service worker restarts)
   const persisted = await chrome.storage.local.get(['selectedAiTabId']);
   if (persisted.selectedAiTabId) {

@@ -290,3 +290,74 @@ input[type="text"]:focus {
 .selected-tab-info .info-value {
   color: #1565c0;
 }
+
+/* API config area */
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.section-header label {
+  margin-bottom: 0;
+}
+
+.api-config {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.api-select {
+  padding: 6px 10px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+  background: white;
+}
+
+.api-config input[type="text"],
+.api-config input[type="password"] {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+}
+
+.api-config input[type="text"]:focus,
+.api-config input[type="password"]:focus {
+  border-color: #1565c0;
+}
+
+.api-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.api-status {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin-top: 2px;
+}
+
+.api-status-ok {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.api-status-error {
+  background: #ffebee;
+  color: #c62828;
+}
+
+.api-status-info {
+  background: #f5f5f5;
+  color: #757575;
+}
